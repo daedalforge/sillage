@@ -25,6 +25,7 @@ export interface ImportPreviewRow extends ParsedBankTransaction {
   status: ImportRowStatus;
   selected: boolean;
   similarLabel?: string;
+  similarDate?: string;
 }
 
 interface ColumnMap {
@@ -48,6 +49,92 @@ interface HeaderMatch {
 
 const DELIMITERS = [";", "\t", ","];
 const HEADER_SCAN_LIMIT = 40;
+const SIMILAR_DATE_WINDOW_DAYS = 7;
+const SIMILAR_GROUP_WINDOW_DAYS = 40;
+const MAX_SIMILAR_GROUP_SIZE = 4;
+
+// Mots présents dans les libellés bancaires qui ne désignent pas le commerçant.
+// Ils sont ignorés pour comparer un libellé de relevé et un libellé saisi à la main.
+const LABEL_NOISE_WORDS = new Set([
+  "achat",
+  "au",
+  "aux",
+  "avec",
+  "beneficiaire",
+  "cb",
+  "carte",
+  "cie",
+  "commerce",
+  "compte",
+  "cpt",
+  "creancier",
+  "date",
+  "de",
+  "des",
+  "donneur",
+  "du",
+  "echeance",
+  "electronique",
+  "emis",
+  "emise",
+  "en",
+  "et",
+  "eur",
+  "euro",
+  "euros",
+  "europe",
+  "europeen",
+  "europeenne",
+  "facture",
+  "frais",
+  "fr",
+  "iban",
+  "id",
+  "instantane",
+  "instantanee",
+  "la",
+  "le",
+  "les",
+  "madame",
+  "mandat",
+  "mer",
+  "message",
+  "mlle",
+  "mme",
+  "monsieur",
+  "motif",
+  "mr",
+  "no",
+  "normale",
+  "normales",
+  "num",
+  "numero",
+  "operation",
+  "operations",
+  "ordre",
+  "par",
+  "paiement",
+  "pour",
+  "prelevement",
+  "prelevements",
+  "pret",
+  "ref",
+  "reference",
+  "rum",
+  "sans",
+  "sepa",
+  "solde",
+  "societe",
+  "ste",
+  "sur",
+  "total",
+  "un",
+  "une",
+  "valeur",
+  "vir",
+  "virement",
+  "virements",
+]);
 
 function normalizeHeader(value: string): string {
   return normalizeText(value)
@@ -443,43 +530,342 @@ export function accountEffect(transaction: Transaction, targetAccountId: number)
   return 0;
 }
 
+const DAY_MS = 86_400_000;
+
+function labelTokens(label: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const token of normalizeText(label).split(/[^a-z0-9]+/)) {
+    if (token.length < 3) continue;
+    if (!/[a-z]/.test(token)) continue;
+    if (/^x\d+$/.test(token)) continue;
+    if ((token.match(/\d/g) ?? []).length > 4) continue;
+    if (LABEL_NOISE_WORDS.has(token)) continue;
+    tokens.add(token);
+  }
+  return tokens;
+}
+
+function sharedTokenCount(left: Set<string>, right: Set<string>): number {
+  if (left.size > right.size) [left, right] = [right, left];
+  let shared = 0;
+  for (const token of left) {
+    if (right.has(token)) shared += 1;
+  }
+  return shared;
+}
+
+function dayValue(isoDate: string): number {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+function dayGap(left: number, right: number): number {
+  return Math.abs(left - right) / DAY_MS;
+}
+
+interface ExistingImportEntry {
+  index: number;
+  transaction: Transaction;
+  effectCents: number;
+  day: number;
+  tokens: Set<string>;
+}
+
+interface GroupScore {
+  spread: number;
+  future: number;
+  averageGap: number;
+  overlap: number;
+  size: number;
+}
+
+function betterGroup(candidate: GroupScore, current: GroupScore | null): boolean {
+  if (!current) return true;
+  if (candidate.spread !== current.spread) return candidate.spread < current.spread;
+  if (candidate.future !== current.future) return candidate.future < current.future;
+  if (candidate.averageGap !== current.averageGap) return candidate.averageGap < current.averageGap;
+  if (candidate.overlap !== current.overlap) return candidate.overlap > current.overlap;
+  return candidate.size < current.size;
+}
+
+/**
+ * Une ligne de relevé peut correspondre à plusieurs opérations déjà saisies :
+ * par exemple un salaire viré net, éclaté en brut, retenues et virement d'épargne.
+ * On ne retient que les groupes dont le libellé partage un mot significatif avec
+ * la ligne importée, dont le solde net est identique et dont les opérations sont
+ * de natures différentes.
+ */
+function findExistingGroup(
+  rowDay: number,
+  rowCents: number,
+  rowTokens: Set<string>,
+  existing: ExistingImportEntry[],
+  usedExisting: Set<number>
+): ExistingImportEntry[] | null {
+  const pool = existing
+    .filter(
+      (entry) =>
+        !usedExisting.has(entry.index) &&
+        dayGap(entry.day, rowDay) <= SIMILAR_GROUP_WINDOW_DAYS &&
+        sharedTokenCount(entry.tokens, rowTokens) > 0
+    )
+    .sort(
+      (left, right) =>
+        dayGap(left.day, rowDay) - dayGap(right.day, rowDay) ||
+        right.transaction.id - left.transaction.id
+    )
+    .slice(0, 14);
+  if (pool.length < 2) return null;
+
+  const result: { best: { entries: ExistingImportEntry[]; score: GroupScore } | null } = {
+    best: null,
+  };
+  const chosen: ExistingImportEntry[] = [];
+
+  const visit = (start: number, sum: number): void => {
+    if (chosen.length >= 2 && sum === rowCents) {
+      if (new Set(chosen.map((entry) => entry.transaction.kind)).size > 1) {
+        const days = chosen.map((entry) => entry.day);
+        const score: GroupScore = {
+          spread: dayGap(Math.max(...days), Math.min(...days)),
+          future: chosen.some((entry) => entry.day > rowDay) ? 1 : 0,
+          averageGap:
+            chosen.reduce((total, entry) => total + dayGap(entry.day, rowDay), 0) /
+            chosen.length,
+          overlap: chosen.reduce(
+            (total, entry) => total + sharedTokenCount(entry.tokens, rowTokens),
+            0
+          ),
+          size: chosen.length,
+        };
+        if (betterGroup(score, result.best?.score ?? null)) {
+          result.best = { entries: [...chosen], score };
+        }
+      }
+      return;
+    }
+    if (chosen.length === MAX_SIMILAR_GROUP_SIZE) return;
+    for (let index = start; index < pool.length; index += 1) {
+      chosen.push(pool[index]);
+      visit(index + 1, sum + pool[index].effectCents);
+      chosen.pop();
+    }
+  };
+
+  visit(0, 0);
+  return result.best?.entries ?? null;
+}
+
+/**
+ * Plusieurs lignes de relevé peuvent avoir été regroupées en une seule
+ * opération, par exemple deux passages en boulangerie réunis sous un même
+ * libellé. On retrouve le groupe dont la somme retombe sur l'opération existante.
+ */
+function findRowGroup(
+  entry: ExistingImportEntry,
+  rows: ImportPreviewRow[],
+  rowDays: number[],
+  rowTokens: Set<string>[],
+  rowCents: number[]
+): number[] | null {
+  const pool = rows
+    .map((row, index) => ({ row, index }))
+    .filter(
+      ({ row, index }) =>
+        row.status === "new" &&
+        dayGap(rowDays[index], entry.day) <= SIMILAR_DATE_WINDOW_DAYS &&
+        sharedTokenCount(rowTokens[index], entry.tokens) > 0
+    )
+    .sort(
+      (left, right) =>
+        dayGap(rowDays[left.index], entry.day) -
+          dayGap(rowDays[right.index], entry.day) ||
+        left.index - right.index
+    )
+    .slice(0, 12);
+  if (pool.length < 2) return null;
+
+  const result: { best: { indices: number[]; score: GroupScore } | null } = {
+    best: null,
+  };
+  const chosen: number[] = [];
+
+  const visit = (start: number, sum: number): void => {
+    if (chosen.length >= 2 && sum === entry.effectCents) {
+      const days = chosen.map((index) => rowDays[index]);
+      const score: GroupScore = {
+        spread: dayGap(Math.max(...days), Math.min(...days)),
+        future: 0,
+        averageGap:
+          chosen.reduce((total, index) => total + dayGap(rowDays[index], entry.day), 0) /
+          chosen.length,
+        overlap: chosen.reduce(
+          (total, index) => total + sharedTokenCount(rowTokens[index], entry.tokens),
+          0
+        ),
+        size: chosen.length,
+      };
+      if (betterGroup(score, result.best?.score ?? null)) {
+        result.best = { indices: [...chosen], score };
+      }
+      return;
+    }
+    if (chosen.length === MAX_SIMILAR_GROUP_SIZE) return;
+    for (let offset = start; offset < pool.length; offset += 1) {
+      const index = pool[offset].index;
+      chosen.push(index);
+      visit(offset + 1, sum + rowCents[index]);
+      chosen.pop();
+    }
+  };
+
+  visit(0, 0);
+  return result.best?.indices ?? null;
+}
+
 export function buildImportRows(
   transactions: ParsedBankTransaction[],
   targetAccountId: number,
   existingTransactions: Transaction[]
 ): ImportPreviewRow[] {
-  const candidateKeys = new Set(transactions.map((transaction) => transaction.key));
-  const importedKeys = new Set<string>();
-  const existingCounts = new Map<string, { count: number; label: string }>();
-  for (const transaction of existingTransactions) {
+  const rows: ImportPreviewRow[] = transactions.map((transaction) => ({
+    ...transaction,
+    status: "new",
+    selected: true,
+  }));
+  const rowByKey = new Map(rows.map((row, index) => [row.key, index]));
+  const rowKeys = new Set(rows.map((row) => row.key));
+  const usedExisting = new Set<number>();
+
+  const existing: ExistingImportEntry[] = [];
+  existingTransactions.forEach((transaction, index) => {
     const effect = accountEffect(transaction, targetAccountId);
-    if (effect === 0) continue;
-    if (transaction.importKey && candidateKeys.has(transaction.importKey)) {
+    if (effect === 0) return;
+    const entry: ExistingImportEntry = {
+      index,
+      transaction,
+      effectCents: Math.round(effect * 100),
+      day: dayValue(transaction.date),
+      tokens: labelTokens(transaction.label),
+    };
+    existing.push(entry);
+    if (transaction.importKey && rowKeys.has(transaction.importKey)) {
+      usedExisting.add(index);
       if (transaction.accountId === targetAccountId) {
-        importedKeys.add(transaction.importKey);
+        const rowIndex = rowByKey.get(transaction.importKey);
+        if (rowIndex !== undefined) {
+          rows[rowIndex] = {
+            ...rows[rowIndex],
+            status: "imported",
+            selected: false,
+          };
+        }
       }
-      continue;
     }
-    const matchKey = `${transaction.date}|${Math.round(effect * 100)}`;
-    const entry = existingCounts.get(matchKey);
-    if (entry) entry.count += 1;
-    else existingCounts.set(matchKey, { count: 1, label: transaction.label });
-  }
-  return transactions.map((transaction) => {
-    if (importedKeys.has(transaction.key)) {
-      return { ...transaction, status: "imported", selected: false };
-    }
-    const matchKey = `${transaction.date}|${Math.round(transaction.amount * 100)}`;
-    const match = existingCounts.get(matchKey);
-    if (match && match.count > 0) {
-      match.count -= 1;
-      return {
-        ...transaction,
-        status: "similar",
-        selected: false,
-        similarLabel: match.label,
-      };
-    }
-    return { ...transaction, status: "new", selected: true };
   });
+  const rowDays = rows.map((row) => dayValue(row.date));
+  const rowTokens = rows.map((row) => labelTokens(row.label));
+  const rowCents = rows.map((row) => Math.round(row.amount * 100));
+
+  function markSimilar(row: ImportPreviewRow, label: string, date: string): void {
+    row.status = "similar";
+    row.selected = false;
+    row.similarLabel = label;
+    row.similarDate = date;
+  }
+
+  // 1. Même date et même montant, ou date proche et libellé reconnaissable.
+  const pairs: Array<{
+    rowIndex: number;
+    entry: ExistingImportEntry;
+    rank: number;
+    gap: number;
+    shared: number;
+  }> = [];
+  rows.forEach((row, rowIndex) => {
+    if (row.status !== "new") return;
+    for (const entry of existing) {
+      if (usedExisting.has(entry.index) || entry.effectCents !== rowCents[rowIndex]) continue;
+      const gap = dayGap(rowDays[rowIndex], entry.day);
+      const shared = sharedTokenCount(rowTokens[rowIndex], entry.tokens);
+      let rank: number;
+      if (gap === 0) {
+        rank = shared > 0 ? 0 : 1;
+      } else if (gap <= SIMILAR_DATE_WINDOW_DAYS && shared > 0) {
+        rank = 2;
+      } else {
+        continue;
+      }
+      pairs.push({ rowIndex, entry, rank, gap, shared });
+    }
+  });
+  pairs.sort(
+    (left, right) =>
+      left.rank - right.rank ||
+      left.gap - right.gap ||
+      right.shared - left.shared ||
+      left.rowIndex - right.rowIndex ||
+      right.entry.transaction.id - left.entry.transaction.id
+  );
+  for (const pair of pairs) {
+    const row = rows[pair.rowIndex];
+    if (row.status !== "new" || usedExisting.has(pair.entry.index)) continue;
+    markSimilar(row, pair.entry.transaction.label, pair.entry.transaction.date);
+    usedExisting.add(pair.entry.index);
+  }
+
+  // 2. Une ligne de relevé déjà représentée par plusieurs opérations,
+  //    par exemple un salaire net éclaté en plusieurs écritures.
+  rows.forEach((row, rowIndex) => {
+    if (row.status !== "new") return;
+    const group = findExistingGroup(
+      rowDays[rowIndex],
+      rowCents[rowIndex],
+      rowTokens[rowIndex],
+      existing,
+      usedExisting
+    );
+    if (!group) return;
+    const representative = [...group].sort(
+      (left, right) => Math.abs(right.effectCents) - Math.abs(left.effectCents)
+    )[0];
+    markSimilar(row, representative.transaction.label, representative.transaction.date);
+    for (const entry of group) usedExisting.add(entry.index);
+  });
+
+  // 3. Plusieurs lignes de relevé déjà regroupées dans une seule opération.
+  for (const entry of existing) {
+    if (usedExisting.has(entry.index)) continue;
+    const indices = findRowGroup(entry, rows, rowDays, rowTokens, rowCents);
+    if (!indices) continue;
+    for (const index of indices) {
+      markSimilar(rows[index], entry.transaction.label, entry.transaction.date);
+    }
+    usedExisting.add(entry.index);
+  }
+
+  return rows;
+}
+
+export function suggestImportAccountId(
+  transactions: ParsedBankTransaction[],
+  accounts: Array<{ id: number }>,
+  existingTransactions: Transaction[]
+): number | null {
+  if (transactions.length === 0) return null;
+  let suggestion: number | null = null;
+  let bestScore = 0;
+  for (const account of accounts) {
+    const rows = buildImportRows(transactions, account.id, existingTransactions);
+    const score = rows.reduce((total, row) => {
+      if (row.status === "imported") return total + 2;
+      if (row.status === "similar") return total + 1;
+      return total;
+    }, 0);
+    if (score > bestScore) {
+      bestScore = score;
+      suggestion = account.id;
+    }
+  }
+  return suggestion;
 }

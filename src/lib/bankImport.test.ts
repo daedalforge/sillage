@@ -5,6 +5,7 @@ import {
   parseBankAmount,
   parseBankDate,
   parseBankExport,
+  suggestImportAccountId,
   type ParsedBankTransaction,
 } from "./bankImport";
 import type { Transaction } from "./types";
@@ -292,5 +293,135 @@ describe("aperçu de l’import", () => {
 
     expect(rows.map((row) => row.status)).toEqual(["similar", "similar"]);
     expect(rows[0].similarLabel).toBe("Virement entrant");
+  });
+
+  it("rapproche une opération d'une date proche lorsque le libellé se recoupe", () => {
+    const existing = existingTransaction({
+      date: "2026-12-05",
+      amount: 74.92,
+      label: "Apple CTLM",
+    });
+    const rows = buildImportRows(
+      [
+        parsedRow(
+          "k1",
+          "2026-12-07",
+          -74.92,
+          "CARTE X0255 05/12 CARTE X0255 05/12 CTLM APPLE COMMERCE ELECTRONIQUE"
+        ),
+      ],
+      1,
+      [existing]
+    );
+
+    expect(rows[0].status).toBe("similar");
+    expect(rows[0].selected).toBe(false);
+    expect(rows[0].similarLabel).toBe("Apple CTLM");
+    expect(rows[0].similarDate).toBe("2026-12-05");
+  });
+
+  it("ne confond pas un montant identique avec un autre commerçant ou un autre mois", () => {
+    const otherShop = existingTransaction({
+      date: "2026-12-02",
+      amount: 16.99,
+      label: "Apple music",
+    });
+    const previousMonth = existingTransaction({
+      id: 2,
+      date: "2026-11-05",
+      amount: 7.99,
+      label: "Netflix",
+    });
+    const rows = buildImportRows(
+      [
+        parsedRow("k1", "2026-11-30", -16.99, "CARTE X0255 28/11 OUEST HARMONIE"),
+        parsedRow("k2", "2026-12-05", -7.99, "CARTE X0255 04/12 NETFLIX"),
+      ],
+      1,
+      [otherShop, previousMonth]
+    );
+
+    expect(rows.map((row) => row.status)).toEqual(["new", "new"]);
+  });
+
+  it("reconnaît un salaire net déjà éclaté en plusieurs opérations", () => {
+    const gross = existingTransaction({
+      id: 1,
+      date: "2026-12-01",
+      amount: 4637.5,
+      kind: "income",
+      label: "saas-office",
+    });
+    const retention = existingTransaction({
+      id: 2,
+      date: "2026-12-01",
+      amount: 1011.21,
+      label: "saas-office",
+    });
+    const savings = existingTransaction({
+      id: 3,
+      date: "2026-12-01",
+      amount: 258.59,
+      kind: "transfer",
+      accountId: 1,
+      toAccountId: 2,
+      label: "saas-office",
+    });
+    const rows = buildImportRows(
+      [
+        parsedRow(
+          "k1",
+          "2026-12-24",
+          3367.7,
+          "VIR RECU 848396 VIR RECU 8483968142S DE: SAAS OFFICE MOTIF: Virement SAAS OFFICE"
+        ),
+      ],
+      1,
+      [gross, retention, savings]
+    );
+
+    expect(rows[0].status).toBe("similar");
+    expect(rows[0].similarLabel).toBe("saas-office");
+    expect(rows[0].similarDate).toBe("2026-12-01");
+  });
+
+  it("reconnaît plusieurs lignes déjà regroupées en une seule opération", () => {
+    const combined = existingTransaction({
+      date: "2026-12-03",
+      amount: 61.8,
+      label: "Boulangerie bm",
+    });
+    const rows = buildImportRows(
+      [
+        parsedRow("k1", "2026-11-30", -54, "CARTE X5811 28/11 CARTE X5811 28/11 BOULANGERIE BM"),
+        parsedRow("k2", "2026-11-30", -7.8, "CARTE X0255 29/11 CARTE X0255 29/11 BOULANGERIE BM"),
+      ],
+      1,
+      [combined]
+    );
+
+    expect(rows.map((row) => row.status)).toEqual(["similar", "similar"]);
+    expect(rows.map((row) => row.similarLabel)).toEqual(["Boulangerie bm", "Boulangerie bm"]);
+  });
+
+  it("propose le compte qui contient déjà les opérations du relevé", () => {
+    const existing = existingTransaction({
+      date: "2026-12-05",
+      amount: 74.92,
+      label: "Apple CTLM",
+      accountId: 2,
+    });
+    const transactions = [
+      parsedRow("k1", "2026-12-07", -74.92, "CARTE X0255 05/12 CTLM APPLE"),
+    ];
+
+    expect(suggestImportAccountId(transactions, [{ id: 1 }, { id: 2 }], [existing])).toBe(2);
+    expect(
+      suggestImportAccountId(
+        [parsedRow("k2", "2026-12-07", -12, "CARTE X0255 INCONNU")],
+        [{ id: 1 }, { id: 2 }],
+        [existing]
+      )
+    ).toBeNull();
   });
 });

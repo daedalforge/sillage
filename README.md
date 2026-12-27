@@ -119,12 +119,17 @@ s’installe sans AUR avec `sudo pacman -U`.
 Dans l’espace client SG, ouvrez le compte, puis utilisez « Télécharger » / « Exporter mes
 opérations » au format CSV (l’export porte généralement sur les six derniers mois). Dans
 Sillage, ouvrez **Opérations**, cliquez sur **Importer un relevé**, puis choisissez le fichier.
+Le compte cible est proposé d’après les opérations déjà présentes dans l’application ; vous
+pouvez le changer à tout moment.
 
 L’import lit le fichier localement, affiche un aperçu et ignore les opérations déjà importées.
-Les opérations qui ont la même date et le même montant qu’une opération saisie à la main sont
-signalées comme « Similaires » et désélectionnées par défaut. Les dépenses et revenus reçoivent
-la catégorie choisie dans la fenêtre ; les montants positifs deviennent des revenus et les
-montants négatifs des dépenses. Les virements internes restent à convertir manuellement.
+Les lignes qui correspondent à des opérations déjà saisies sont signalées comme « Déjà
+présentes » et décochées par défaut : même date et même montant, date proche avec un libellé
+reconnaissable, ou rapprochement de plusieurs écritures (un salaire viré net éclaté en
+plusieurs lignes, par exemple). Ce rapprochement est indicatif : vérifiez l’aperçu avant de
+valider, et cochez une ligne si vous voulez l’importer malgré tout. Les dépenses et revenus
+reçoivent la catégorie choisie dans la fenêtre ; les montants positifs deviennent des revenus
+et les montants négatifs des dépenses. Les virements internes restent à convertir manuellement.
 L’option **Conserver le solde actuel du compte** ajuste le solde initial pour que le solde
 affiché ne bouge pas. Rien n’est envoyé sur Internet : le CSV est lu par l’application.
 

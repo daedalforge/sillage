@@ -6,6 +6,7 @@
     buildImportRows,
     decodeBankFile,
     parseBankExport,
+    suggestImportAccountId,
     type ImportPreviewRow,
     type ParsedBankExport,
   } from "../bankImport";
@@ -62,6 +63,8 @@
   let formError = $state("");
   let keepBalance = $state(false);
   let fileInput = $state<HTMLInputElement | null>(null);
+  let accountTouched = $state(false);
+  let accountSuggested = $state(false);
 
   const selectedRows = $derived(
     rows.filter((row) => row.selected && row.status !== "imported")
@@ -101,6 +104,8 @@
 
   function handleAccountChange(event: Event): void {
     accountId = (event.currentTarget as HTMLSelectElement).value;
+    accountTouched = true;
+    accountSuggested = false;
     formError = "";
     rebuildRows();
   }
@@ -119,6 +124,19 @@
       const next = parseBankExport(decodeBankFile(buffer), file.name);
       parsed = next;
       rebuildRows();
+      if (!accountTouched) {
+        const suggestion = suggestImportAccountId(
+          next.transactions,
+          accounts,
+          data.transactions
+        );
+        const suggestionId = suggestion !== null ? String(suggestion) : preferredAccountId();
+        accountSuggested = suggestion !== null && suggestionId !== preferredAccountId();
+        if (suggestionId !== accountId) {
+          accountId = suggestionId;
+          rebuildRows();
+        }
+      }
       if (next.transactions.length === 0) {
         parseError = "Aucune opération exploitable n’a été trouvée dans ce fichier.";
       }
@@ -129,11 +147,15 @@
     }
   }
 
-  function setSelection(selected: boolean): void {
+  function selectNewRows(): void {
     rows = rows.map((row) => ({
       ...row,
-      selected: row.status === "imported" ? false : selected,
+      selected: row.status === "new",
     }));
+  }
+
+  function clearSelection(): void {
+    rows = rows.map((row) => ({ ...row, selected: false }));
   }
 
   function statementDate(isoDate: string): string {
@@ -248,6 +270,12 @@
           {/each}
         </select>
       </label>
+      {#if accountSuggested}
+        <p class="form-help">
+          Compte proposé d’après les opérations déjà présentes dans l’application. Vous pouvez
+          le changer.
+        </p>
+      {/if}
 
       <div class="form-grid">
         <label class="field">
@@ -303,15 +331,15 @@
             <strong>Vérifier avant d’importer</strong>
             <span>
               {newCount} {plural(newCount, "nouvelle", "nouvelles")} · {similarCount}
-              {plural(similarCount, "similaire", "similaires")} · {importedCount}
+              {plural(similarCount, "déjà présente", "déjà présentes")} · {importedCount}
               {plural(importedCount, "déjà importée", "déjà importées")}
             </span>
           </div>
           <div class="import-selection-actions">
-            <button class="btn btn--outline btn--sm" type="button" onclick={() => setSelection(true)}>
-              Tout sélectionner
+            <button class="btn btn--outline btn--sm" type="button" onclick={selectNewRows}>
+              Sélectionner les nouvelles
             </button>
-            <button class="btn btn--outline btn--sm" type="button" onclick={() => setSelection(false)}>
+            <button class="btn btn--outline btn--sm" type="button" onclick={clearSelection}>
               Tout désélectionner
             </button>
           </div>
@@ -351,9 +379,12 @@
                       {#if row.status === "new"}
                         <span class="status status--good">Nouvelle</span>
                       {:else if row.status === "similar"}
-                        <span class="status status--warn">Similaire</span>
+                        <span class="status status--warn">Déjà présente</span>
                         {#if row.similarLabel}
-                          <span class="import-status-note">Comme « {row.similarLabel} »</span>
+                          <span class="import-status-note">
+                            Comme « {row.similarLabel} »{#if row.similarDate}
+                              le {statementDate(row.similarDate)}{/if}
+                          </span>
                         {/if}
                       {:else}
                         <span class="status">Déjà importée</span>
@@ -370,7 +401,8 @@
           Les catégories choisies s’appliquent à tout le fichier ; vous pourrez les modifier
           opération par opération. Les virements internes sont importés comme dépenses ou
           revenus et restent à convertir en transfert depuis la fiche de l’opération. Les
-          opérations déjà importées sont reconnues et ignorées.
+          opérations déjà présentes dans l’application sont décochées par défaut ; cochez-les
+          uniquement si vous voulez les ajouter à nouveau.
         </p>
       {/if}
 
