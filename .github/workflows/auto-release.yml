@@ -51,13 +51,19 @@ jobs:
           echo "Commits depuis le dernier tag :"
           printf '%s\n' "$commits"
 
+          if [ -z "$commits" ]; then
+            echo "Aucun nouveau commit depuis ${last_tag} ; release ignorée."
+            echo "bump=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if printf '%s\n' "$commits" | grep -Eq '^feat(\([^)]+\))?!?:'; then
             bump="minor"
           elif printf '%s\n' "$commits" | grep -Eq '^fix(\([^)]+\))?!?:'; then
             bump="patch"
           else
-            bump=""
-            echo "Aucun commit feat: ou fix: ; aucune release."
+            bump="patch"
+            echo "Aucun préfixe feat: ou fix: ; version patch par défaut."
           fi
           echo "bump=$bump" >> "$GITHUB_OUTPUT"
 
@@ -80,8 +86,7 @@ jobs:
           git add package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json PROJET.md
           git commit -m "chore(release): v${{ steps.version.outputs.version }}"
           git tag -a "v${{ steps.version.outputs.version }}" -m "Sillage ${{ steps.version.outputs.version }}"
-          git push origin main
-          git push origin "v${{ steps.version.outputs.version }}"
+          git push --atomic origin main "refs/tags/v${{ steps.version.outputs.version }}"
 
       - name: Déclencher la release
         if: steps.bump.outputs.bump != ''

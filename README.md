@@ -201,8 +201,9 @@ Quand la CI réussit sur `main`, le workflow **Auto release** examine les commit
 dernier tag :
 
 - un commit préfixé `feat:` ou `feat(scope):` déclenche une version **mineure** ;
-- un commit préfixé `fix:` ou `fix(scope):` déclenche une version **patch** ;
-- les autres commits (documentation, CI, tâches diverses) ne déclenchent pas de release.
+- tout autre commit (`fix:`, `docs:`, `ci:`, `chore:`…) déclenche une version **patch** par
+  défaut, afin que chaque push sur `main` soit déployé ;
+- un push sans nouveau commit depuis le dernier tag ne déclenche rien.
 
 Le workflow met à jour la version dans les manifests et les locks, crée le commit
 `chore(release): vX.Y.Z` et le tag `vX.Y.Z`, puis déclenche le workflow de release qui construit
