@@ -30,7 +30,7 @@ bancaire et aucune synchronisation ne sont nécessaires.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, provisions et biens, avec solde
-  initial, solde actuel calculé et virement interne rapide.
+  initial, solde actuel calculé, mouvement et solde du jour, et virement interne rapide.
 - **Investissements** : enveloppes PEA, assurance vie ou compte-titres, supports, allocation,
   plus-value, performance et versements. Les provisions et acomptes sont suivis à part : ils
   font partie du patrimoine, mais pas des investissements.

@@ -18,7 +18,9 @@
   } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    accountBalanceOnDate,
     accountFlow,
+    accountFlowOnDate,
     accountKindLabel,
     cashAccounts,
     envelopeGain,
@@ -190,6 +192,16 @@
     return `${flow > 0 ? "+" : ""}${formatMoney(flow)} ce mois`;
   }
 
+  function accountDayLine(account: Account): string {
+    const flow = accountFlowOnDate(data, account.id, data.today);
+    const balance = accountBalanceOnDate(data, account, data.today);
+    const movement =
+      Math.abs(flow) < 0.005
+        ? "Aucun mouvement aujourd’hui"
+        : `Aujourd’hui ${flow > 0 ? "+" : ""}${formatMoney(flow)}`;
+    return `${movement} · solde du jour ${formatMoney(balance)}`;
+  }
+
   function envelopeVariation(envelope: Envelope): string {
     const gain = envelopeGain(envelope);
     return `${gain >= 0 ? "+" : ""}${formatMoney(gain)} de plus-value`;
@@ -250,6 +262,7 @@
                 <span class={accountFlow(data, account.id, currentMonth) > 0 ? "is-positive" : accountFlow(data, account.id, currentMonth) < 0 ? "is-negative" : "is-stable"}>
                   {accountVariation(account)}
                 </span>
+                <span class="account-day">{accountDayLine(account)}</span>
               </div>
               <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier ${account.name}`} onclick={() => openAccountEditor(account)}>
                 <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -278,6 +291,7 @@
                 <span class={accountFlow(data, account.id, currentMonth) > 0 ? "is-positive" : accountFlow(data, account.id, currentMonth) < 0 ? "is-negative" : "is-stable"}>
                   {accountVariation(account)}
                 </span>
+                <span class="account-day">{accountDayLine(account)}</span>
               </div>
               <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier ${account.name}`} onclick={() => openAccountEditor(account)}>
                 <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -306,6 +320,7 @@
                 <span class={accountFlow(data, account.id, currentMonth) > 0 ? "is-positive" : accountFlow(data, account.id, currentMonth) < 0 ? "is-negative" : "is-stable"}>
                   {accountVariation(account)}
                 </span>
+                <span class="account-day">{accountDayLine(account)}</span>
               </div>
               <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier ${account.name}`} onclick={() => openAccountEditor(account)}>
                 <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />

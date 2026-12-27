@@ -752,17 +752,45 @@ export function cashFlow(state: AppState, month: string): {
   };
 }
 
+function accountTransactionDelta(transaction: Transaction, accountId: number): number {
+  if (transaction.kind === "expense") {
+    return transaction.accountId === accountId ? -transaction.amount : 0;
+  }
+  if (transaction.kind === "income") {
+    return transaction.accountId === accountId ? transaction.amount : 0;
+  }
+  if (transaction.kind !== "transfer") return 0;
+  const outgoing = transaction.accountId === accountId ? -transaction.amount : 0;
+  const incoming = transaction.toAccountId === accountId ? transaction.amount : 0;
+  return outgoing + incoming;
+}
+
 export function accountFlow(state: AppState, accountId: number, month: string): number {
   let total = 0;
   for (const transaction of monthTransactions(state, month)) {
-    if (transaction.kind === "expense" && transaction.accountId === accountId) total -= transaction.amount;
-    if (transaction.kind === "income" && transaction.accountId === accountId) total += transaction.amount;
-    if (transaction.kind === "transfer") {
-      if (transaction.accountId === accountId) total -= transaction.amount;
-      if (transaction.toAccountId === accountId) total += transaction.amount;
-    }
+    total += accountTransactionDelta(transaction, accountId);
   }
   return round2(total);
+}
+
+export function accountFlowOnDate(state: AppState, accountId: number, date: string): number {
+  let total = 0;
+  for (const transaction of state.transactions) {
+    if (transaction.date === date) total += accountTransactionDelta(transaction, accountId);
+  }
+  return round2(total);
+}
+
+export function accountBalanceOnDate(
+  state: AppState,
+  account: Account,
+  date: string
+): number {
+  let future = 0;
+  for (const transaction of state.transactions) {
+    if (transaction.date > date) future += accountTransactionDelta(transaction, account.id);
+  }
+  return round2(account.balance - future);
 }
 
 export interface UpcomingItem {

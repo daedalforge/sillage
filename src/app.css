@@ -2638,6 +2638,12 @@ svg {
   white-space: nowrap;
 }
 
+.account-balance .account-day {
+  margin-top: 1px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
 .transfer-panel {
   padding: 24px;
 }

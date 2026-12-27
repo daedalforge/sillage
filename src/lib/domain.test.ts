@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountBalanceOnDate,
+  accountFlowOnDate,
   advanceRecurrenceDate,
   addMonthsIso,
   assetsAndLiabilities,
@@ -283,6 +285,69 @@ describe("budgets et flux", () => {
     expect(netWorth(state)).toBe(1700);
     expect(investmentEnvelopes(state).map((envelope) => envelope.name)).toEqual(["PEA"]);
     expect(provisionEnvelopes(state).map((envelope) => envelope.name)).toEqual(["Impôt"]);
+  });
+});
+
+describe("mouvements et soldes du jour", () => {
+  function dayState(): AppState {
+    const state = demoState();
+    state.accounts[0].initialBalance = 800;
+    state.accounts[0].balance = 1630;
+    state.transactions = [
+      transaction({
+        id: 1,
+        date: "2026-12-01",
+        label: "Salaire",
+        amount: 1000,
+        kind: "income",
+        categoryId: 3,
+      }),
+      transaction({ id: 2, date: "2026-12-05", amount: 100, categoryId: 1 }),
+      transaction({ id: 3, date: "2026-12-20", amount: 20, categoryId: 1 }),
+      transaction({ id: 4, date: "2026-12-25", amount: 50, categoryId: 1 }),
+    ];
+    return state;
+  }
+
+  it("calcule le montant du jour pour un compte", () => {
+    const state = dayState();
+    expect(accountFlowOnDate(state, 1, "2026-12-20")).toBe(-20);
+    expect(accountFlowOnDate(state, 1, "2026-12-19")).toBe(0);
+  });
+
+  it("calcule le solde du jour sans les opérations postérieures", () => {
+    const state = dayState();
+    expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-20")).toBe(1680);
+    expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-24")).toBe(1680);
+    expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-25")).toBe(1630);
+  });
+
+  it("compte les virements entrants et sortants du jour", () => {
+    const state = dayState();
+    state.accounts.push({
+      id: 2,
+      name: "Livret",
+      kind: "savings",
+      provider: "",
+      balance: 400,
+      initialBalance: 500,
+      note: "",
+    });
+    state.accounts[0].balance += 100;
+    state.transactions.push(
+      transaction({
+        id: 5,
+        date: "2026-12-20",
+        label: "Virement interne",
+        amount: 100,
+        kind: "transfer",
+        categoryId: null,
+        accountId: 2,
+        toAccountId: 1,
+      })
+    );
+    expect(accountFlowOnDate(state, 1, "2026-12-20")).toBe(80);
+    expect(accountFlowOnDate(state, 2, "2026-12-20")).toBe(-100);
   });
 });
 
