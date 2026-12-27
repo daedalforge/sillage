@@ -1,6 +1,9 @@
 import { api } from "./api";
 import { VIEW_META } from "./navigation";
+import { fetchLatestRelease, isNewerVersion, type ReleaseInfo } from "./updates";
 import type { AppState, ModalState, ViewId } from "./types";
+
+export type UpdateStatus = "idle" | "checking" | "available" | "up-to-date" | "error";
 
 export interface AppStore {
   data: AppState | null;
@@ -11,7 +14,14 @@ export interface AppStore {
   modal: ModalState | null;
   toast: string;
   saving: boolean;
+  version: string;
+  update: ReleaseInfo | null;
+  updateStatus: UpdateStatus;
+  updateError: string | null;
+  updateDismissedVersion: string | null;
 }
+
+const DISMISSED_UPDATE_KEY = "sillage.dismissedUpdateVersion";
 
 export const app = $state<AppStore>({
   data: null,
@@ -22,6 +32,11 @@ export const app = $state<AppStore>({
   modal: null,
   toast: "",
   saving: false,
+  version: "",
+  update: null,
+  updateStatus: "idle",
+  updateError: null,
+  updateDismissedVersion: null,
 });
 
 let toastTimer: number | undefined;
@@ -64,6 +79,17 @@ export async function loadApp(): Promise<void> {
     const data = await api.loadState();
     app.data = data;
     app.month = data.currentMonth;
+    try {
+      app.version = await api.appVersion();
+    } catch {
+      app.version = "";
+    }
+    try {
+      app.updateDismissedVersion = window.localStorage.getItem(DISMISSED_UPDATE_KEY);
+    } catch {
+      app.updateDismissedVersion = null;
+    }
+    void checkForUpdates(true);
   } catch (error) {
     app.error = errorMessage(error);
   } finally {
@@ -73,6 +99,58 @@ export async function loadApp(): Promise<void> {
 
 export async function retryLoad(): Promise<void> {
   await loadApp();
+}
+
+export async function checkForUpdates(silent = true): Promise<void> {
+  if (app.updateStatus === "checking") return;
+  if (!app.version) {
+    try {
+      app.version = await api.appVersion();
+    } catch {
+      app.version = "";
+    }
+  }
+  if (!app.version) {
+    app.updateStatus = "error";
+    app.updateError = "Version de l’application indisponible.";
+    if (!silent) showError(app.updateError);
+    return;
+  }
+  app.updateStatus = "checking";
+  app.updateError = null;
+  try {
+    const release = await fetchLatestRelease();
+    if (isNewerVersion(release.version, app.version)) {
+      app.update = release;
+      app.updateStatus = "available";
+    } else {
+      app.update = null;
+      app.updateStatus = "up-to-date";
+    }
+  } catch (error) {
+    app.updateStatus = "error";
+    app.updateError = errorMessage(error);
+    if (!silent) showError("Impossible de vérifier les mises à jour.");
+  }
+}
+
+export function dismissUpdate(): void {
+  if (!app.update) return;
+  app.updateDismissedVersion = app.update.version;
+  try {
+    window.localStorage.setItem(DISMISSED_UPDATE_KEY, app.update.version);
+  } catch {
+    // The notice is still hidden for this session.
+  }
+}
+
+export async function openUpdateRelease(): Promise<void> {
+  if (!app.update) return;
+  try {
+    await api.openReleaseUrl(app.update.url);
+  } catch (error) {
+    showError(error);
+  }
 }
 
 export function navigate(view: ViewId): void {

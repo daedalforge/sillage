@@ -43,6 +43,24 @@ fn load_state(db: State<'_, DbState>) -> Result<AppState, String> {
 }
 
 #[tauri::command]
+fn app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[tauri::command]
+fn open_release_url(url: String) -> Result<(), String> {
+    const PREFIX: &str = "https://github.com/daedalforge/sillage/releases/";
+    if !url.starts_with(PREFIX) {
+        return Err("URL de mise à jour non autorisée.".to_string());
+    }
+    std::process::Command::new("xdg-open")
+        .arg(&url)
+        .spawn()
+        .map_err(|error| format!("Impossible d’ouvrir le navigateur : {error}"))?;
+    Ok(())
+}
+
+#[tauri::command]
 fn save_category(input: CategoryInput, db: State<'_, DbState>) -> Result<AppState, String> {
     run_mutation(&db, |conn| db::save_category(conn, input))
 }
@@ -154,6 +172,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load_state,
+            app_version,
+            open_release_url,
             save_category,
             delete_category,
             save_account,

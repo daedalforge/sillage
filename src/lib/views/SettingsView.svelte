@@ -1,7 +1,14 @@
 <script lang="ts">
-  import { Download, RotateCcw, ShieldCheck, Sparkles } from "@lucide/svelte";
+  import { Download, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from "@lucide/svelte";
   import { api } from "../api";
-  import { app, handleMutation, showError, showToast } from "../store.svelte";
+  import {
+    app,
+    checkForUpdates,
+    handleMutation,
+    openUpdateRelease,
+    showError,
+    showToast,
+  } from "../store.svelte";
 
   const data = $derived(app.data!);
   let profileName = $state(data.settings.profileName);
@@ -105,6 +112,54 @@
         </div>
         <p class="settings-note">
           La sauvegarde n’est jamais envoyée sur Internet. Conservez régulièrement une copie du fichier en lieu sûr.
+        </p>
+      </article>
+
+      <article class="panel settings-panel">
+        <header class="section-head">
+          <div>
+            <h2 class="section-title">Mises à jour</h2>
+            <p class="section-sub">Vérifie les nouvelles versions publiées sur GitHub Releases.</p>
+          </div>
+          <button
+            class="btn btn--outline btn--sm"
+            type="button"
+            disabled={app.updateStatus === "checking"}
+            onclick={() => void checkForUpdates(false)}
+          >
+            <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />Vérifier
+          </button>
+        </header>
+        <div class="settings-row">
+          <div class="settings-row-copy">
+            <strong>Version installée</strong>
+            <span>{app.version || "Version inconnue"}</span>
+          </div>
+          {#if app.updateStatus === "checking"}
+            <span class="status">Recherche…</span>
+          {:else if app.updateStatus === "available" && app.update}
+            <span class="status status--warn">Mise à jour disponible</span>
+          {:else if app.updateStatus === "up-to-date"}
+            <span class="status status--good">À jour</span>
+          {:else if app.updateStatus === "error"}
+            <span class="status status--warn">Vérification impossible</span>
+          {/if}
+        </div>
+        {#if app.updateStatus === "available" && app.update}
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <strong>{app.update.title}</strong>
+              <span>La nouvelle version est disponible sur GitHub Releases.</span>
+            </div>
+            <button class="btn btn--dark btn--sm" type="button" onclick={() => void openUpdateRelease()}>
+              <Download size={15} strokeWidth={1.75} aria-hidden="true" />Télécharger
+            </button>
+          </div>
+        {:else if app.updateStatus === "error" && app.updateError}
+          <p class="form-error">{app.updateError}</p>
+        {/if}
+        <p class="settings-note">
+          La vérification contacte GitHub Releases ; aucune donnée financière n’est envoyée.
         </p>
       </article>
     </div>

@@ -10,6 +10,7 @@
   import CreditScheduleModal from "./lib/components/CreditScheduleModal.svelte";
   import EnvelopeModal from "./lib/components/EnvelopeModal.svelte";
   import TransactionModal from "./lib/components/TransactionModal.svelte";
+  import UpdateBanner from "./lib/components/UpdateBanner.svelte";
   import { app, loadApp, retryLoad } from "./lib/store.svelte";
   import BudgetsView from "./lib/views/BudgetsView.svelte";
   import CategoriesView from "./lib/views/CategoriesView.svelte";
@@ -59,6 +60,7 @@
     <div class="main-shell">
       <Topbar />
       <main class="main" id="main-content">
+        <UpdateBanner />
         {#if app.view === "dashboard"}
           <DashboardView />
         {:else if app.view === "operations"}

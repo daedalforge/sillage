@@ -1,7 +1,7 @@
 # Sillage — cadrage du projet
 
 > Finances personnelles sous Linux, sans connexion bancaire.
-> **État : la v1 est implémentée (v0.1.2).** Voir [`README.md`](README.md) pour la lancer,
+> **État : la v1 est implémentée (v0.1.3).** Voir [`README.md`](README.md) pour la lancer,
 > la tester et construire les paquets. Les captures de l’application réalisée sont dans
 > [`captures/`](captures/).
 > La maquette interactive se trouve dans [`maquette/index.html`](maquette/index.html).
@@ -96,7 +96,8 @@ financière. Il peut être changé avant le développement.
 
 - Stockage SQLite local.
 - Sauvegarde et export des données dans la v1 pour ne jamais dépendre d’un service extérieur.
-- Aucune donnée envoyée sur le réseau.
+- Les données financières restent locales ; l’application consulte GitHub Releases pour savoir
+  si une mise à jour est disponible.
 
 ## 3. Hors périmètre v1
 

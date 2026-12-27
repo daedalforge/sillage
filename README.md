@@ -27,6 +27,8 @@ bancaire et aucune synchronisation ne sont nécessaires.
   peut être supprimée en réaffectant ses opérations et ses budgets.
 - **Réglages** : nom du profil, chemins locaux, export de sauvegarde, rechargement de la
   démonstration ou remise à zéro.
+- **Mises à jour** : Sillage vérifie les nouvelles versions sur GitHub Releases et affiche une
+  alerte avec un bouton de téléchargement.
 
 Une démonstration est chargée au premier lancement. Elle peut être remplacée par un espace vierge
 depuis les réglages.
@@ -110,8 +112,10 @@ s’installe sans AUR avec `sudo pacman -U`.
   exact est affiché dans **Réglages**.
 - Sauvegardes : `Documents/Sillage/Sauvegardes/`, avec un fichier horodaté
   `sillage-AAAA-MM-JJ-HHMMSS.db`.
-- Aucune donnée n’est envoyée sur le réseau. Les valeurs des placements et des biens sont
-  saisies manuellement.
+- Les données financières restent locales. L’application consulte GitHub Releases au démarrage
+  (et à la demande dans les réglages) pour savoir si une mise à jour est disponible ; aucune
+  donnée financière n’est envoyée. Les valeurs des placements et des biens sont saisies
+  manuellement.
 - Les opérations modifient les soldes et, lorsque nécessaire, le capital restant dû d’un crédit.
   Les transferts internes ne comptent ni dans les dépenses ni dans les revenus.
 - Un compte bancaire conserve son solde initial ; son solde actuel est ce montant augmenté de
