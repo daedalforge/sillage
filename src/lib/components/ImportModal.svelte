@@ -51,10 +51,24 @@
 
   let accountId = $state(untrack(() => preferredAccountId()));
   let expenseCategoryId = $state(
-    untrack(() => preferredCategoryId(expenseCategories, ["Divers"]))
+    untrack(() =>
+      preferredCategoryId(expenseCategories, [
+        "Divers",
+        "Miscellaneous",
+        "Autres",
+        "Other",
+      ])
+    )
   );
   let incomeCategoryId = $state(
-    untrack(() => preferredCategoryId(incomeCategories, ["Autres revenus"]))
+    untrack(() =>
+      preferredCategoryId(incomeCategories, [
+        "Autres revenus",
+        "Other income",
+        "Remboursements",
+        "Reimbursements",
+      ])
+    )
   );
   let fileName = $state("");
   let parsed = $state<ParsedBankExport | null>(null);
@@ -99,7 +113,41 @@
       rows = [];
       return;
     }
-    rows = buildImportRows(parsed.transactions, targetAccountId, data.transactions);
+    rows = buildImportRows(parsed.transactions, targetAccountId, data.transactions, {
+      expenseCategoryId: expenseCategoryId ? Number(expenseCategoryId) : undefined,
+      incomeCategoryId: incomeCategoryId ? Number(incomeCategoryId) : undefined,
+    });
+  }
+
+  function defaultCategoryFor(amount: number): number {
+    return Number(amount < 0 ? expenseCategoryId : incomeCategoryId);
+  }
+
+  function applyDefaultCategories(): void {
+    rows = rows.map((row) =>
+      row.categorySource === "default"
+        ? { ...row, categoryId: defaultCategoryFor(row.amount) }
+        : row
+    );
+  }
+
+  function handleExpenseDefaultChange(event: Event): void {
+    expenseCategoryId = (event.currentTarget as HTMLSelectElement).value;
+    applyDefaultCategories();
+  }
+
+  function handleIncomeDefaultChange(event: Event): void {
+    incomeCategoryId = (event.currentTarget as HTMLSelectElement).value;
+    applyDefaultCategories();
+  }
+
+  function handleRowCategory(row: ImportPreviewRow, event: Event): void {
+    const categoryId = Number((event.currentTarget as HTMLSelectElement).value);
+    rows = rows.map((candidate) =>
+      candidate.key === row.key
+        ? { ...candidate, categoryId, categorySource: "manual" }
+        : candidate
+    );
   }
 
   function handleAccountChange(event: Event): void {
@@ -196,6 +244,7 @@
           label: row.label,
           amount: row.amount,
           key: row.key,
+          categoryId: row.categoryId ?? defaultCategoryFor(row.amount),
         })),
       })
     );
@@ -279,22 +328,27 @@
 
       <div class="form-grid">
         <label class="field">
-          <span>Catégorie des dépenses</span>
-          <select bind:value={expenseCategoryId}>
+          <span>Catégorie par défaut des dépenses</span>
+          <select value={expenseCategoryId} onchange={handleExpenseDefaultChange}>
             {#each expenseCategories as category (category.id)}
               <option value={String(category.id)}>{category.name}</option>
             {/each}
           </select>
         </label>
         <label class="field">
-          <span>Catégorie des revenus</span>
-          <select bind:value={incomeCategoryId}>
+          <span>Catégorie par défaut des revenus</span>
+          <select value={incomeCategoryId} onchange={handleIncomeDefaultChange}>
             {#each incomeCategories as category (category.id)}
               <option value={String(category.id)}>{category.name}</option>
             {/each}
           </select>
         </label>
       </div>
+      <p class="form-help">
+        Les libellés déjà connus reprennent automatiquement leur catégorie. Les autres
+        utilisent la catégorie par défaut ci-dessus ; chaque ligne reste modifiable dans
+        l’aperçu.
+      </p>
 
       <label class="check-field">
         <input type="checkbox" bind:checked={keepBalance} />
@@ -353,6 +407,7 @@
                   <th scope="col"><span class="sr-only">Sélection</span></th>
                   <th scope="col">Date</th>
                   <th scope="col">Libellé</th>
+                  <th scope="col">Catégorie</th>
                   <th scope="col" class="num">Montant</th>
                   <th scope="col">État</th>
                 </tr>
@@ -370,6 +425,24 @@
                     </td>
                     <td class="op-date">{statementDate(row.date)}</td>
                     <td class="import-label">{row.label}</td>
+                    <td class="import-category-cell">
+                      <select
+                        class="import-category-select"
+                        value={row.categoryId ?? ""}
+                        disabled={row.status === "imported"}
+                        aria-label={`Catégorie pour ${row.label}`}
+                        title={row.categorySource === "history"
+                          ? "Catégorie reprise d’une opération déjà enregistrée"
+                          : row.categorySource === "manual"
+                            ? "Catégorie choisie"
+                            : "Catégorie par défaut"}
+                        onchange={(event) => handleRowCategory(row, event)}
+                      >
+                        {#each (row.amount < 0 ? expenseCategories : incomeCategories) as category (category.id)}
+                          <option value={category.id}>{category.name}</option>
+                        {/each}
+                      </select>
+                    </td>
                     <td class="num">
                       <span class={`amount${row.amount > 0 ? " amount--income" : ""}`}>
                         {formatSignedMoney(row.amount, 2)}
@@ -398,11 +471,11 @@
         </div>
 
         <p class="form-help">
-          Les catégories choisies s’appliquent à tout le fichier ; vous pourrez les modifier
-          opération par opération. Les virements internes sont importés comme dépenses ou
-          revenus et restent à convertir en transfert depuis la fiche de l’opération. Les
-          opérations déjà présentes dans l’application sont décochées par défaut ; cochez-les
-          uniquement si vous voulez les ajouter à nouveau.
+          Les libellés sont nettoyés pour ne garder que le commerçant ou le tiers, sans
+          numéro de carte, date ni référence bancaire. Les opérations déjà présentes dans
+          l’application sont décochées par défaut ; cochez-les uniquement si vous voulez les
+          ajouter à nouveau. Les virements internes restent à convertir en transfert depuis
+          la fiche de l’opération.
         </p>
       {/if}
 

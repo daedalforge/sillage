@@ -24,8 +24,15 @@ export type ImportRowStatus = "new" | "imported" | "similar";
 export interface ImportPreviewRow extends ParsedBankTransaction {
   status: ImportRowStatus;
   selected: boolean;
+  categoryId: number | null;
+  categorySource: "history" | "default" | "manual" | null;
   similarLabel?: string;
   similarDate?: string;
+}
+
+export interface ImportCategoryDefaults {
+  expenseCategoryId?: number;
+  incomeCategoryId?: number;
 }
 
 interface ColumnMap {
@@ -52,6 +59,7 @@ const HEADER_SCAN_LIMIT = 40;
 const SIMILAR_DATE_WINDOW_DAYS = 7;
 const SIMILAR_GROUP_WINDOW_DAYS = 40;
 const MAX_SIMILAR_GROUP_SIZE = 4;
+const TRANSFER_COUNTERPART_WINDOW_DAYS = 3;
 
 // Mots présents dans les libellés bancaires qui ne désignent pas le commerçant.
 // Ils sont ignorés pour comparer un libellé de relevé et un libellé saisi à la main.
@@ -118,6 +126,8 @@ const LABEL_NOISE_WORDS = new Set([
   "prelevement",
   "prelevements",
   "pret",
+  "recu",
+  "recus",
   "ref",
   "reference",
   "rum",
@@ -381,6 +391,120 @@ function cleanLabel(value: string): string {
   return value.replace(/\u00A0|\u202F/g, " ").replace(/\s+/g, " ").trim();
 }
 
+const LABEL_SMALL_WORDS = new Set([
+  "a",
+  "au",
+  "aux",
+  "avec",
+  "chez",
+  "d",
+  "de",
+  "des",
+  "du",
+  "en",
+  "et",
+  "l",
+  "la",
+  "le",
+  "les",
+  "par",
+  "pour",
+  "sur",
+  "un",
+  "une",
+]);
+
+function formatLabelCasing(value: string): string {
+  const text = cleanLabel(value);
+  if (!text) return "";
+  if (/[a-zà-ÿ]/.test(text)) return text;
+  const compact = text.replace(/\b([A-Z])\s+(?=[A-Z]\b)/g, "$1");
+  return compact
+    .split(" ")
+    .map((token, index) => {
+      if (/\d/.test(token)) return token;
+      const lower = token.toLocaleLowerCase("fr-FR");
+      if (
+        ((index === 0 && /^[A-Z]{2,3}$/.test(token)) ||
+          (/^[A-Z]{2,4}$/.test(token) && !/[AEIOUY]/.test(token))) &&
+        !LABEL_SMALL_WORDS.has(lower)
+      ) {
+        return token;
+      }
+      if (index > 0 && LABEL_SMALL_WORDS.has(lower)) return lower;
+      if (index === 0) return lower.charAt(0).toLocaleUpperCase("fr-FR") + lower.slice(1);
+      return lower;
+    })
+    .join(" ");
+}
+
+function formatPersonCasing(value: string): string {
+  const text = cleanLabel(value);
+  if (!text) return "";
+  if (/[a-zà-ÿ]/.test(text)) return text;
+  return text
+    .split(" ")
+    .map((token) => {
+      if (/\d/.test(token) || /^[A-Z]$/.test(token)) return token;
+      const lower = token.toLocaleLowerCase("fr-FR");
+      return lower.charAt(0).toLocaleUpperCase("fr-FR") + lower.slice(1);
+    })
+    .join(" ");
+}
+
+const CARD_PREFIXES = [
+  /^(?:PAIEMENT|ACHAT|PRLV|PRELEVEMENT|PRÉLÈVEMENT)\s+(?:CB|CARTE)\s+/i,
+  /^(?:CARTE|CB)\s+(?:X\d+|\d{4})(?:\s+\d{2}\/\d{2})?\s+/i,
+];
+const CARD_MARKER = /\b(?:CARTE|CB)\s+(?:X\d+|\d{4})\b/gi;
+const PAYMENT_PROVIDER = /\b(?:PAYPAL|SUMUP|UEP|WERO)\s*\*\s*/gi;
+const TRANSFER_RECEIVED =
+  /\bVIR RECU\b.*?\bDE:\s*(.+?)(?=\s+(?:MOTIF|REF|DATE|ID|IBAN|RUM):|$)/i;
+const SEPA_CREDITOR = /\bDE:\s*(.+?)(?=\s+(?:ID|MOTIF|DATE|REF|RUM):|$)/i;
+const TRANSFER_WERO = /\bPOUR:\s*(.+?)(?=\s+(?:IBAN|DATE|REF|MOTIF):|$)/i;
+
+/**
+ * Extrait le commerçant d'un libellé bancaire. Les numéros de carte, dates
+ * d'achat, références d'écriture et préfixes de prestataires de paiement ne
+ * font pas partie du libellé utile.
+ */
+export function cleanBankLabel(value: string): string {
+  let text = cleanLabel(value);
+  if (!text) return "Opération bancaire";
+
+  const received = text.match(TRANSFER_RECEIVED);
+  if (received) {
+    return `Virement reçu de ${formatPersonCasing(received[1])}`;
+  }
+  if (/VIR\s+INSTANTANE|WERO/i.test(text)) {
+    const wero = text.match(TRANSFER_WERO);
+    if (wero) return `Virement à ${formatPersonCasing(wero[1])}`;
+  }
+  const credit = text.match(SEPA_CREDITOR);
+  if (credit) {
+    const creditor = credit[1].replace(/\s+\d+\s+[A-Z]{1,2}$/i, "");
+    return formatLabelCasing(creditor);
+  }
+
+  let previous = "";
+  while (previous !== text) {
+    previous = text;
+    for (const prefix of CARD_PREFIXES) {
+      text = text.replace(prefix, "");
+    }
+  }
+  text = text
+    .replace(CARD_MARKER, " ")
+    .replace(PAYMENT_PROVIDER, " ")
+    .replace(/\bCOMMERCE\s+ELECTRONIQUE\b/gi, " ")
+    .replace(/\s+\d{9,}[A-Z]*\s*$/i, "")
+    .replace(/\b\d{6,}\b/g, " ")
+    .replace(/^[\s*]+|[\s*]+$/g, "");
+  text = cleanLabel(text);
+  if (!text) return "Opération bancaire";
+  return formatLabelCasing(text);
+}
+
 function composeLabel(label: string, detail: string): string {
   const cleanLabelValue = cleanLabel(label);
   const cleanDetail = cleanLabel(detail);
@@ -492,9 +616,12 @@ export function parseBankExport(content: string, filename = ""): ParsedBankExpor
 
     const labelValue = columns.label !== null ? (row[columns.label] ?? "") : "";
     const detailValue = columns.detail !== null ? (row[columns.detail] ?? "") : "";
-    const label = composeLabel(labelValue, detailValue) || "Opération bancaire";
+    const rawLabel = composeLabel(labelValue, detailValue) || "Opération bancaire";
+    const label = cleanBankLabel(rawLabel);
     const cents = Math.round(amount * 100);
-    const base = `${date}|${cents}|${normalizeText(label)}`;
+    // La clé reste calculée sur le libellé brut afin de reconnaître les
+    // opérations déjà importées avant le nettoyage des libellés.
+    const base = `${date}|${cents}|${normalizeText(rawLabel)}`;
     const occurrence = occurrences.get(base) ?? 0;
     occurrences.set(base, occurrence + 1);
     transactions.push({
@@ -552,6 +679,125 @@ function sharedTokenCount(left: Set<string>, right: Set<string>): number {
     if (right.has(token)) shared += 1;
   }
   return shared;
+}
+
+function looksLikeTransferLabel(label: string): boolean {
+  return /\b(?:vir|virement|transfert|wero)\b/.test(normalizeText(label));
+}
+
+const HISTORY_TOKEN_THRESHOLD = 0.5;
+
+interface HistoryLabelGroup {
+  label: string;
+  count: number;
+  tokens: Set<string>;
+  categories: Map<string, Map<number, number>>;
+}
+
+function buildLabelHistory(existingTransactions: Transaction[]): HistoryLabelGroup[] {
+  const groups = new Map<string, HistoryLabelGroup>();
+  for (const transaction of existingTransactions) {
+    const label = cleanLabel(transaction.label);
+    if (!label) continue;
+    const normalized = normalizeText(label);
+    let group = groups.get(normalized);
+    if (!group) {
+      group = { label, count: 0, tokens: labelTokens(label), categories: new Map() };
+      groups.set(normalized, group);
+    }
+    group.count += 1;
+    if (transaction.categoryId != null) {
+      let byKind = group.categories.get(transaction.kind);
+      if (!byKind) {
+        byKind = new Map();
+        group.categories.set(transaction.kind, byKind);
+      }
+      byKind.set(transaction.categoryId, (byKind.get(transaction.categoryId) ?? 0) + 1);
+    }
+  }
+  return [...groups.values()];
+}
+
+function mostFrequentLabel(groups: HistoryLabelGroup[]): string {
+  return [...groups].sort((left, right) => right.count - left.count)[0]?.label ?? "";
+}
+
+function canonicalizeLabelFromHistory(
+  label: string,
+  groups: HistoryLabelGroup[],
+  depth = 0
+): string {
+  if (depth === 0) {
+    const transfer = label.match(/^(?:Virement reçu de|Virement à)\s+(.+)$/i);
+    if (transfer) {
+      const counterparty = canonicalizeLabelFromHistory(transfer[1], groups, depth + 1);
+      if (counterparty !== transfer[1]) return counterparty;
+    }
+  }
+  const normalized = normalizeText(label);
+  const exact = groups.find((group) => normalizeText(group.label) === normalized);
+  if (exact) return exact.label;
+  const tokens = labelTokens(label);
+  if (tokens.size > 0) {
+    const sameTokens = groups.filter(
+      (group) =>
+        group.tokens.size === tokens.size &&
+        [...tokens].every((token) => group.tokens.has(token))
+    );
+    if (sameTokens.length > 0) return mostFrequentLabel(sameTokens);
+  }
+  const prefixMatches = groups.filter((group) =>
+    normalized.startsWith(`${normalizeText(group.label)} `)
+  );
+  if (prefixMatches.length > 0) {
+    return prefixMatches.sort(
+      (left, right) =>
+        right.label.length - left.label.length || right.count - left.count
+    )[0].label;
+  }
+  return label;
+}
+
+function historyMatchScore(candidate: Set<string>, history: Set<string>): number {
+  if (candidate.size === 0 || history.size === 0) return 0;
+  const shared = sharedTokenCount(candidate, history);
+  if (shared === 0) return 0;
+  return shared / Math.min(candidate.size, history.size);
+}
+
+function mostFrequentCategory(counts: Map<number, number> | undefined): number | null {
+  if (!counts || counts.size === 0) return null;
+  return [...counts.entries()].sort(
+    (left, right) => right[1] - left[1] || left[0] - right[0]
+  )[0][0];
+}
+
+function categoryFromHistory(
+  label: string,
+  kind: "expense" | "income",
+  groups: HistoryLabelGroup[]
+): number | null {
+  const normalized = normalizeText(label);
+  const exact = groups.find((group) => normalizeText(group.label) === normalized);
+  const exactCategory = mostFrequentCategory(exact?.categories.get(kind));
+  if (exactCategory !== null) return exactCategory;
+
+  const tokens = labelTokens(label);
+  if (tokens.size === 0) return null;
+  const scores = new Map<number, number>();
+  for (const group of groups) {
+    const counts = group.categories.get(kind);
+    if (!counts) continue;
+    const score = historyMatchScore(tokens, group.tokens);
+    if (score < HISTORY_TOKEN_THRESHOLD) continue;
+    for (const [categoryId, count] of counts) {
+      scores.set(categoryId, (scores.get(categoryId) ?? 0) + score * count);
+    }
+  }
+  if (scores.size === 0) return null;
+  return [...scores.entries()].sort(
+    (left, right) => right[1] - left[1] || left[0] - right[0]
+  )[0][0];
 }
 
 function dayValue(isoDate: string): number {
@@ -726,13 +972,30 @@ function findRowGroup(
 export function buildImportRows(
   transactions: ParsedBankTransaction[],
   targetAccountId: number,
-  existingTransactions: Transaction[]
+  existingTransactions: Transaction[],
+  categoryDefaults: ImportCategoryDefaults = {}
 ): ImportPreviewRow[] {
-  const rows: ImportPreviewRow[] = transactions.map((transaction) => ({
-    ...transaction,
-    status: "new",
-    selected: true,
-  }));
+  const history = buildLabelHistory(existingTransactions);
+  const rows: ImportPreviewRow[] = transactions.map((transaction) => {
+    const cleaned = cleanBankLabel(transaction.label);
+    const label = canonicalizeLabelFromHistory(cleaned, history);
+    const kind = transaction.amount < 0 ? "expense" : "income";
+    const inferred = categoryFromHistory(label, kind, history);
+    const fallback =
+      kind === "expense"
+        ? categoryDefaults.expenseCategoryId
+        : categoryDefaults.incomeCategoryId;
+    const categoryId = inferred ?? fallback ?? null;
+    return {
+      ...transaction,
+      label,
+      status: "new",
+      selected: true,
+      categoryId,
+      categorySource:
+        inferred !== null ? "history" : categoryId !== null ? "default" : null,
+    };
+  });
   const rowByKey = new Map(rows.map((row, index) => [row.key, index]));
   const rowKeys = new Set(rows.map((row) => row.key));
   const usedExisting = new Set<number>();
@@ -788,11 +1051,17 @@ export function buildImportRows(
       if (usedExisting.has(entry.index) || entry.effectCents !== rowCents[rowIndex]) continue;
       const gap = dayGap(rowDays[rowIndex], entry.day);
       const shared = sharedTokenCount(rowTokens[rowIndex], entry.tokens);
+      const transferCounterpart =
+        entry.transaction.kind === "transfer" &&
+        gap <= TRANSFER_COUNTERPART_WINDOW_DAYS &&
+        looksLikeTransferLabel(row.label);
       let rank: number;
       if (gap === 0) {
         rank = shared > 0 ? 0 : 1;
       } else if (gap <= SIMILAR_DATE_WINDOW_DAYS && shared > 0) {
         rank = 2;
+      } else if (transferCounterpart) {
+        rank = 3;
       } else {
         continue;
       }

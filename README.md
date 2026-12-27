@@ -132,8 +132,10 @@ L’import lit le fichier localement, affiche un aperçu et ignore les opératio
 Les lignes qui correspondent à des opérations déjà saisies sont signalées comme « Déjà
 présentes » et décochées par défaut : même date et même montant, date proche avec un libellé
 reconnaissable, ou rapprochement de plusieurs écritures (un salaire viré net éclaté en
-plusieurs lignes, par exemple). Ce rapprochement est indicatif : vérifiez l’aperçu avant de
-valider, et cochez une ligne si vous voulez l’importer malgré tout. Les libellés sont nettoyés
+plusieurs lignes, par exemple). Les contreparties de virements internes déjà saisis sont aussi
+reconnues par leur montant, leur date proche et le compte concerné. Ce rapprochement est
+indicatif : vérifiez l’aperçu avant de valider, et cochez une ligne si vous voulez l’importer
+malgré tout. Les libellés sont nettoyés
 pour ne conserver que le commerçant ou le tiers, sans numéro de carte, date ni référence
 bancaire. Les libellés déjà connus reprennent automatiquement leur catégorie ; les autres
 utilisent la catégorie par défaut choisie dans la fenêtre, et chaque ligne reste modifiable

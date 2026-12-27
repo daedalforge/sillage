@@ -36,9 +36,34 @@ describe("import Société Générale", () => {
     ]);
     expect(parsed.transactions.map((transaction) => transaction.amount)).toEqual([850, -8.1, -3.2]);
     expect(parsed.transactions.map((transaction) => transaction.label)).toEqual([
-      "VIR RECU 508160 VIR RECU 1234567834S DE: M MARTIN DUPONT MOTIF: LOYER REF: 1234",
-      "COTISATION JAZZ",
-      "CARTE X1234 16/01 BOULANGERIE DU MARCHE",
+      "Virement reçu de M Martin Dupont",
+      "Cotisation jazz",
+      "Boulangerie du marche",
+    ]);
+  });
+
+  it("retire carte, date, références et préfixes de paiement des libellés", () => {
+    const parsed = parseBankExport(
+      [
+        "Date de l'opération;Libellé;Détail de l'écriture;Montant de l'opération;Devise",
+        "08/12/2026;CARTE X5811 08/12 RELAIS BATTERIE 110634204063038IOPD;;-45,17;EUR",
+        "23/12/2026;CARTE X0255 23/12 CTP VALLAURIS 110635800495781IOPD;;-41,70;EUR",
+        "19/12/2026;CARTE X5811 19/12 E LECLERC 110635504285045IOPD;;-78,77;EUR",
+        "16/12/2026;CARTE X5811 16/12 L D A 110634601502663IOPD;;-1,70;EUR",
+        "18/12/2026;CARTE X5811 17/12 PAYPAL *CARREFOUR COMMERCE ELECTRONIQUE 110635200386336IOPD;;-46,52;EUR",
+        "16/12/2026;CARTE X5811 16/12 INDIGO 060603 110635103882850IOPD;;-0,70;EUR",
+        "14/12/2026;PRELEVEMENT EUROPEEN 7205471636 DE: SDC LES NEREIDES 3 HI ID: FR28ZZZ815664 MOTIF: PRL. SYNDIC;;-196,41;EUR",
+      ].join("\n")
+    );
+
+    expect(parsed.transactions.map((transaction) => transaction.label)).toEqual([
+      "Relais batterie",
+      "CTP vallauris",
+      "E leclerc",
+      "LDA",
+      "Carrefour",
+      "Indigo",
+      "SDC les nereides",
     ]);
   });
 
@@ -115,7 +140,7 @@ describe("import Société Générale", () => {
     expect(parsed.transactions).toHaveLength(1);
     expect(parsed.transactions[0]).toMatchObject({
       date: "2026-02-01",
-      label: "PAIEMENT CB BOULANGERIE CARTE X1234",
+      label: "Boulangerie",
       amount: -12.5,
     });
   });
@@ -295,6 +320,36 @@ describe("aperçu de l’import", () => {
     expect(rows[0].similarLabel).toBe("Virement entrant");
   });
 
+  it("reconnaît la contrepartie d'un virement interne malgré un libellé différent", () => {
+    const transfer = existingTransaction({
+      id: 1,
+      date: "2026-12-02",
+      label: "Transfert mensuel aurelie",
+      amount: 88.25,
+      kind: "transfer",
+      categoryId: null,
+      accountId: 13,
+      toAccountId: 7,
+    });
+    const rows = buildImportRows(
+      [
+        parsedRow(
+          "k1",
+          "2026-12-01",
+          88.25,
+          "VIR RECU 9633519768808 DE: LUCIEN VAUTHIER LUCIEN V"
+        ),
+      ],
+      7,
+      [transfer]
+    );
+
+    expect(rows[0].status).toBe("similar");
+    expect(rows[0].selected).toBe(false);
+    expect(rows[0].similarLabel).toBe("Transfert mensuel aurelie");
+    expect(rows[0].similarDate).toBe("2026-12-02");
+  });
+
   it("rapproche une opération d'une date proche lorsque le libellé se recoupe", () => {
     const existing = existingTransaction({
       date: "2026-12-05",
@@ -318,6 +373,93 @@ describe("aperçu de l’import", () => {
     expect(rows[0].selected).toBe(false);
     expect(rows[0].similarLabel).toBe("Apple CTLM");
     expect(rows[0].similarDate).toBe("2026-12-05");
+  });
+
+  it("reprend le libellé et la catégorie des opérations déjà enregistrées", () => {
+    const existing = [
+      existingTransaction({
+        id: 1,
+        date: "2026-11-03",
+        label: "Leclerc",
+        amount: 73.16,
+        categoryId: 20,
+      }),
+      existingTransaction({
+        id: 2,
+        date: "2026-11-02",
+        label: "Boulanger",
+        amount: 13.77,
+        categoryId: 17,
+      }),
+      existingTransaction({
+        id: 3,
+        date: "2026-11-05",
+        label: "Carrefour",
+        amount: 52.41,
+        categoryId: 20,
+      }),
+      existingTransaction({
+        id: 4,
+        date: "2026-11-06",
+        label: "Cafe k",
+        amount: 16.1,
+        categoryId: 17,
+      }),
+      existingTransaction({
+        id: 5,
+        date: "2026-11-07",
+        label: "ddfip",
+        amount: 1307.12,
+        kind: "income",
+        categoryId: 24,
+      }),
+    ];
+    const rows = buildImportRows(
+      [
+        parsedRow(
+          "k1",
+          "2026-12-10",
+          -195.98,
+          "CARTE X5811 10/12 E LECLERC 110634501323564IOPD"
+        ),
+        parsedRow("k2", "2026-12-11", -169.34, "CARTE X5811 13/12 BOULANGER 110634807049952IOPD"),
+        parsedRow(
+          "k3",
+          "2026-12-12",
+          -8.79,
+          "CARTE X0255 12/12 CARREFOUR ANTIB 110634804934637IOPD"
+        ),
+        parsedRow("k4", "2026-12-13", -12.1, "CARTE X0255 10/12 CAFE DES POTIERS 110634501697365IOPD"),
+        parsedRow("k5", "2026-12-14", -5, "CARTE X0255 13/12 INCONNU 110634804934638IOPD"),
+        parsedRow(
+          "k6",
+          "2026-12-22",
+          1038.25,
+          "VIR RECU 8282674162S DE: DDFIP ALPES MARITIMES MOTIF: REMUNERATION DU 12/2026"
+        ),
+      ],
+      1,
+      existing,
+      { expenseCategoryId: 18, incomeCategoryId: 14 }
+    );
+
+    expect(rows.map((row) => row.label)).toEqual([
+      "Leclerc",
+      "Boulanger",
+      "Carrefour",
+      "Cafe des potiers",
+      "Inconnu",
+      "ddfip",
+    ]);
+    expect(rows.map((row) => row.categoryId)).toEqual([20, 17, 20, 17, 18, 24]);
+    expect(rows.map((row) => row.categorySource)).toEqual([
+      "history",
+      "history",
+      "history",
+      "history",
+      "default",
+      "history",
+    ]);
   });
 
   it("ne confond pas un montant identique avec un autre commerçant ou un autre mois", () => {
