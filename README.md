@@ -31,6 +31,13 @@ bancaire et aucune synchronisation ne sont nécessaires.
 Une démonstration est chargée au premier lancement. Elle peut être remplacée par un espace vierge
 depuis les réglages.
 
+## Télécharger
+
+Les versions publiées sont disponibles sur les
+[releases GitHub](https://github.com/daedalforge/sillage/releases). Pour Linux x86_64 :
+AppImage, paquet Debian, paquet Arch (`sillage-bin`) et archive binaire. Windows et macOS ne sont
+pas encore publiés.
+
 ## Stack
 
 - **Tauri 2** pour l’application de bureau Linux et les commandes Rust.
@@ -94,6 +101,18 @@ Le paquet obtenu s’appelle `sillage-bin-<version>-1-x86_64.pkg.tar.zst` et s�
 conflit avec un éventuel paquet du même nom. La recette générée utilise les valeurs par défaut
 de Tauri pour la licence, l’URL et le mainteneur ; ces champs sont à compléter avant une
 publication sur l’AUR. Le format RPM peut être demandé de la même manière avec `--bundles rpm`.
+
+En attendant la publication AUR, le paquet Arch est distribué dans les releases GitHub. Il
+s’installe sans AUR avec `sudo pacman -U`.
+
+## Distribuer sur d’autres plateformes
+
+Le code est un projet Tauri et ne contient pas de dépendance Linux dans la couche applicative.
+Les paquets Windows et macOS peuvent être produits avec une CI GitHub Actions
+(`tauri-apps/tauri-action`) sur des runners Ubuntu, Windows et macOS. Il faudra prévoir un
+installeur MSI/NSIS pour Windows et un DMG pour macOS, ainsi qu’une signature de code
+(certificat Windows, signature et notarisation Apple) pour une distribution sans avertissement.
+Les données restent dans le dossier de données propre à chaque système.
 
 ## Données et confidentialité
 
