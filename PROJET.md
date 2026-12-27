@@ -49,15 +49,20 @@ financière. Il peut être changé avant le développement.
 ### Catégories
 
 - Deux familles séparées : dépenses et revenus.
-- Nom, couleur, budget mensuel optionnel pour les dépenses, comptage des opérations.
+- Nom, couleur, budget variable mensuel optionnel pour les dépenses, comptage des opérations.
 - Si une catégorie utilisée est supprimée, ses opérations doivent être réaffectées.
 
 ### Budgets
 
-- Budget mensuel par catégorie de dépense.
-- Vue du mois : montant prévu, dépensé, restant, dépassements.
+- Budget variable mensuel par catégorie de dépense. Les charges fixes récurrentes, les crédits
+  et les virements récurrents vers l’épargne sont pré-calculés à part.
+- Vue du mois : revenus de référence, charges fixes, épargne et provisions, reste à vivre,
+  budget variable, marge non affectée, dépenses variables, restant et dépassements.
 - Reprise du budget du mois précédent ou d’un modèle.
 - Préparation du mois suivant.
+- Les récurrences de dépense peuvent être marquées comme charges fixes ou dépenses variables.
+- Les budgets existants sont convertis à l’affichage : les charges fixes sont déduites des
+  anciens montants, puis le prochain enregistrement fige le budget variable.
 - Les transferts vers l’épargne et les remboursements de crédit sont traités explicitement
   pour ne pas fausser le reste à dépenser.
 
@@ -118,9 +123,9 @@ Ces éléments peuvent devenir des versions suivantes sans changer le modèle de
 
 | Vue | Rôle principal |
 | --- | --- |
-| Vue d’ensemble | Budget du mois et patrimoine net en un regard, dernières opérations, échéances à venir. |
+| Vue d’ensemble | Budget variable du mois et patrimoine net en un regard, dernières opérations, échéances à venir. |
 | Opérations | Le journal complet des mouvements, avec recherche et filtres. |
-| Budgets | Le mois en cours catégorie par catégorie, les dépassements, le mois suivant. |
+| Budgets | Le budget variable du mois, les charges fixes, le reste à vivre, les dépassements, le mois suivant. |
 | Projection | Le patrimoine net dans 12 mois, les hypothèses et les jalons. |
 | Patrimoine | Le bilan actifs − passifs, la composition des actifs et les dettes. |
 | Comptes | Tous les comptes et biens, leur valeur, un virement interne rapide. |

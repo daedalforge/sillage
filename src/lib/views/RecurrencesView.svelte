@@ -210,6 +210,14 @@
                 <tr>
                   <td>
                     <span class="op-label">{recurrence.label}</span>
+                    {#if recurrence.kind === "expense"}
+                      <span
+                        class="recurrence-nature"
+                        class:recurrence-nature--variable={!recurrence.fixed && recurrence.creditId == null}
+                      >
+                        {recurrence.fixed || recurrence.creditId != null ? "Charge fixe" : "Dépense variable"}
+                      </span>
+                    {/if}
                   </td>
                   <td>
                     <span class="category-chip">

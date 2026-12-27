@@ -99,6 +99,7 @@ export interface Recurrence {
   nextDate: string;
   endDate: string | null;
   active: boolean;
+  fixed: boolean;
 }
 
 export interface BudgetRow {
@@ -110,6 +111,7 @@ export interface BudgetRow {
 export interface MonthPlan {
   month: string;
   expectedIncome: number;
+  fixedIncluded: boolean;
 }
 
 export interface Snapshot {
@@ -212,6 +214,7 @@ export interface ImportTransactionInput {
   label: string;
   amount: number;
   key: string;
+  categoryId?: number | null;
 }
 
 export interface ImportInput {
@@ -238,6 +241,7 @@ export interface RecurrenceInput {
   nextDate: string;
   endDate: string | null;
   active: boolean;
+  fixed: boolean;
 }
 
 export interface BudgetLineInput {

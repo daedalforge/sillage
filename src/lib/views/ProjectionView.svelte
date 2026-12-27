@@ -117,11 +117,11 @@
         </ul>
       </div>
       <p class="fine-print">
-        Hypothèses indicatives, pas une garantie de performance. L’épargne mensuelle est calculée à partir de
-        votre budget de {monthLabel.toLowerCase()}.
+        Hypothèses indicatives, pas une garantie de performance. L’épargne mensuelle est calculée à
+        partir de votre budget variable et de vos charges fixes de {monthLabel.toLowerCase()}.
       </p>
       <button class="text-link" type="button" onclick={() => navigate("budgets")}>
-        Ajuster le budget qui alimente cette projection <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
+        Ajuster le budget variable qui alimente cette projection <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
       </button>
     </div>
   </div>

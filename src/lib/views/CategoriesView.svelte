@@ -43,7 +43,7 @@
         <div>
           <p class="eyebrow">Dépenses</p>
           <h2 class="section-title">{expenseCategories.length} {plural(expenseCategories.length, "catégorie", "catégories")}</h2>
-          <p class="section-sub">{formatMoney(summary.totalBudget)} budgétés ce mois-ci.</p>
+          <p class="section-sub">{formatMoney(summary.totalBudget)} de budget variable ce mois-ci.</p>
         </div>
         <button class="btn btn--soft btn--sm" type="button" onclick={() => addCategory("expense")}>
           <Plus size={15} strokeWidth={1.75} aria-hidden="true" />Catégorie
@@ -55,7 +55,7 @@
           <div class="category-row">
             <i class="cat-dot" style={`--cat:${category.color}`}></i>
             <div class="category-main"><strong>{category.name}</strong><span>{countLabel(count)}</span></div>
-            <div class="category-figure"><strong>{formatMoney(budgetMap.get(category.id) || 0)}</strong><span>budget mensuel</span></div>
+            <div class="category-figure"><strong>{formatMoney(budgetMap.get(category.id) || 0)}</strong><span>budget variable</span></div>
             <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier la catégorie ${category.name}`} onclick={() => openModal({ type: "category", category })}>
               <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -95,8 +95,8 @@
         <p class="eyebrow">Bon à savoir</p>
         <h2 class="section-title">Des catégories simples, mais solides</h2>
         <ul class="help-list">
-          <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Un budget mensuel se règle sur chaque catégorie de dépense.</span></li>
-          <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Les catégories de revenus comptent les entrées et ne portent pas de budget.</span></li>
+          <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Un budget variable se règle sur chaque catégorie de dépense ; les charges fixes viennent des récurrences.</span></li>
+          <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Les catégories de revenus comptent les entrées et ne portent pas de budget variable.</span></li>
           <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Une catégorie utilisée peut être supprimée en réaffectant ses opérations et ses budgets.</span></li>
         </ul>
       </article>

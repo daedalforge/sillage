@@ -3,6 +3,7 @@ import {
   advanceRecurrenceDate,
   addMonthsIso,
   assetsAndLiabilities,
+  budgetForecast,
   budgetSummary,
   cashFlow,
   creditSchedule,
@@ -17,6 +18,7 @@ import {
   normalizeText,
   parseAmount,
   provisionEnvelopes,
+  recurrenceDatesInMonth,
   pendingRecurrences,
   recurrenceStatus,
   transactionAccountLabel,
@@ -63,6 +65,7 @@ function recurrence(overrides: Partial<Recurrence>): Recurrence {
     nextDate: "2026-12-15",
     endDate: null,
     active: true,
+    fixed: true,
     ...overrides,
   };
 }
@@ -111,7 +114,7 @@ function demoState(): AppState {
       { month: "2026-12", categoryId: 1, amount: 300 },
       { month: "2026-12", categoryId: 2, amount: 50 },
     ],
-    monthPlans: [{ month: "2026-12", expectedIncome: 1000 }],
+    monthPlans: [{ month: "2026-12", expectedIncome: 1000, fixedIncluded: false }],
     credits: [],
     envelopes: [
       {
@@ -196,6 +199,12 @@ describe("budgets et flux", () => {
     expect(summary.totalBudget).toBe(350);
     expect(summary.totalSpent).toBe(160);
     expect(summary.remaining).toBe(190);
+    expect(summary.referenceIncome).toBe(1000);
+    expect(summary.recurringIncome).toBe(0);
+    expect(summary.fixedTotal).toBe(0);
+    expect(summary.disposable).toBe(1000);
+    expect(summary.margin).toBe(650);
+    expect(summary.legacyBudget).toBe(false);
     expect(summary.daysLeft).toBe(11);
     expect(summary.rows.find((row) => row.category.id === 2)?.over).toBe(true);
     expect(summary.rows.find((row) => row.category.id === 1)?.remaining).toBe(200);
@@ -210,8 +219,22 @@ describe("budgets et flux", () => {
     });
   });
 
-  it("ne compte que les intérêts d’un remboursement de crédit dans le budget", () => {
+  it("exclut les remboursements de crédit du budget variable", () => {
     const state = demoState();
+    state.credits = [
+      {
+        id: 1,
+        name: "Crédit test",
+        lender: "Banque",
+        initialAmount: 1000,
+        remaining: 500,
+        rate: 2,
+        monthlyPayment: 651.24,
+        startDate: "2026-01-05",
+        endDate: "2027-12-05",
+        icon: "credit-card",
+      },
+    ];
     state.transactions.push(
       transaction({
         id: 5,
@@ -225,8 +248,9 @@ describe("budgets et flux", () => {
     );
 
     const summary = budgetSummary(state, "2026-12");
-    expect(summary.totalSpent).toBe(355.63);
-    expect(summary.rows.find((row) => row.category.id === 1)?.spent).toBe(295.63);
+    expect(summary.fixedTotal).toBe(651.24);
+    expect(summary.totalSpent).toBe(160);
+    expect(summary.rows.find((row) => row.category.id === 1)?.spent).toBe(100);
   });
 
   it("calcule le patrimoine net", () => {
@@ -259,6 +283,262 @@ describe("budgets et flux", () => {
     expect(netWorth(state)).toBe(1700);
     expect(investmentEnvelopes(state).map((envelope) => envelope.name)).toEqual(["PEA"]);
     expect(provisionEnvelopes(state).map((envelope) => envelope.name)).toEqual(["Impôt"]);
+  });
+});
+
+describe("pré-calcul et budget variable", () => {
+  function previewState(): AppState {
+    const state = demoState();
+    state.monthPlans = [];
+    state.transactions = [];
+    state.budgets = [];
+    state.envelopes.push({
+      id: 2,
+      name: "Travaux",
+      kind: "provision",
+      provider: "",
+      contributions: 100,
+      supports: [
+        {
+          id: 2,
+          envelopeId: 2,
+          name: "Liquidités",
+          value: 100,
+          color: "#c9d8cc",
+          isCash: true,
+        },
+      ],
+    });
+    state.credits = [
+      {
+        id: 1,
+        name: "Crédit test",
+        lender: "Banque",
+        initialAmount: 1000,
+        remaining: 500,
+        rate: 2,
+        monthlyPayment: 150,
+        startDate: "2026-01-05",
+        endDate: "2027-12-05",
+        icon: "credit-card",
+      },
+    ];
+    state.recurrences = [
+      recurrence({
+        id: 1,
+        label: "Salaire",
+        amount: 2000,
+        kind: "income",
+        categoryId: 3,
+        nextDate: "2026-12-01",
+      }),
+      recurrence({ id: 2, label: "Loyer", amount: 800, nextDate: "2026-12-05" }),
+      recurrence({
+        id: 3,
+        label: "Courses",
+        amount: 50,
+        nextDate: "2026-12-06",
+        frequency: "weekly",
+        fixed: false,
+      }),
+      recurrence({
+        id: 4,
+        label: "Virement PEA",
+        amount: 200,
+        kind: "transfer",
+        categoryId: null,
+        toEnvelopeId: 1,
+        nextDate: "2026-12-10",
+      }),
+      recurrence({
+        id: 5,
+        label: "Provision travaux",
+        amount: 100,
+        kind: "transfer",
+        categoryId: null,
+        toEnvelopeId: 2,
+        nextDate: "2026-12-11",
+      }),
+    ];
+    return state;
+  }
+
+  it("sépare revenus, charges fixes, épargne et dépenses variables", () => {
+    const preview = budgetForecast(previewState(), "2026-12");
+    expect(preview.hasData).toBe(true);
+    expect(preview.incomeTotal).toBe(2000);
+    expect(preview.referenceIncome).toBe(2000);
+    expect(preview.incomeSource).toBe("recurrences");
+    expect(preview.fixedTotal).toBe(950);
+    expect(preview.fixedLines.map((line) => line.label)).toEqual(["Loyer", "Crédit test"]);
+    expect(preview.savingsTotal).toBe(200);
+    expect(preview.provisionTotal).toBe(100);
+    expect(preview.variableTotal).toBe(200);
+    expect(preview.disposable).toBe(750);
+  });
+
+  it("reprend le revenu prévu au plan quand aucun revenu n’est récurrent", () => {
+    const state = previewState();
+    state.recurrences = state.recurrences.filter((item) => item.kind !== "income");
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 1000, fixedIncluded: false }];
+    const preview = budgetForecast(state, "2026-12");
+    expect(preview.incomeSource).toBe("plan");
+    expect(preview.referenceIncome).toBe(1000);
+  });
+
+  it("utilise le revenu prévu au plan en priorité", () => {
+    const state = previewState();
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2500, fixedIncluded: false }];
+    const preview = budgetForecast(state, "2026-12");
+    expect(preview.incomeSource).toBe("plan");
+    expect(preview.referenceIncome).toBe(2500);
+    expect(preview.disposable).toBe(1250);
+  });
+
+  it("reprend les revenus reçus en dernier recours", () => {
+    const state = previewState();
+    state.recurrences = state.recurrences.filter((item) => item.kind !== "income");
+    state.transactions = [
+      transaction({
+        id: 10,
+        date: "2026-12-10",
+        kind: "income",
+        amount: 1200,
+        categoryId: 3,
+      }),
+    ];
+    const preview = budgetForecast(state, "2026-12");
+    expect(preview.incomeSource).toBe("actual");
+    expect(preview.referenceIncome).toBe(1200);
+    expect(preview.actualIncome).toBe(1200);
+  });
+
+  it("ne compte pas deux fois une échéance déjà enregistrée", () => {
+    const state = previewState();
+    state.transactions = [
+      transaction({
+        id: 10,
+        date: "2026-12-05",
+        label: "Loyer",
+        amount: 800,
+        recurrenceId: 2,
+      }),
+    ];
+    state.recurrences = state.recurrences.map((item) =>
+      item.id === 2 ? { ...item, nextDate: "2027-01-05" } : item
+    );
+    const preview = budgetForecast(state, "2026-12");
+    const rent = preview.fixedLines.find((line) => line.recurrenceId === 2);
+    expect(rent).toMatchObject({ posted: 800, planned: 0, amount: 800 });
+    expect(preview.fixedTotal).toBe(950);
+  });
+
+  it("compte le crédit lié à une récurrence une seule fois", () => {
+    const state = previewState();
+    state.recurrences.push(
+      recurrence({
+        id: 6,
+        label: "Échéance crédit",
+        amount: 150,
+        creditId: 1,
+        nextDate: "2026-12-15",
+      })
+    );
+    const preview = budgetForecast(state, "2026-12");
+    expect(preview.fixedLines.filter((line) => line.creditId === 1)).toHaveLength(1);
+    expect(preview.fixedTotal).toBe(950);
+  });
+
+  function budgetWithFixedCharges(fixedIncluded: boolean): AppState {
+    const state = previewState();
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2500, fixedIncluded }];
+    state.transactions = [
+      transaction({
+        id: 10,
+        date: "2026-12-15",
+        amount: 150,
+        categoryId: 1,
+        creditId: 1,
+      }),
+    ];
+    state.budgets = [
+      { month: "2026-12", categoryId: 1, amount: 1200 },
+      { month: "2026-12", categoryId: 2, amount: 100 },
+    ];
+    return state;
+  }
+
+  it("déduit les charges fixes d’un budget hérité", () => {
+    const summary = budgetSummary(budgetWithFixedCharges(true), "2026-12");
+    expect(summary.legacyBudget).toBe(true);
+    expect(summary.legacyAdjusted).toBe(true);
+    expect(summary.fixedTotal).toBe(950);
+    expect(summary.rows.find((row) => row.category.id === 1)?.budget).toBe(250);
+    expect(summary.rows.find((row) => row.category.id === 2)?.budget).toBe(100);
+    expect(summary.totalBudget).toBe(350);
+    expect(summary.totalSpent).toBe(0);
+    expect(summary.disposable).toBe(1250);
+    expect(summary.margin).toBe(900);
+  });
+
+  it("ne déduit plus les charges fixes d’un budget variable", () => {
+    const summary = budgetSummary(budgetWithFixedCharges(false), "2026-12");
+    expect(summary.legacyBudget).toBe(false);
+    expect(summary.legacyAdjusted).toBe(false);
+    expect(summary.totalBudget).toBe(1300);
+    expect(summary.margin).toBe(-50);
+  });
+
+  it("ne considère pas comme défini un budget absorbé par les charges fixes", () => {
+    const state = previewState();
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2500, fixedIncluded: true }];
+    state.transactions = [
+      transaction({
+        id: 10,
+        date: "2026-12-15",
+        amount: 150,
+        categoryId: 1,
+        creditId: 1,
+      }),
+    ];
+    state.budgets = [{ month: "2026-12", categoryId: 1, amount: 950 }];
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.totalBudget).toBe(0);
+    expect(summary.hasBudget).toBe(false);
+  });
+
+  it("exclut les charges fixes et les crédits des dépenses variables", () => {
+    const state = previewState();
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2000, fixedIncluded: false }];
+    state.recurrences = state.recurrences.map((item) =>
+      item.id === 2 ? { ...item, nextDate: "2027-01-05" } : item
+    );
+    state.transactions = [
+      transaction({
+        id: 10,
+        date: "2026-12-05",
+        amount: 800,
+        categoryId: 1,
+        recurrenceId: 2,
+      }),
+      transaction({
+        id: 11,
+        date: "2026-12-15",
+        amount: 150,
+        categoryId: 1,
+        creditId: 1,
+      }),
+      transaction({
+        id: 12,
+        date: "2026-12-08",
+        amount: 40,
+        categoryId: 2,
+      }),
+    ];
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.fixedTotal).toBe(950);
+    expect(summary.totalSpent).toBe(40);
+    expect(summary.rows.find((row) => row.category.id === 2)?.spent).toBe(40);
   });
 });
 
@@ -296,6 +576,18 @@ describe("projection", () => {
     expect(realiste.months).toHaveLength(13);
     expect(realiste.start).toBe(1400);
   });
+
+  it("déduit les charges fixes de l’épargne projetée", () => {
+    const state = demoState();
+    state.recurrences = [
+      recurrence({ id: 1, label: "Loyer", amount: 300, nextDate: "2026-12-05" }),
+    ];
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.fixedTotal).toBe(300);
+    expect(summary.referenceIncome).toBe(1000);
+    expect(summary.totalBudget).toBe(350);
+    expect(getProjection(state, "realiste").savingsMonthly).toBe(350);
+  });
 });
 
 describe("récurrences", () => {
@@ -321,6 +613,33 @@ describe("récurrences", () => {
       "2026-12-20",
     ]);
     expect(dueRecurrenceCount(state)).toBe(3);
+  });
+
+  it("liste les échéances d’un mois, y compris plusieurs dans le même mois", () => {
+    expect(
+      recurrenceDatesInMonth(
+        recurrence({ nextDate: "2026-12-06", frequency: "weekly" }),
+        "2026-12"
+      )
+    ).toEqual(["2026-12-06", "2026-12-13", "2026-12-20", "2026-12-27"]);
+    expect(
+      recurrenceDatesInMonth(
+        recurrence({ nextDate: "2026-10-15", frequency: "monthly" }),
+        "2026-12"
+      )
+    ).toEqual(["2026-12-15"]);
+    expect(
+      recurrenceDatesInMonth(
+        recurrence({ nextDate: "2026-11-20", endDate: "2026-12-15" }),
+        "2027-01"
+      )
+    ).toEqual([]);
+    expect(
+      recurrenceDatesInMonth(
+        recurrence({ nextDate: "2026-12-01", active: false }),
+        "2026-12"
+      )
+    ).toEqual([]);
   });
 
   it("distingue les états d’une récurrence", () => {

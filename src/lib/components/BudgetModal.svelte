@@ -8,6 +8,7 @@
     formatMonthLong,
     formatNumber,
     parseAmount,
+    round2,
   } from "../domain";
   import { app, closeModal, handleMutation, showToast } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
@@ -24,7 +25,9 @@
   const data = $derived(app.data!);
   const summary = $derived(budgetSummary(data, month));
   const monthName = $derived(formatMonthLong(month));
-  let expectedIncome = $state(formatNumber(summary.expectedIncome, 2));
+  let expectedIncome = $state(
+    formatNumber(summary.monthPlanExists ? summary.expectedIncome : summary.referenceIncome, 2)
+  );
   const budgetMap = new Map(summary.rows.map((row) => [row.category.id, row.budget]));
   let rows = $state<BudgetDraft[]>(
     categoriesOf(data, "expense").map((category) => ({
@@ -38,6 +41,18 @@
 
   const plannedTotal = $derived(rows.reduce((total, row) => total + (parseAmount(row.amount) ?? 0), 0));
   const plannedIncome = $derived(parseAmount(expectedIncome) ?? 0);
+  const savedTotal = $derived(summary.savingsTotal + summary.provisionTotal);
+  const localReference = $derived(
+    plannedIncome > 0
+      ? plannedIncome
+      : summary.recurringIncome > 0
+        ? summary.recurringIncome
+        : summary.actualIncome
+  );
+  const localDisposable = $derived(
+    round2(localReference - summary.fixedTotal - savedTotal)
+  );
+  const localMargin = $derived(round2(localDisposable - plannedTotal));
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -51,7 +66,7 @@
     for (const row of rows) {
       const amount = parseAmount(row.amount || "0");
       if (amount === null || amount < 0) {
-        error = `Le budget de « ${row.name} » doit être un nombre positif.`;
+        error = `Le budget variable de « ${row.name} » doit être un nombre positif.`;
         return;
       }
       lines.push({ categoryId: row.categoryId, amount });
@@ -60,7 +75,7 @@
       api.saveBudget({ month, expectedIncome: income, lines })
     );
     if (!ok) return;
-    showToast(`Budget de ${monthName.toLowerCase()} enregistré.`);
+    showToast(`Budget variable de ${monthName.toLowerCase()} enregistré.`);
     closeModal();
   }
 </script>
@@ -69,13 +84,22 @@
   <form class="modal-form" onsubmit={submit}>
     <header class="dialog-head">
       <div>
-        <p class="eyebrow">Budget mensuel</p>
-        <h2 id="budget-modal-title">Ajuster {monthName.toLowerCase()}</h2>
+        <p class="eyebrow">Budget variable</p>
+        <h2 id="budget-modal-title">
+          {summary.hasBudget ? "Ajuster" : "Définir"} {monthName.toLowerCase()}
+        </h2>
       </div>
       <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
         <X size={17} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </header>
+
+    {#if summary.legacyAdjusted}
+      <p class="form-help">
+        Les charges fixes ont été retirées de vos anciens montants pour afficher le budget
+        variable. Enregistrez pour conserver cette répartition.
+      </p>
+    {/if}
 
     <label class="field">
       <span>Revenus prévus pour le mois</span>
@@ -84,10 +108,22 @@
         <span>€</span>
       </span>
     </label>
+    <p class="form-help">
+      Le reste à vivre est calculé avec ce revenu, les charges fixes et l’épargne automatique.
+    </p>
+
+    <div class="budget-form-facts">
+      <div><span>Charges fixes</span><strong>{formatMoney(summary.fixedTotal)}</strong></div>
+      <div><span>Épargne et provisions</span><strong>{formatMoney(savedTotal)}</strong></div>
+      <div><span>Reste à vivre</span><strong>{formatMoney(localDisposable)}</strong></div>
+    </div>
 
     <section class="form-section">
-      <h3>Dépenses prévues</h3>
-      <p class="section-sub">Un montant à zéro retire la catégorie de votre suivi budgétaire.</p>
+      <h3>Dépenses variables prévues</h3>
+      <p class="section-sub">
+        Les charges fixes ne se saisissent pas ici : elles viennent des récurrences et des crédits.
+        Un montant à zéro retire la catégorie du suivi budgétaire.
+      </p>
       <div class="budget-form-list">
         {#each rows as row (row.categoryId)}
           <div class="budget-form-row">
@@ -104,9 +140,12 @@
       </div>
     </section>
 
-    <div class="envelope-form-summary">
-      <span>Budget total et épargne prévue</span>
-      <strong>{formatMoney(plannedTotal)} · {formatMoney(plannedIncome - plannedTotal)}</strong>
+    <div
+      class="envelope-form-summary budget-form-summary"
+      class:is-negative={localMargin < 0}
+    >
+      <span>Budget variable total et marge non affectée</span>
+      <strong>{formatMoney(plannedTotal)} · {formatMoney(localMargin)}</strong>
     </div>
 
     {#if error}
@@ -115,7 +154,9 @@
 
     <div class="dialog-actions">
       <button class="btn btn--outline" type="button" onclick={closeModal}>Annuler</button>
-      <button class="btn btn--primary" type="submit" disabled={app.saving}>Enregistrer le budget</button>
+      <button class="btn btn--primary" type="submit" disabled={app.saving}>
+        Enregistrer le budget variable
+      </button>
     </div>
   </form>
 </BaseModal>

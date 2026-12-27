@@ -43,6 +43,7 @@
   let frequency = $state<RecurrenceFrequency>(recurrence?.frequency ?? "monthly");
   let nextDate = $state(recurrence?.nextDate ?? data.today);
   let endDate = $state(recurrence?.endDate ?? "");
+  let fixed = $state(recurrence?.fixed ?? true);
   let error = $state("");
 
   const categories = $derived(
@@ -78,6 +79,11 @@
   function changeAccount(next: string): void {
     accountId = next;
     if (kind === "transfer" && destination === `account:${next}`) destination = "";
+  }
+
+  function changeCredit(next: string): void {
+    creditId = next;
+    if (next) fixed = true;
   }
 
   function payload(): RecurrenceInput | null {
@@ -128,6 +134,7 @@
       nextDate,
       endDate: endDate || null,
       active: recurrence?.active ?? true,
+      fixed: kind === "expense" && !creditId ? fixed : true,
     };
   }
 
@@ -300,7 +307,11 @@
     {#if kind === "expense"}
       <label class="field">
         <span>Crédit remboursé <em>facultatif</em></span>
-        <select bind:value={creditId} aria-label="Crédit remboursé par cette récurrence">
+        <select
+          value={creditId}
+          aria-label="Crédit remboursé par cette récurrence"
+          onchange={(event) => changeCredit(event.currentTarget.value)}
+        >
           <option value="">Aucun crédit associé</option>
           {#each data.credits as credit (credit.id)}
             <option value={String(credit.id)}>
@@ -309,6 +320,38 @@
           {/each}
         </select>
       </label>
+      <fieldset class="type-switch type-switch--spaced" aria-describedby="recurrence-fixed-help">
+        <legend class="sr-only">Nature de la dépense</legend>
+        <label class="type-option">
+          <input
+            type="radio"
+            name="recurrence-fixed"
+            value="fixed"
+            checked={fixed}
+            disabled={Boolean(creditId)}
+            onchange={() => (fixed = true)}
+          />
+          <span>Charge fixe</span>
+        </label>
+        <label class="type-option">
+          <input
+            type="radio"
+            name="recurrence-fixed"
+            value="variable"
+            checked={!fixed}
+            disabled={Boolean(creditId)}
+            onchange={() => (fixed = false)}
+          />
+          <span>Dépense variable</span>
+        </label>
+      </fieldset>
+      <p class="form-help" id="recurrence-fixed-help">
+        {#if creditId}
+          Un remboursement de crédit reste une charge fixe.
+        {:else}
+          Une charge fixe entre dans le pré-calcul du reste à vivre ; une dépense variable reste à budgéter.
+        {/if}
+      </p>
     {/if}
 
     <label class="field">

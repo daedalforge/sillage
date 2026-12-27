@@ -64,7 +64,7 @@
     return app.month < data.currentMonth ? "Mois clôturé." : "Mois à venir.";
   });
   const monthName = $derived(formatMonthLong(app.month).split(" ")[0] || "");
-  const monthTitle = $derived(`Budget de ${monthName.toLowerCase()} ${app.month.slice(0, 4)}`);
+  const monthTitle = $derived(`Budget variable de ${monthName.toLowerCase()} ${app.month.slice(0, 4)}`);
   const glanceRows = $derived(
     budget.rows
       .filter((row) => row.budget > 0 || row.spent > 0)
@@ -77,6 +77,9 @@
         tone: "warn",
         label: `${budget.overCategories.length} ${plural(budget.overCategories.length, "dépassement", "dépassements")}`,
       };
+    }
+    if (budget.margin < 0) {
+      return { tone: "warn", label: "Budget à rééquilibrer" };
     }
     return { tone: "good", label: "Dans le budget" };
   });
@@ -163,14 +166,15 @@
           </span>
         </div>
         <p class="section-sub">
-          {formatMoney(budget.totalSpent)} dépensés sur {formatMoney(budget.totalBudget)}. {periodNote}
+          {formatMoney(budget.totalSpent)} dépensés sur {formatMoney(budget.totalBudget)} de budget
+          variable. Reste à vivre : {formatMoney(budget.disposable)}. {periodNote}
         </p>
         <div class="meter meter--budget" role="progressbar" aria-label="Budget consommé" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, Math.round(budget.percent))}>
           <span class:is-over={budget.remaining < 0} style={`width: ${Math.min(100, budget.percent)}%`}></span>
         </div>
         <div class="glance-list">
           {#if glanceRows.length === 0}
-            <p class="empty-inline">Aucune dépense enregistrée sur ce mois.</p>
+            <p class="empty-inline">Aucune dépense variable enregistrée sur ce mois.</p>
           {:else}
             {#each glanceRows as row (row.category.id)}
               <div class="glance-row" class:is-over={row.over}>
@@ -186,7 +190,12 @@
           {/if}
         </div>
         <div class="card-foot">
-          {#if firstOver}
+          {#if budget.margin < 0}
+            <span class="hint hint--warn">
+              <TriangleExclamationPoint size={14} strokeWidth={1.8} aria-hidden="true" />
+              Le budget variable dépasse le reste à vivre de {formatMoneyAbs(budget.margin)}
+            </span>
+          {:else if firstOver}
             <span class="hint hint--warn">
               <TriangleExclamationPoint size={14} strokeWidth={1.8} aria-hidden="true" />
               {firstOver.category.name} dépasse de {formatMoneyAbs(firstOver.remaining)}
@@ -202,15 +211,24 @@
         <div class="card-head">
           <div>
             <p class="eyebrow">{monthTitle}</p>
-            <h2 class="card-title">Pas encore de budget</h2>
+            <h2 class="card-title">Pas encore de budget variable</h2>
           </div>
         </div>
-        <p class="section-sub">Définissez vos montants pour voir ce qu’il reste à dépenser.</p>
+        <p class="section-sub">
+          {#if budget.disposable > 0}
+            Répartissez votre reste à vivre de {formatMoney(budget.disposable)} entre vos dépenses
+            variables.
+          {:else}
+            Définissez vos montants de dépenses variables pour voir ce qu’il reste à dépenser.
+          {/if}
+        </p>
         <div class="budget-empty">
           <span class="empty-icon"><Info size={17} strokeWidth={1.75} aria-hidden="true" /></span>
           <strong>Un budget clair, mois par mois</strong>
-          <span>Ajoutez vos dépenses prévues et suivez leur progression.</span>
-          <button class="btn btn--soft btn--sm" type="button" onclick={() => navigate("budgets")}>Définir le budget</button>
+          <span>Ajoutez vos dépenses variables prévues et suivez leur progression.</span>
+          <button class="btn btn--soft btn--sm" type="button" onclick={() => navigate("budgets")}>
+            Définir le budget variable
+          </button>
         </div>
       {/if}
     </article>

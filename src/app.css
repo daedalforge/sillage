@@ -1516,6 +1516,7 @@ svg {
 
 .budget-hero-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
@@ -1595,6 +1596,116 @@ svg {
   border-bottom: 1px solid var(--line-soft);
 }
 
+.budget-preview-panel {
+  padding: 22px 28px 20px;
+  background: var(--surface-muted);
+}
+
+.budget-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.budget-preview-panel .section-sub {
+  max-width: 62ch;
+}
+
+.budget-preview-equation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.budget-preview-total strong {
+  color: var(--forest);
+}
+
+.budget-preview-total strong.text-danger {
+  color: var(--negative);
+}
+
+.budget-preview-note {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.budget-preview-details {
+  padding-top: 12px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.budget-preview-details summary {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.budget-preview-details[open] summary {
+  margin-bottom: 14px;
+}
+
+.budget-preview-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 28px;
+}
+
+.budget-preview-group h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.budget-preview-group h3 span {
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.budget-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.budget-preview-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.budget-preview-amount {
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .budget-preview-groups {
+    grid-template-columns: 1fr;
+  }
+}
+
 .equation-term {
   display: flex;
   flex-direction: column;
@@ -1611,6 +1722,10 @@ svg {
   font-size: 16px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.equation-term strong.text-danger {
+  color: var(--negative);
 }
 
 .equation-op {
@@ -3289,6 +3404,10 @@ svg {
   border-radius: 12px;
 }
 
+.type-switch--spaced {
+  margin-top: 14px;
+}
+
 .type-option {
   position: relative;
   flex: 1 1 80px;
@@ -4387,6 +4506,34 @@ svg {
   margin-top: 8px;
 }
 
+.budget-form-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 14px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.budget-form-facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.budget-form-facts span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.budget-form-facts strong {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 .budget-form-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 160px;
@@ -4770,6 +4917,10 @@ svg {
   text-align: right;
 }
 
+.budget-form-summary.is-negative strong {
+  color: var(--negative);
+}
+
 .dialog-actions .btn--danger {
   margin-right: auto;
 }
@@ -4836,6 +4987,10 @@ svg {
   }
 
   .budget-form-list {
+    grid-template-columns: 1fr;
+  }
+
+  .budget-form-facts {
     grid-template-columns: 1fr;
   }
 
@@ -4948,6 +5103,18 @@ svg {
   line-height: 1.3;
 }
 
+.recurrence-nature {
+  display: block;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.recurrence-nature--variable {
+  color: var(--warning);
+}
+
 .recurrences-help {
   padding: 24px 26px 22px;
 }
@@ -5042,7 +5209,7 @@ svg {
 }
 
 .import-table {
-  min-width: 540px;
+  min-width: 720px;
 }
 
 .import-table th {
@@ -5078,6 +5245,21 @@ svg {
 .import-label {
   max-width: 310px;
   overflow-wrap: anywhere;
+}
+
+.import-category-cell {
+  min-width: 155px;
+}
+
+.import-category-select {
+  width: auto;
+  max-width: 150px;
+  padding: 4px 22px 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11px;
 }
 
 .import-status-cell {

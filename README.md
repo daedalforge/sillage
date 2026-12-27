@@ -10,17 +10,23 @@ bancaire et aucune synchronisation ne sont nécessaires.
 
 ## Ce que fait l’application
 
-- **Vue d’ensemble** : budget du mois, patrimoine net, dernières opérations et échéances à venir.
+- **Vue d’ensemble** : budget variable du mois, patrimoine net, dernières opérations et échéances
+  à venir.
 - **Opérations** : dépenses, revenus et transferts internes, avec recherche et filtres par compte,
   catégorie et type. Ajout, modification et suppression. Import CSV des relevés Société Générale
-  avec aperçu, dédoublonnage et catégories par défaut.
+  avec aperçu, dédoublonnage, libellés nettoyés et catégories reprises de l’historique.
 - **Récurrences** : loyer, abonnements, salaire ou versements réguliers, avec un rythme
   hebdomadaire, mensuel, trimestriel ou annuel, une prochaine échéance et une date de fin
   facultative. Les échéances sont confirmées dans la vue avant d’être inscrites dans le journal ;
   une récurrence peut être mise en pause, modifiée ou supprimée sans toucher aux opérations déjà
-  enregistrées.
-- **Budgets** : montants prévus par catégorie, dépenses, reste à dépenser, dépassements,
-  préparation du mois suivant, reprise du mois précédent.
+  enregistrées. Une dépense récurrente peut être marquée comme charge fixe ou dépense variable
+  pour le calcul du reste à vivre et la séparation du budget variable.
+- **Budgets** : budget variable par catégorie, dépenses variables, reste à dépenser,
+  dépassements, préparation du mois suivant, reprise du mois précédent. Les charges fixes
+  récurrentes, les crédits, l’épargne automatique et les provisions sont pré-calculés à partir
+  des récurrences et des crédits pour donner le reste à vivre et la marge non affectée. Les
+  anciens budgets, qui mélangeaient charges fixes et dépenses variables, sont convertis à
+  l’affichage ; un enregistrement fige la nouvelle répartition.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, provisions et biens, avec solde
@@ -29,7 +35,7 @@ bancaire et aucune synchronisation ne sont nécessaires.
   plus-value, performance et versements. Les provisions et acomptes sont suivis à part : ils
   font partie du patrimoine, mais pas des investissements.
 - **Crédits** : capital restant dû, mensualités, taux, fin de crédit et échéancier.
-- **Catégories** : dépenses et revenus, couleur, usage et budget mensuel. Une catégorie utilisée
+- **Catégories** : dépenses et revenus, couleur, usage et budget variable. Une catégorie utilisée
   peut être supprimée en réaffectant ses opérations et ses budgets.
 - **Réglages** : nom du profil, chemins locaux, export de sauvegarde, rechargement de la
   démonstration ou remise à zéro.
@@ -127,11 +133,14 @@ Les lignes qui correspondent à des opérations déjà saisies sont signalées c
 présentes » et décochées par défaut : même date et même montant, date proche avec un libellé
 reconnaissable, ou rapprochement de plusieurs écritures (un salaire viré net éclaté en
 plusieurs lignes, par exemple). Ce rapprochement est indicatif : vérifiez l’aperçu avant de
-valider, et cochez une ligne si vous voulez l’importer malgré tout. Les dépenses et revenus
-reçoivent la catégorie choisie dans la fenêtre ; les montants positifs deviennent des revenus
-et les montants négatifs des dépenses. Les virements internes restent à convertir manuellement.
-L’option **Conserver le solde actuel du compte** ajuste le solde initial pour que le solde
-affiché ne bouge pas. Rien n’est envoyé sur Internet : le CSV est lu par l’application.
+valider, et cochez une ligne si vous voulez l’importer malgré tout. Les libellés sont nettoyés
+pour ne conserver que le commerçant ou le tiers, sans numéro de carte, date ni référence
+bancaire. Les libellés déjà connus reprennent automatiquement leur catégorie ; les autres
+utilisent la catégorie par défaut choisie dans la fenêtre, et chaque ligne reste modifiable
+dans l’aperçu. Les montants positifs deviennent des revenus et les montants négatifs des
+dépenses. Les virements internes restent à convertir manuellement. L’option **Conserver le
+solde actuel du compte** ajuste le solde initial pour que le solde affiché ne bouge pas. Rien
+n’est envoyé sur Internet : le CSV est lu par l’application.
 
 Le lecteur reconnaît le CSV Société Générale actuel (`Date de l’opération`, `Libellé`,
 `Détail de l’écriture`, `Montant de l’opération`, `Devise`) et, de façon plus générale, les CSV
@@ -238,11 +247,13 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 ## Limites connues et suites
 
 - L’import CSV prend en charge le relevé Société Générale et les CSV simples ; les formats OFX
-  et QIF, les règles automatiques et les objectifs d’épargne dédiés sont prévus pour une
-  version ultérieure.
+  et QIF, les règles d’auto-catégorisation configurables et les objectifs d’épargne dédiés sont
+  prévus pour une version ultérieure.
 - Aucune connexion bancaire ni récupération de cours en temps réel.
 - Les échéances récurrentes sont confirmées manuellement ; aucune opération n’est inscrite sans
   votre validation.
 - Un compte, un crédit ou une enveloppe encore utilisé par des opérations ne peut pas être
   supprimé. Les catégories, elles, peuvent être supprimées en réaffectant leurs opérations.
-- Les budgets sont mensuels ; les reports automatiques entre mois ne sont pas gérés.
+- Les budgets variables sont mensuels ; les reports automatiques entre mois ne sont pas gérés.
+- Les charges fixes annuelles ou trimestrielles ne sont pas encore lissées et un mois non
+  enregistré suit les récurrences actuelles.

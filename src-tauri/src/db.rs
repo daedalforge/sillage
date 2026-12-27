@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS recurrences (
   next_date TEXT NOT NULL,
   end_date TEXT,
   active INTEGER NOT NULL DEFAULT 1,
+  fixed INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -118,7 +119,8 @@ CREATE TABLE IF NOT EXISTS budgets (
 
 CREATE TABLE IF NOT EXISTS month_plans (
   month TEXT PRIMARY KEY,
-  expected_income REAL NOT NULL DEFAULT 0
+  expected_income REAL NOT NULL DEFAULT 0,
+  fixed_included INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS net_worth_snapshots (
@@ -216,6 +218,20 @@ fn migrate_schema(conn: &mut Connection) -> Result<()> {
             [],
         )
         .context("ajout de la récurrence aux opérations impossible")?;
+    }
+    if !column_exists(conn, "recurrences", "fixed")? {
+        conn.execute(
+            "ALTER TABLE recurrences ADD COLUMN fixed INTEGER NOT NULL DEFAULT 1",
+            [],
+        )
+        .context("ajout de la nature fixe aux récurrences impossible")?;
+    }
+    if !column_exists(conn, "month_plans", "fixed_included")? {
+        conn.execute(
+            "ALTER TABLE month_plans ADD COLUMN fixed_included INTEGER NOT NULL DEFAULT 1",
+            [],
+        )
+        .context("ajout de l’ancien format de budget aux plans mensuels impossible")?;
     }
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_transactions_recurrence
@@ -1065,14 +1081,14 @@ fn insert_demo(conn: &Connection) -> Result<()> {
     }
 
     let budgets = [
-        (1_i64, 920.0),
+        (1_i64, 0.0),
         (2, 460.0),
         (3, 200.0),
         (4, 200.0),
         (5, 90.0),
-        (6, 80.0),
+        (6, 1.04),
         (7, 160.0),
-        (8, 355.0),
+        (8, 0.0),
         (9, 255.0),
     ];
     for (category_id, amount) in budgets {
@@ -1082,7 +1098,8 @@ fn insert_demo(conn: &Connection) -> Result<()> {
         )?;
     }
     conn.execute(
-        "INSERT INTO month_plans(month, expected_income) VALUES ('2026-12', 3220.0)",
+        "INSERT INTO month_plans(month, expected_income, fixed_included)
+         VALUES ('2026-12', 3220.0, 0)",
         [],
     )?;
 
@@ -1247,7 +1264,7 @@ fn fetch_transaction(conn: &Connection, id: i64) -> Result<Transaction> {
     .with_context(|| format!("opération introuvable : {id}"))
 }
 
-const RECURRENCE_COLUMNS: &str = "id, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, note, frequency, next_date, end_date, active";
+const RECURRENCE_COLUMNS: &str = "id, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, note, frequency, next_date, end_date, active, fixed";
 
 fn row_to_recurrence(row: &rusqlite::Row<'_>) -> rusqlite::Result<Recurrence> {
     Ok(Recurrence {
@@ -1265,6 +1282,7 @@ fn row_to_recurrence(row: &rusqlite::Row<'_>) -> rusqlite::Result<Recurrence> {
         next_date: row.get(11)?,
         end_date: row.get(12)?,
         active: row.get::<_, i64>(13)? != 0,
+        fixed: row.get::<_, i64>(14)? != 0,
     })
 }
 
@@ -1300,12 +1318,13 @@ fn query_budgets(conn: &Connection) -> Result<Vec<BudgetRow>> {
 }
 
 fn query_month_plans(conn: &Connection) -> Result<Vec<MonthPlan>> {
-    let mut statement =
-        conn.prepare("SELECT month, expected_income FROM month_plans ORDER BY month")?;
+    let mut statement = conn
+        .prepare("SELECT month, expected_income, fixed_included FROM month_plans ORDER BY month")?;
     let rows = statement.query_map([], |row| {
         Ok(MonthPlan {
             month: row.get(0)?,
             expected_income: row.get(1)?,
+            fixed_included: row.get::<_, i64>(2)? != 0,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -2405,10 +2424,24 @@ pub fn import_transactions(conn: &mut Connection, input: ImportInput) -> Result<
         if !amount.is_finite() || amount == 0.0 {
             bail!("Le montant importé doit être différent de zéro.");
         }
-        let (kind, category_id) = if amount < 0.0 {
-            ("expense", expense_category_id)
+        let kind = if amount < 0.0 { "expense" } else { "income" };
+        let fallback_category_id = if amount < 0.0 {
+            expense_category_id
         } else {
-            ("income", income_category_id)
+            income_category_id
+        };
+        let category_id = match row.category_id {
+            Some(id) => {
+                let category = fetch_category(&tx, id)?;
+                if category.kind != kind {
+                    bail!(
+                        "La catégorie choisie pour « {} » ne correspond pas au type d’opération.",
+                        row.label.trim()
+                    );
+                }
+                id
+            }
+            None => fallback_category_id,
         };
         let label = row.label.trim();
         let transaction_input = TransactionInput {
@@ -2508,6 +2541,11 @@ pub fn save_recurrence(conn: &mut Connection, input: RecurrenceInput) -> Result<
     } else {
         None
     };
+    let fixed = if kind == "expense" && credit_id.is_none() {
+        input.fixed
+    } else {
+        true
+    };
     let end_date = input
         .end_date
         .as_deref()
@@ -2523,8 +2561,9 @@ pub fn save_recurrence(conn: &mut Connection, input: RecurrenceInput) -> Result<
             "UPDATE recurrences
              SET label = ?1, amount = ?2, kind = ?3, category_id = ?4, account_id = ?5,
                  to_account_id = ?6, to_envelope_id = ?7, credit_id = ?8, note = ?9,
-                 frequency = ?10, next_date = ?11, end_date = ?12, active = ?13
-             WHERE id = ?14",
+                 frequency = ?10, next_date = ?11, end_date = ?12, active = ?13,
+                 fixed = ?14
+             WHERE id = ?15",
             params![
                 label,
                 round2(input.amount),
@@ -2539,13 +2578,14 @@ pub fn save_recurrence(conn: &mut Connection, input: RecurrenceInput) -> Result<
                 input.next_date,
                 end_date,
                 if input.active { 1 } else { 0 },
+                if fixed { 1 } else { 0 },
                 id
             ],
         )?;
     } else {
         tx.execute(
-            "INSERT INTO recurrences(label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, note, frequency, next_date, end_date, active)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            "INSERT INTO recurrences(label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, note, frequency, next_date, end_date, active, fixed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 label,
                 round2(input.amount),
@@ -2559,7 +2599,8 @@ pub fn save_recurrence(conn: &mut Connection, input: RecurrenceInput) -> Result<
                 input.frequency,
                 input.next_date,
                 end_date,
-                if input.active { 1 } else { 0 }
+                if input.active { 1 } else { 0 },
+                if fixed { 1 } else { 0 }
             ],
         )?;
     }
@@ -2700,8 +2741,9 @@ pub fn save_budget(conn: &mut Connection, input: BudgetInput) -> Result<()> {
     }
 
     tx.execute(
-        "INSERT INTO month_plans(month, expected_income) VALUES (?1, ?2)
-         ON CONFLICT(month) DO UPDATE SET expected_income = excluded.expected_income",
+        "INSERT INTO month_plans(month, expected_income, fixed_included) VALUES (?1, ?2, 0)
+         ON CONFLICT(month) DO UPDATE SET expected_income = excluded.expected_income,
+                                        fixed_included = 0",
         params![input.month, round2(input.expected_income)],
     )?;
     tx.execute("DELETE FROM budgets WHERE month = ?1", params![input.month])?;
@@ -2801,6 +2843,7 @@ mod tests {
             next_date: next_date.to_string(),
             end_date: None,
             active: true,
+            fixed: true,
         }
     }
 
@@ -2826,6 +2869,7 @@ mod tests {
         assert_eq!(state.envelopes.len(), 2);
         assert_eq!(state.budgets.len(), 9);
         assert_eq!(state.snapshots.len(), 12);
+        assert!(state.month_plans.iter().all(|plan| !plan.fixed_included));
         assert_eq!(compute_net_worth(&conn).unwrap(), 51420.0);
         assert_eq!(
             state
@@ -3052,12 +3096,14 @@ mod tests {
                     label: "Salaire".to_string(),
                     amount: 1200.0,
                     key: "csv-1|salaire".to_string(),
+                    category_id: None,
                 },
                 ImportTransactionInput {
                     date: "2026-10-06".to_string(),
                     label: "Boulangerie".to_string(),
                     amount: -8.1,
                     key: "csv-1|boulangerie".to_string(),
+                    category_id: Some(2),
                 },
             ],
             false,
@@ -3092,7 +3138,7 @@ mod tests {
             .find(|transaction| transaction.label == "Boulangerie")
             .unwrap();
         assert_eq!(bread.kind, "expense");
-        assert_eq!(bread.category_id, Some(9));
+        assert_eq!(bread.category_id, Some(2));
         assert_eq!(bread.amount, 8.1);
 
         import_transactions(&mut conn, input).unwrap();
@@ -3128,6 +3174,7 @@ mod tests {
                     label: "Prime".to_string(),
                     amount: 250.0,
                     key: "csv-1|prime".to_string(),
+                    category_id: None,
                 }],
                 true,
             ),
@@ -3158,6 +3205,22 @@ mod tests {
             keep_balance: false,
             transactions: Vec::new(),
         };
+        assert!(import_transactions(&mut conn, input).is_err());
+    }
+
+    #[test]
+    fn import_rejects_a_row_category_of_the_wrong_kind() {
+        let mut conn = seeded_connection();
+        let input = import_input(
+            vec![ImportTransactionInput {
+                date: "2026-10-08".to_string(),
+                label: "Boulangerie".to_string(),
+                amount: -8.1,
+                key: "csv-1|boulangerie-category".to_string(),
+                category_id: Some(14),
+            }],
+            false,
+        );
         assert!(import_transactions(&mut conn, input).is_err());
     }
 
@@ -3301,6 +3364,7 @@ mod tests {
             .find(|plan| plan.month == "2027-01")
             .unwrap();
         assert_eq!(plan.expected_income, 3300.0);
+        assert!(!plan.fixed_included);
         assert_eq!(
             state
                 .budgets
@@ -3309,6 +3373,20 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn legacy_month_plans_default_to_fixed_included() {
+        let mut conn = seeded_connection();
+        conn.execute("ALTER TABLE month_plans DROP COLUMN fixed_included", [])
+            .unwrap();
+
+        init_database(&mut conn).unwrap();
+        assert!(column_exists(&conn, "month_plans", "fixed_included").unwrap());
+        assert!(state_of(&conn)
+            .month_plans
+            .iter()
+            .all(|plan| plan.fixed_included));
     }
 
     #[test]
@@ -3492,6 +3570,40 @@ mod tests {
             .find(|recurrence| recurrence.label == "Échéance due")
             .unwrap();
         assert!(due_after.next_date > today.format("%Y-%m-%d").to_string());
+    }
+
+    #[test]
+    fn recurrence_classification_is_saved_and_legacy_rows_default_to_fixed() {
+        let mut conn = seeded_connection();
+        let mut variable = recurrence_input("Courses variables", "2026-12-28");
+        variable.fixed = false;
+        save_recurrence(&mut conn, variable).unwrap();
+        let stored = state_of(&conn)
+            .recurrences
+            .into_iter()
+            .find(|recurrence| recurrence.label == "Courses variables")
+            .unwrap();
+        assert!(!stored.fixed);
+
+        let mut credit = recurrence_input("Échéance crédit", "2026-12-28");
+        credit.credit_id = Some(1);
+        credit.fixed = false;
+        save_recurrence(&mut conn, credit).unwrap();
+        let credit_recurrence = state_of(&conn)
+            .recurrences
+            .into_iter()
+            .find(|recurrence| recurrence.label == "Échéance crédit")
+            .unwrap();
+        assert!(credit_recurrence.fixed);
+
+        conn.execute("ALTER TABLE recurrences DROP COLUMN fixed", [])
+            .unwrap();
+        init_database(&mut conn).unwrap();
+        assert!(column_exists(&conn, "recurrences", "fixed").unwrap());
+        assert!(state_of(&conn)
+            .recurrences
+            .iter()
+            .all(|recurrence| recurrence.fixed));
     }
 
     #[test]

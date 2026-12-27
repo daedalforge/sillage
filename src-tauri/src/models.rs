@@ -86,6 +86,8 @@ pub struct ImportTransactionInput {
     pub label: String,
     pub amount: f64,
     pub key: String,
+    #[serde(default)]
+    pub category_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -117,6 +119,7 @@ pub struct Recurrence {
     pub next_date: String,
     pub end_date: Option<String>,
     pub active: bool,
+    pub fixed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,6 +135,7 @@ pub struct BudgetRow {
 pub struct MonthPlan {
     pub month: String,
     pub expected_income: f64,
+    pub fixed_included: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -283,6 +287,12 @@ pub struct RecurrenceInput {
     pub next_date: String,
     pub end_date: Option<String>,
     pub active: bool,
+    #[serde(default = "default_true")]
+    pub fixed: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]
