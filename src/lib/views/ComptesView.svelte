@@ -18,10 +18,12 @@
   } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    accountAvailable,
     accountBalanceOnDate,
     accountFlow,
     accountFlowOnDate,
     accountKindLabel,
+    accountProvisioned,
     cashAccounts,
     envelopeGain,
     envelopeKindLabel,
@@ -132,6 +134,11 @@
     return list;
   });
   const destination = $derived(destinations.find((item) => item.value === destinationValue) || destinations[0]);
+  const destinationIsProvision = $derived.by(() => {
+    const envelopeId = destination?.toEnvelopeId;
+    if (!envelopeId) return false;
+    return data.envelopes.find((envelope) => envelope.id === envelopeId)?.kind === "provision";
+  });
 
   async function submitTransfer(): Promise<void> {
     const amount = parseAmount(transferAmount);
@@ -179,6 +186,11 @@
 
   function envelopeSubtitle(envelope: Envelope): string {
     return [envelope.provider.trim(), envelopeKindLabel(envelope.kind)].filter(Boolean).join(", ");
+  }
+
+  function provisionSubtitle(envelope: Envelope): string {
+    const holder = envelope.accountId != null ? data.accounts.find((account) => account.id === envelope.accountId) : undefined;
+    return [holder ? `Sur ${holder.name}` : "", envelope.provider.trim()].filter(Boolean).join(", ");
   }
 
   function isCashAccount(account: Account): boolean {
@@ -256,6 +268,11 @@
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
                 {/if}
+                {#if accountProvisioned(data, account.id) > 0}
+                  <span class="account-initial">
+                    Dont {formatMoney(accountProvisioned(data, account.id))} en provisions · disponible {formatMoney(accountAvailable(data, account))}
+                  </span>
+                {/if}
               </div>
               <div class="account-balance">
                 <strong>{formatMoney(account.balance)}</strong>
@@ -285,6 +302,11 @@
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
                 {/if}
+                {#if accountProvisioned(data, account.id) > 0}
+                  <span class="account-initial">
+                    Dont {formatMoney(accountProvisioned(data, account.id))} en provisions · disponible {formatMoney(accountAvailable(data, account))}
+                  </span>
+                {/if}
               </div>
               <div class="account-balance">
                 <strong>{formatMoney(account.balance)}</strong>
@@ -313,6 +335,11 @@
                 <span>{accountSubtitle(account)}</span>
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
+                {/if}
+                {#if accountProvisioned(data, account.id) > 0}
+                  <span class="account-initial">
+                    Dont {formatMoney(accountProvisioned(data, account.id))} en provisions · disponible {formatMoney(accountAvailable(data, account))}
+                  </span>
                 {/if}
               </div>
               <div class="account-balance">
@@ -357,7 +384,7 @@
             {@const Icon = envelopeIcons[envelope.kind]}
             <div class="account-row">
               <span class={`account-badge ${envelopeBadgeClasses[envelope.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-              <div class="account-main"><strong>{envelope.name}</strong><span>{envelopeSubtitle(envelope)}</span></div>
+              <div class="account-main"><strong>{envelope.name}</strong><span>{provisionSubtitle(envelope)}</span></div>
               <div class="account-balance">
                 <strong>{formatMoney(envelopeValue(envelope))}</strong>
                 <span class="is-stable">{provisionVariation(envelope)}</span>
@@ -367,6 +394,7 @@
               </button>
             </div>
           {/each}
+          <p class="form-help">Montants réservés sur les comptes : ils sont déjà inclus dans leur solde bancaire.</p>
         </div>
       {/if}
 
@@ -441,7 +469,12 @@
             <circle cx="12" cy="12" r="10" />
             <path d="M12 16v-4M12 8h.01" />
           </svg>
-          Un virement n’est pas une dépense : il ne modifie pas votre budget.
+          {#if destinationIsProvision}
+            Une provision réserve une part du solde de son compte. Le montant réservé n’est plus
+            disponible, sans créer de dépense.
+          {:else}
+            Un virement n’est pas une dépense : il ne modifie pas votre budget.
+          {/if}
         </p>
       </article>
 

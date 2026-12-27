@@ -254,6 +254,23 @@ export function envelopeValue(envelope: Envelope): number {
   return round2(envelope.supports.reduce((total, support) => total + support.value, 0));
 }
 
+export function provisionEnvelopesOfAccount(state: AppState, accountId: number): Envelope[] {
+  return provisionEnvelopes(state).filter((envelope) => envelope.accountId === accountId);
+}
+
+export function accountProvisioned(state: AppState, accountId: number): number {
+  return round2(
+    provisionEnvelopesOfAccount(state, accountId).reduce(
+      (total, envelope) => total + envelopeValue(envelope),
+      0
+    )
+  );
+}
+
+export function accountAvailable(state: AppState, account: Account): number {
+  return round2(account.balance - accountProvisioned(state, account.id));
+}
+
 export function envelopeGain(envelope: Envelope): number {
   return round2(envelopeValue(envelope) - envelope.contributions);
 }
@@ -290,7 +307,7 @@ export function assetsAndLiabilities(state: AppState): {
     provisionEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
   );
   const liabilities = round2(state.credits.reduce((total, credit) => total + credit.remaining, 0));
-  const assets = round2(accountTotal + investments + provisions);
+  const assets = round2(accountTotal + investments);
   return {
     accounts: accountTotal,
     investments,
@@ -752,7 +769,23 @@ export function cashFlow(state: AppState, month: string): {
   };
 }
 
-function accountTransactionDelta(transaction: Transaction, accountId: number): number {
+function transferDestinationAccount(
+  state: AppState,
+  transaction: Transaction
+): number | null {
+  if (transaction.toAccountId != null) return transaction.toAccountId;
+  if (transaction.toEnvelopeId != null) {
+    const envelope = envelopeById(state, transaction.toEnvelopeId);
+    if (envelope && isProvisionEnvelope(envelope)) return envelope.accountId;
+  }
+  return null;
+}
+
+function accountTransactionDelta(
+  state: AppState,
+  transaction: Transaction,
+  accountId: number
+): number {
   if (transaction.kind === "expense") {
     return transaction.accountId === accountId ? -transaction.amount : 0;
   }
@@ -761,14 +794,14 @@ function accountTransactionDelta(transaction: Transaction, accountId: number): n
   }
   if (transaction.kind !== "transfer") return 0;
   const outgoing = transaction.accountId === accountId ? -transaction.amount : 0;
-  const incoming = transaction.toAccountId === accountId ? transaction.amount : 0;
+  const incoming = transferDestinationAccount(state, transaction) === accountId ? transaction.amount : 0;
   return outgoing + incoming;
 }
 
 export function accountFlow(state: AppState, accountId: number, month: string): number {
   let total = 0;
   for (const transaction of monthTransactions(state, month)) {
-    total += accountTransactionDelta(transaction, accountId);
+    total += accountTransactionDelta(state, transaction, accountId);
   }
   return round2(total);
 }
@@ -776,7 +809,7 @@ export function accountFlow(state: AppState, accountId: number, month: string): 
 export function accountFlowOnDate(state: AppState, accountId: number, date: string): number {
   let total = 0;
   for (const transaction of state.transactions) {
-    if (transaction.date === date) total += accountTransactionDelta(transaction, accountId);
+    if (transaction.date === date) total += accountTransactionDelta(state, transaction, accountId);
   }
   return round2(total);
 }
@@ -788,7 +821,7 @@ export function accountBalanceOnDate(
 ): number {
   let future = 0;
   for (const transaction of state.transactions) {
-    if (transaction.date > date) future += accountTransactionDelta(transaction, account.id);
+    if (transaction.date > date) future += accountTransactionDelta(state, transaction, account.id);
   }
   return round2(account.balance - future);
 }

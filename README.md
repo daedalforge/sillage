@@ -29,11 +29,14 @@ bancaire et aucune synchronisation ne sont nécessaires.
   l’affichage ; un enregistrement fige la nouvelle répartition.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
-- **Comptes** : comptes bancaires, comptes d’épargne, espèces, provisions et biens, avec solde
-  initial, solde actuel calculé, mouvement et solde du jour, et virement interne rapide.
+- **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde
+  initial, solde actuel calculé, mouvement et solde du jour, et virement interne rapide. Une
+  provision est une somme réservée sur un compte : le compte affiche son solde bancaire et son
+  disponible, qui exclut les provisions.
 - **Investissements** : enveloppes PEA, assurance vie ou compte-titres, supports, allocation,
-  plus-value, performance et versements. Les provisions et acomptes sont suivis à part : ils
-  font partie du patrimoine, mais pas des investissements.
+  plus-value, performance et versements. Les provisions et acomptes ne sont pas des placements :
+  ils sont réservés sur un compte et comptent dans le patrimoine sans compter comme
+  investissements.
 - **Crédits** : capital restant dû, mensualités, taux, fin de crédit et échéancier.
 - **Catégories** : dépenses et revenus, couleur, usage et budget variable. Une catégorie utilisée
   peut être supprimée en réaffectant ses opérations et ses budgets.

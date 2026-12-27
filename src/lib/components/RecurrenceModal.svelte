@@ -67,6 +67,11 @@
     }
     return options;
   });
+  const destinationIsProvision = $derived.by(() => {
+    if (kind !== "transfer" || !destination.startsWith("envelope:")) return false;
+    const envelopeId = Number(destination.split(":")[1]);
+    return data.envelopes.find((envelope) => envelope.id === envelopeId)?.kind === "provision";
+  });
 
   function selectKind(next: TransactionKind): void {
     if (kind === next) return;
@@ -275,7 +280,12 @@
         </select>
       </label>
       <p class="form-help">
-        Un transfert déplace de l’argent sans compter comme une dépense dans votre budget.
+        {#if destinationIsProvision}
+          Une provision réserve une part du solde de son compte. Le montant réservé n’est plus
+          disponible, sans créer de dépense.
+        {:else}
+          Un transfert déplace de l’argent sans compter comme une dépense dans votre budget.
+        {/if}
       </p>
     {:else}
       <label class="field">

@@ -4,6 +4,7 @@
   import { makeAxis, type LineChartSpec } from "../charts";
   import { creditIcon } from "../creditIcons";
   import {
+    accountAvailable,
     assetAccounts,
     assetsAndLiabilities,
     creditPaidPercent,
@@ -62,8 +63,8 @@
 
   const placementsAmount = $derived(placements.reduce((total, envelope) => total + envelopeValue(envelope), 0));
   const provisionsAmount = $derived(provisionsList.reduce((total, envelope) => total + envelopeValue(envelope), 0));
-  const savingsAmount = $derived(savingsAccounts.reduce((total, account) => total + account.balance, 0));
-  const checkingAmount = $derived(checkingAndCash.reduce((total, account) => total + account.balance, 0));
+  const savingsAmount = $derived(savingsAccounts.reduce((total, account) => total + accountAvailable(data, account), 0));
+  const checkingAmount = $derived(checkingAndCash.reduce((total, account) => total + accountAvailable(data, account), 0));
   const physicalAmount = $derived(physicalAccounts.reduce((total, account) => total + account.balance, 0));
   const allocations = $derived([
     {
@@ -82,13 +83,13 @@
       name: "Épargne de précaution",
       amount: savingsAmount,
       color: "#5f8771",
-      detail: savingsAccounts.map((account) => `${account.name} ${formatMoney(account.balance)}`).join(", ") || "Aucune épargne",
+      detail: savingsAccounts.map((account) => `${account.name} ${formatMoney(accountAvailable(data, account))}`).join(", ") || "Aucune épargne",
     },
     {
       name: "Comptes à vue",
       amount: checkingAmount,
       color: "#a8b8ad",
-      detail: checkingAndCash.map((account) => `${account.name} ${formatMoney(account.balance)}`).join(", ") || "Aucun compte à vue",
+      detail: checkingAndCash.map((account) => `${account.name} ${formatMoney(accountAvailable(data, account))}`).join(", ") || "Aucun compte à vue",
     },
     {
       name: "Biens",

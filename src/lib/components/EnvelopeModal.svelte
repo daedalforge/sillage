@@ -2,6 +2,7 @@
   import { Lock, Plus, Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    cashAccounts,
     envelopeKindOptions,
     envelopeKindLabel,
     formatMoney,
@@ -31,16 +32,30 @@
   const data = $derived(app.data!);
   const editing = $derived(Boolean(envelope));
   const usedCount = $derived(
-    envelope ? data.transactions.filter((transaction) => transaction.toEnvelopeId === envelope.id).length : 0
+    envelope
+      ? data.transactions.filter((transaction) => transaction.toEnvelopeId === envelope.id).length +
+        data.recurrences.filter((recurrence) => recurrence.toEnvelopeId === envelope.id).length
+      : 0
   );
   const palette = ["#5f8771", "#6b7e9c", "#c49a4a", "#a25e85", "#4b7c9b", "#7f6b9e"];
   let name = $state(envelope?.name ?? "");
   let kind = $state<EnvelopeKind>(envelope?.kind ?? presetKind ?? "pea");
   const isProvision = $derived(kind === "provision");
+  const holderAccounts = $derived(cashAccounts(data));
+  let accountId = $state(
+    envelope?.accountId != null
+      ? String(envelope.accountId)
+      : holderAccounts[0]
+        ? String(holderAccounts[0].id)
+        : ""
+  );
   const kindOptions = $derived.by(() => {
-    const options = envelopeKindOptions();
-    if (app.view === "investissements" && kind !== "provision") {
-      return options.filter((option) => option !== "provision");
+    let options = envelopeKindOptions();
+    if (editing) {
+      const provision = envelope?.kind === "provision";
+      options = options.filter((option) => (option === "provision") === provision);
+    } else if (app.view === "investissements" && kind !== "provision") {
+      options = options.filter((option) => option !== "provision");
     }
     return options;
   });
@@ -90,8 +105,12 @@
     const parsedContributions = parseAmount(contributions);
     if (parsedContributions === null || parsedContributions < 0) {
       error = isProvision
-        ? "Le montant mis de côté doit être un nombre positif."
+        ? "Le montant réservé doit être un nombre positif."
         : "Les versements doivent être un nombre positif.";
+      return;
+    }
+    if (isProvision && !accountId) {
+      error = "Choisissez le compte qui héberge la provision.";
       return;
     }
     const parsedSupports: EnvelopeSupportInput[] = [];
@@ -128,6 +147,7 @@
         kind,
         provider: provider.trim(),
         contributions: parsedContributions,
+        accountId: isProvision ? Number(accountId) : null,
         supports: parsedSupports,
       })
     );
@@ -189,21 +209,54 @@
       </label>
     </div>
 
-    <div class="form-grid">
+    {#if isProvision}
+      <div class="form-grid">
+        <label class="field">
+          <span>Compte qui héberge la provision</span>
+          <select bind:value={accountId} required disabled={editing && usedCount > 0}>
+            {#if holderAccounts.length === 0}
+              <option value="" disabled>Aucun compte courant ou livret</option>
+            {/if}
+            {#each holderAccounts as account (account.id)}
+              <option value={String(account.id)}>{account.name}, {formatMoney(account.balance)}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          <span>Montant réservé</span>
+          <span class="input-suffix"><input type="text" inputmode="decimal" required bind:value={contributions} /><span>€</span></span>
+        </label>
+      </div>
       <label class="field">
-        <span>{isProvision ? "Établissement / compte" : "Établissement"} <em>facultatif</em></span>
-        <input type="text" maxlength="80" placeholder={isProvision ? "Ex. Compte joint" : "Ex. Linxea"} bind:value={provider} />
+        <span>Précision <em>facultatif</em></span>
+        <input type="text" maxlength="80" placeholder="Ex. échéance septembre" bind:value={provider} />
       </label>
-      <label class="field">
-        <span>{isProvision ? "Montant mis de côté" : "Versements cumulés"}</span>
-        <span class="input-suffix"><input type="text" inputmode="decimal" required bind:value={contributions} /><span>€</span></span>
-      </label>
-    </div>
+      {#if editing && usedCount > 0}
+        <p class="form-help">Le compte ne peut pas changer tant que la provision reçoit des virements ou des récurrences.</p>
+      {:else if editing}
+        <p class="form-help">Changer de compte déplace le montant réservé par un virement interne.</p>
+      {/if}
+      {#if holderAccounts.length === 0}
+        <p class="form-error">Ajoutez d’abord un compte courant, un livret ou des espèces pour créer une provision.</p>
+      {/if}
+    {:else}
+      <div class="form-grid">
+        <label class="field">
+          <span>Établissement <em>facultatif</em></span>
+          <input type="text" maxlength="80" placeholder="Ex. Linxea" bind:value={provider} />
+        </label>
+        <label class="field">
+          <span>Versements cumulés</span>
+          <span class="input-suffix"><input type="text" inputmode="decimal" required bind:value={contributions} /><span>€</span></span>
+        </label>
+      </div>
+    {/if}
 
     {#if isProvision}
       <p class="form-help">
-        Une provision est une somme mise de côté pour une dépense future. Elle compte dans votre
-        patrimoine, mais pas dans vos investissements.
+        Une provision est une somme réservée dans un compte pour une dépense future. Elle reste
+        dans le solde bancaire du compte et dans votre patrimoine, mais elle n’est plus disponible
+        pour le budget. Elle ne compte pas dans vos investissements.
       </p>
     {:else}
     <section class="form-section">
@@ -282,7 +335,7 @@
         </button>
       {/if}
       <button class="btn btn--outline" type="button" onclick={closeModal}>Annuler</button>
-      <button class="btn btn--primary" type="submit" disabled={app.saving}>
+      <button class="btn btn--primary" type="submit" disabled={app.saving || (isProvision && !accountId)}>
         {editing ? "Enregistrer" : isProvision ? "Créer la provision" : "Créer l’enveloppe"}
       </button>
     </div>

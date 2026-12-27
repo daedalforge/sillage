@@ -62,6 +62,7 @@ export interface Envelope {
   kind: EnvelopeKind;
   provider: string;
   contributions: number;
+  accountId: number | null;
   supports: Support[];
 }
 
@@ -181,6 +182,7 @@ export interface EnvelopeInput {
   kind: EnvelopeKind;
   provider: string;
   contributions: number;
+  accountId: number | null;
 }
 
 export interface EnvelopeSupportInput {

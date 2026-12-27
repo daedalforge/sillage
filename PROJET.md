@@ -70,7 +70,9 @@ financière. Il peut être changé avant le développement.
 
 - Comptes courants, livrets, espèces, comptes d’investissement, biens (par exemple une voiture).
 - Provisions et acomptes : sommes mises de côté pour une dépense future (impôt, travaux,
-  réserve d’entretien). Elles comptent dans le patrimoine, mais pas dans les investissements.
+  réserve d'entretien). Elles restent dans le solde du compte qui les héberge, mais retirent
+  leur montant du disponible de ce compte. Elles comptent dans le patrimoine, mais pas dans les
+  investissements.
 - Solde actuel et variation sur le mois.
 - **Patrimoine net = actifs − passifs**, visible sur la vue d’ensemble et la vue Patrimoine.
 - Les crédits sont des passifs, avec leur propre vue et leur propre suivi.

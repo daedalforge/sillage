@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountAvailable,
   accountBalanceOnDate,
   accountFlowOnDate,
+  accountProvisioned,
   advanceRecurrenceDate,
   addMonthsIso,
   assetsAndLiabilities,
@@ -125,6 +127,7 @@ function demoState(): AppState {
         kind: "pea",
         provider: "Courtier",
         contributions: 500,
+        accountId: null,
         supports: [
           {
             id: 1,
@@ -261,12 +264,14 @@ describe("budgets et flux", () => {
 
   it("sépare les placements des provisions sans les sortir du patrimoine", () => {
     const state = demoState();
+    state.accounts[0].balance += 300;
     state.envelopes.push({
       id: 2,
       name: "Impôt",
       kind: "provision",
       provider: "",
       contributions: 300,
+      accountId: 1,
       supports: [
         {
           id: 2,
@@ -281,10 +286,116 @@ describe("budgets et flux", () => {
     const totals = assetsAndLiabilities(state);
     expect(totals.investments).toBe(600);
     expect(totals.provisions).toBe(300);
+    expect(totals.accounts).toBe(1100);
     expect(totals.assets).toBe(1700);
     expect(netWorth(state)).toBe(1700);
     expect(investmentEnvelopes(state).map((envelope) => envelope.name)).toEqual(["PEA"]);
     expect(provisionEnvelopes(state).map((envelope) => envelope.name)).toEqual(["Impôt"]);
+    expect(accountProvisioned(state, 1)).toBe(300);
+    expect(accountAvailable(state, state.accounts[0])).toBe(800);
+  });
+});
+
+describe("provisions rattachées à un compte", () => {
+  function provisionState(): AppState {
+    const state = demoState();
+    state.accounts = [
+      {
+        id: 1,
+        name: "Courant",
+        kind: "checking",
+        provider: "",
+        balance: 1000,
+        initialBalance: 1000,
+        note: "",
+      },
+      {
+        id: 2,
+        name: "Livret",
+        kind: "savings",
+        provider: "",
+        balance: 500,
+        initialBalance: 500,
+        note: "",
+      },
+    ];
+    state.transactions = [];
+    state.envelopes = [
+      {
+        id: 1,
+        name: "Impôt",
+        kind: "provision",
+        provider: "",
+        contributions: 300,
+        accountId: 1,
+        supports: [
+          {
+            id: 1,
+            envelopeId: 1,
+            name: "Liquidités",
+            value: 300,
+            color: "#c9d8cc",
+            isCash: true,
+          },
+        ],
+      },
+    ];
+    return state;
+  }
+
+  it("réserve une part du solde du compte sans créer d’actif en plus", () => {
+    const state = provisionState();
+    expect(accountProvisioned(state, 1)).toBe(300);
+    expect(accountProvisioned(state, 2)).toBe(0);
+    expect(accountAvailable(state, state.accounts[0])).toBe(700);
+    expect(accountAvailable(state, state.accounts[1])).toBe(500);
+    expect(netWorth(state)).toBe(1500);
+  });
+
+  it("un virement vers la provision du même compte ne change pas son solde", () => {
+    const state = provisionState();
+    state.envelopes[0].contributions += 100;
+    state.envelopes[0].supports[0].value += 100;
+    state.transactions.push(
+      transaction({
+        id: 10,
+        date: "2026-12-10",
+        kind: "transfer",
+        categoryId: null,
+        amount: 100,
+        accountId: 1,
+        toEnvelopeId: 1,
+      })
+    );
+    expect(state.accounts[0].balance).toBe(1000);
+    expect(accountAvailable(state, state.accounts[0])).toBe(600);
+    expect(netWorth(state)).toBe(1500);
+  });
+
+  it("un virement depuis un autre compte déplace l’argent vers le compte hébergeur", () => {
+    const state = provisionState();
+    state.accounts[0].balance += 100;
+    state.accounts[1].balance -= 100;
+    state.envelopes[0].contributions += 100;
+    state.envelopes[0].supports[0].value += 100;
+    state.transactions.push(
+      transaction({
+        id: 11,
+        date: "2026-12-10",
+        kind: "transfer",
+        categoryId: null,
+        amount: 100,
+        accountId: 2,
+        toEnvelopeId: 1,
+      })
+    );
+    expect(state.accounts[0].balance).toBe(1100);
+    expect(state.accounts[1].balance).toBe(400);
+    expect(accountAvailable(state, state.accounts[0])).toBe(700);
+    expect(accountAvailable(state, state.accounts[1])).toBe(400);
+    expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-09")).toBe(1000);
+    expect(accountBalanceOnDate(state, state.accounts[1], "2026-12-09")).toBe(500);
+    expect(netWorth(state)).toBe(1500);
   });
 });
 
@@ -363,6 +474,7 @@ describe("pré-calcul et budget variable", () => {
       kind: "provision",
       provider: "",
       contributions: 100,
+      accountId: 1,
       supports: [
         {
           id: 2,

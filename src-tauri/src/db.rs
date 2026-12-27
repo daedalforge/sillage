@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS envelopes (
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('pea', 'av', 'cto', 'other', 'provision')),
   provider TEXT NOT NULL DEFAULT '',
-  contributions REAL NOT NULL DEFAULT 0
+  contributions REAL NOT NULL DEFAULT 0,
+  account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS supports (
@@ -255,6 +256,7 @@ fn migrate_schema(conn: &mut Connection) -> Result<()> {
     )
     .context("création de l’index d’import impossible")?;
     migrate_envelope_provisions(conn)?;
+    migrate_provision_accounts(conn)?;
     Ok(())
 }
 
@@ -314,6 +316,118 @@ fn rebuild_envelopes_for_provisions(conn: &mut Connection) -> Result<()> {
             bail!("La migration des enveloppes a créé une incohérence de références.");
         }
     }
+    tx.commit()?;
+    Ok(())
+}
+
+fn first_cash_account(conn: &Connection) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM accounts
+             WHERE kind IN ('checking', 'savings', 'cash')
+             ORDER BY CASE kind WHEN 'checking' THEN 0 WHEN 'savings' THEN 1 ELSE 2 END, id
+             LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+fn create_provision_holder_account(conn: &Connection) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO accounts(name, kind, provider, balance, initial_balance, note)
+         VALUES ('Provisions et acomptes', 'checking', 'Sillage', 0, 0,
+                 'Compte créé pour héberger les provisions existantes.')",
+        [],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn migrate_provision_accounts(conn: &mut Connection) -> Result<()> {
+    if !column_exists(conn, "envelopes", "account_id")? {
+        conn.execute(
+            "ALTER TABLE envelopes
+             ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL",
+            [],
+        )
+        .context("ajout du compte hébergeur aux provisions impossible")?;
+    }
+
+    let tx = conn.transaction()?;
+    // Une provision devient une part du solde de son compte. On ajoute sa valeur
+    // au compte hébergeur et on rééquilibre le solde initial au prorata des
+    // virements déjà passés vers la provision.
+    let provisions: Vec<(i64, f64)> = {
+        let mut statement = tx.prepare(
+            "SELECT e.id, COALESCE((SELECT SUM(s.value) FROM supports s WHERE s.envelope_id = e.id), 0)
+             FROM envelopes e
+             WHERE e.kind = 'provision' AND e.account_id IS NULL
+             ORDER BY e.id",
+        )?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+
+    for (id, raw_value) in provisions {
+        let value = round2(raw_value);
+        let transfers: f64 = tx.query_row(
+            "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE to_envelope_id = ?1",
+            params![id],
+            |row| row.get(0),
+        )?;
+        let transfers = round2(transfers);
+        let source: Option<i64> = tx
+            .query_row(
+                "SELECT account_id
+                 FROM transactions
+                 WHERE to_envelope_id = ?1
+                 GROUP BY account_id
+                 ORDER BY SUM(amount) DESC, account_id ASC
+                 LIMIT 1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let source = match source {
+            Some(account_id) => {
+                let kind: Option<String> = tx
+                    .query_row(
+                        "SELECT kind FROM accounts WHERE id = ?1",
+                        params![account_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                match kind.as_deref() {
+                    Some(kind) if is_cash_kind(kind) => Some(account_id),
+                    _ => None,
+                }
+            }
+            None => None,
+        };
+        let holder = match source {
+            Some(account_id) => account_id,
+            None => match first_cash_account(&tx)? {
+                Some(account_id) => account_id,
+                None => create_provision_holder_account(&tx)?,
+            },
+        };
+
+        tx.execute(
+            "UPDATE accounts
+             SET balance = ROUND(balance + ?1, 2),
+                 initial_balance = ROUND(initial_balance + ?1 - ?2, 2)
+             WHERE id = ?3",
+            params![value, transfers, holder],
+        )?;
+        let changed = tx.execute(
+            "UPDATE envelopes SET account_id = ?1 WHERE id = ?2",
+            params![holder, id],
+        )?;
+        if changed == 0 {
+            bail!("Provision introuvable pendant la migration : {id}");
+        }
+    }
+
     tx.commit()?;
     Ok(())
 }
@@ -1184,8 +1298,10 @@ fn query_credits(conn: &Connection) -> Result<Vec<Credit>> {
 }
 
 fn query_envelopes(conn: &Connection) -> Result<Vec<Envelope>> {
-    let mut statement =
-        conn.prepare("SELECT id, name, kind, provider, contributions FROM envelopes ORDER BY id")?;
+    let mut statement = conn.prepare(
+        "SELECT id, name, kind, provider, contributions, account_id
+         FROM envelopes ORDER BY id",
+    )?;
     let mut envelopes = statement
         .query_map([], |row| {
             Ok(Envelope {
@@ -1194,6 +1310,7 @@ fn query_envelopes(conn: &Connection) -> Result<Vec<Envelope>> {
                 kind: row.get(2)?,
                 provider: row.get(3)?,
                 contributions: row.get(4)?,
+                account_id: row.get(5)?,
                 supports: Vec::new(),
             })
         })?
@@ -1379,10 +1496,14 @@ pub fn compute_net_worth(conn: &Connection) -> Result<f64> {
         [],
         |row| row.get(0),
     )?;
-    let supports: f64 =
-        conn.query_row("SELECT COALESCE(SUM(value), 0) FROM supports", [], |row| {
-            row.get(0)
-        })?;
+    let supports: f64 = conn.query_row(
+        "SELECT COALESCE(SUM(s.value), 0)
+         FROM supports s
+         JOIN envelopes e ON e.id = s.envelope_id
+         WHERE e.kind <> 'provision'",
+        [],
+        |row| row.get(0),
+    )?;
     let credits: f64 = conn.query_row(
         "SELECT COALESCE(SUM(remaining), 0) FROM credits",
         [],
@@ -1545,6 +1666,14 @@ fn count_account_usage(conn: &Connection, id: i64) -> Result<i64> {
     )?)
 }
 
+fn count_account_provisions(conn: &Connection, id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM envelopes WHERE kind = 'provision' AND account_id = ?1",
+        params![id],
+        |row| row.get(0),
+    )?)
+}
+
 fn count_credit_usage(conn: &Connection, id: i64) -> Result<i64> {
     Ok(conn.query_row(
         "SELECT
@@ -1645,6 +1774,16 @@ fn apply_side_effects(conn: &Connection, transaction: &Transaction, direction: f
             if let Some(to_account_id) = transaction.to_account_id {
                 add_balance(conn, to_account_id, transaction.amount * direction)?;
             } else if let Some(to_envelope_id) = transaction.to_envelope_id {
+                let envelope: Option<(String, Option<i64>)> = conn
+                    .query_row(
+                        "SELECT kind, account_id FROM envelopes WHERE id = ?1",
+                        params![to_envelope_id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                let Some((kind, account_id)) = envelope else {
+                    bail!("Enveloppe introuvable : {to_envelope_id}");
+                };
                 let changed = conn.execute(
                     "UPDATE envelopes
                      SET contributions = ROUND(contributions + ?1, 2)
@@ -1659,6 +1798,14 @@ fn apply_side_effects(conn: &Connection, transaction: &Transaction, direction: f
                     "UPDATE supports SET value = ROUND(value + ?1, 2) WHERE id = ?2",
                     params![round2(transaction.amount * direction), support_id],
                 )?;
+                if kind == "provision" {
+                    // Le compte hébergeur porte la provision : le virement y revient,
+                    // même s'il part d'un autre compte.
+                    let holder = account_id.ok_or_else(|| {
+                        anyhow::anyhow!("La provision n’est rattachée à aucun compte.")
+                    })?;
+                    add_balance(conn, holder, transaction.amount * direction)?;
+                }
             } else {
                 bail!("Transfert sans destination.");
             }
@@ -1996,6 +2143,14 @@ pub fn save_account(conn: &mut Connection, input: AccountInput) -> Result<()> {
                 "Ce compte est utilisé par des opérations ou des récurrences : son type ne peut plus changer."
             );
         }
+        if existing.kind != input.kind
+            && !is_cash_kind(&input.kind)
+            && count_account_provisions(&tx, id)? > 0
+        {
+            bail!(
+                "Ce compte héberge des provisions : son type doit rester un compte courant, un livret ou des espèces."
+            );
+        }
         let balance = round2(existing.balance + initial_balance - existing.initial_balance);
         tx.execute(
             "UPDATE accounts
@@ -2036,6 +2191,12 @@ pub fn delete_account(conn: &mut Connection, id: i64) -> Result<()> {
     if count_account_usage(&tx, id)? > 0 {
         bail!(
             "Le compte « {} » est utilisé par des opérations ou des récurrences. Supprimez-les ou déplacez-les d’abord.",
+            account.name
+        );
+    }
+    if count_account_provisions(&tx, id)? > 0 {
+        bail!(
+            "Le compte « {} » héberge des provisions. Déplacez-les vers un autre compte ou supprimez-les d’abord.",
             account.name
         );
     }
@@ -2130,6 +2291,79 @@ pub fn delete_credit(conn: &mut Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+fn validate_provision_holder(
+    conn: &Connection,
+    kind: &str,
+    account_id: Option<i64>,
+) -> Result<Option<i64>> {
+    if kind != "provision" {
+        return Ok(None);
+    }
+    let account_id = account_id
+        .ok_or_else(|| anyhow::anyhow!("Choisissez le compte qui héberge la provision."))?;
+    let account = fetch_account(conn, account_id)?;
+    if !is_cash_kind(&account.kind) {
+        bail!("Une provision doit être hébergée sur un compte courant, un livret ou des espèces.");
+    }
+    Ok(Some(account_id))
+}
+
+fn ensure_provision_kind_transition(old_kind: Option<&str>, new_kind: &str) -> Result<()> {
+    if let Some(old_kind) = old_kind {
+        if (old_kind == "provision") != (new_kind == "provision") {
+            bail!(
+                "Une provision ne peut pas être transformée en placement, ni un placement en provision."
+            );
+        }
+    }
+    Ok(())
+}
+
+fn provision_metadata(conn: &Connection, id: i64) -> Result<(String, Option<i64>, f64)> {
+    let (kind, account_id): (String, Option<i64>) = conn.query_row(
+        "SELECT kind, account_id FROM envelopes WHERE id = ?1",
+        params![id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let value: f64 = conn.query_row(
+        "SELECT COALESCE(SUM(value), 0) FROM supports WHERE envelope_id = ?1",
+        params![id],
+        |row| row.get(0),
+    )?;
+    Ok((kind, account_id, round2(value)))
+}
+
+fn move_provision_holder(
+    conn: &Connection,
+    name: &str,
+    old_holder: Option<i64>,
+    new_holder: Option<i64>,
+    value: f64,
+) -> Result<()> {
+    let (Some(old_holder), Some(new_holder)) = (old_holder, new_holder) else {
+        return Ok(());
+    };
+    if old_holder == new_holder || value <= 0.0 {
+        return Ok(());
+    }
+    let today = Local::now().format("%Y-%m-%d").to_string();
+    conn.execute(
+        "INSERT INTO transactions(date, label, amount, kind, account_id, to_account_id, note)
+         VALUES (?1, ?2, ?3, 'transfer', ?4, ?5, ?6)",
+        params![
+            today,
+            format!("Déplacement de la provision « {name} »"),
+            round2(value),
+            old_holder,
+            new_holder,
+            "Changement du compte qui héberge la provision."
+        ],
+    )?;
+    let transaction = fetch_transaction(conn, conn.last_insert_rowid())?;
+    apply_side_effects(conn, &transaction, 1.0)?;
+    Ok(())
+}
+
 pub fn save_envelope(conn: &mut Connection, input: EnvelopeInput) -> Result<()> {
     let name = input.name.trim();
     if name.is_empty() {
@@ -2142,28 +2376,44 @@ pub fn save_envelope(conn: &mut Connection, input: EnvelopeInput) -> Result<()> 
     if input.contributions < 0.0 {
         bail!("Les versements ne peuvent pas être négatifs.");
     }
+    let holder = validate_provision_holder(conn, &input.kind, input.account_id)?;
 
     let tx = conn.transaction()?;
     if let Some(id) = input.id {
         conn_envelope_guard(&tx, id)?;
+        let (old_kind, old_holder, old_value) = provision_metadata(&tx, id)?;
+        ensure_provision_kind_transition(Some(&old_kind), &input.kind)?;
+        if old_kind == "provision" {
+            if old_holder != holder && count_envelope_usage(&tx, id)? > 0 {
+                bail!(
+                    "Le compte d’une provision qui reçoit des virements ou des récurrences ne peut pas changer."
+                );
+            }
+            move_provision_holder(&tx, name, old_holder, holder, old_value)?;
+        }
         tx.execute(
-            "UPDATE envelopes SET name = ?1, kind = ?2, provider = ?3, contributions = ?4 WHERE id = ?5",
+            "UPDATE envelopes
+             SET name = ?1, kind = ?2, provider = ?3, contributions = ?4, account_id = ?5
+             WHERE id = ?6",
             params![
                 name,
                 input.kind,
                 input.provider.trim(),
                 round2(input.contributions),
+                holder,
                 id
             ],
         )?;
     } else {
         tx.execute(
-            "INSERT INTO envelopes(name, kind, provider, contributions) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO envelopes(name, kind, provider, contributions, account_id)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 name,
                 input.kind,
                 input.provider.trim(),
-                round2(input.contributions)
+                round2(input.contributions),
+                holder
             ],
         )?;
     }
@@ -2198,6 +2448,7 @@ pub fn save_envelope_full(conn: &mut Connection, input: EnvelopeFullInput) -> Re
         }
         validate_finite(support.value, "La valeur d’un support")?;
     }
+    let holder = validate_provision_holder(conn, &input.kind, input.account_id)?;
 
     let tx = conn.transaction()?;
     let envelope_id = if let Some(id) = input.id {
@@ -2207,25 +2458,40 @@ pub fn save_envelope_full(conn: &mut Connection, input: EnvelopeFullInput) -> Re
                 "Cette enveloppe reçoit des transferts ou des récurrences : gardez une poche de liquidités."
             );
         }
+        let (old_kind, old_holder, old_value) = provision_metadata(&tx, id)?;
+        ensure_provision_kind_transition(Some(&old_kind), &input.kind)?;
+        if old_kind == "provision" {
+            if old_holder != holder && count_envelope_usage(&tx, id)? > 0 {
+                bail!(
+                    "Le compte d’une provision qui reçoit des virements ou des récurrences ne peut pas changer."
+                );
+            }
+            move_provision_holder(&tx, name, old_holder, holder, old_value)?;
+        }
         tx.execute(
-            "UPDATE envelopes SET name = ?1, kind = ?2, provider = ?3, contributions = ?4 WHERE id = ?5",
+            "UPDATE envelopes
+             SET name = ?1, kind = ?2, provider = ?3, contributions = ?4, account_id = ?5
+             WHERE id = ?6",
             params![
                 name,
                 input.kind,
                 input.provider.trim(),
                 round2(input.contributions),
+                holder,
                 id
             ],
         )?;
         id
     } else {
         tx.execute(
-            "INSERT INTO envelopes(name, kind, provider, contributions) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO envelopes(name, kind, provider, contributions, account_id)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 name,
                 input.kind,
                 input.provider.trim(),
-                round2(input.contributions)
+                round2(input.contributions),
+                holder
             ],
         )?;
         tx.last_insert_rowid()
@@ -2847,6 +3113,23 @@ mod tests {
         }
     }
 
+    fn provision_input(name: &str, account_id: i64, value: f64) -> EnvelopeFullInput {
+        EnvelopeFullInput {
+            id: None,
+            name: name.to_string(),
+            kind: "provision".to_string(),
+            provider: String::new(),
+            contributions: value,
+            account_id: Some(account_id),
+            supports: vec![EnvelopeSupportInput {
+                name: "Liquidités".to_string(),
+                value,
+                color: "#c9d8cc".to_string(),
+                is_cash: true,
+            }],
+        }
+    }
+
     fn import_input(transactions: Vec<ImportTransactionInput>, keep_balance: bool) -> ImportInput {
         ImportInput {
             account_id: 1,
@@ -3024,9 +3307,318 @@ mod tests {
         assert_eq!(provision.supports.len(), 1);
         let placement = envelopes.iter().find(|envelope| envelope.id == 2).unwrap();
         assert_eq!(placement.kind, "other");
+        let accounts = query_accounts(&conn).unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].kind, "checking");
+        assert_eq!(accounts[0].balance, 300.0);
+        assert_eq!(provision.account_id, Some(accounts[0].id));
+        assert_eq!(compute_net_worth(&conn).unwrap(), 800.0);
 
         let mut check = conn.prepare("PRAGMA foreign_key_check").unwrap();
         assert!(check.query([]).unwrap().next().unwrap().is_none());
+    }
+
+    #[test]
+    fn provision_earmarks_holder_account_without_changing_net_worth() {
+        let mut conn = seeded_connection();
+        let net_worth_before = compute_net_worth(&conn).unwrap();
+        let before = state_of(&conn);
+        let checking_before = before
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .balance;
+        let savings_before = before
+            .accounts
+            .iter()
+            .find(|account| account.id == 2)
+            .unwrap()
+            .balance;
+
+        save_envelope_full(&mut conn, provision_input("Impôt", 1, 300.0)).unwrap();
+        let state = state_of(&conn);
+        let provision = state
+            .envelopes
+            .iter()
+            .find(|envelope| envelope.kind == "provision")
+            .unwrap();
+        assert_eq!(provision.account_id, Some(1));
+        assert_eq!(
+            provision
+                .supports
+                .iter()
+                .map(|support| support.value)
+                .sum::<f64>(),
+            300.0
+        );
+        assert_eq!(
+            state
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            checking_before
+        );
+        assert_eq!(compute_net_worth(&conn).unwrap(), net_worth_before);
+
+        let provision_id = provision.id;
+        let transfer = |source: i64, amount: f64| TransactionInput {
+            id: None,
+            date: "2026-12-28".to_string(),
+            label: "Provision".to_string(),
+            amount,
+            kind: "transfer".to_string(),
+            category_id: None,
+            account_id: source,
+            to_account_id: None,
+            to_envelope_id: Some(provision_id),
+            credit_id: None,
+            note: String::new(),
+            recurring: false,
+        };
+
+        save_transaction(&mut conn, transfer(1, 100.0)).unwrap();
+        let state = state_of(&conn);
+        assert_eq!(
+            state
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            checking_before
+        );
+        let provision = state
+            .envelopes
+            .iter()
+            .find(|envelope| envelope.id == provision_id)
+            .unwrap();
+        assert_eq!(
+            provision
+                .supports
+                .iter()
+                .map(|support| support.value)
+                .sum::<f64>(),
+            400.0
+        );
+        assert_eq!(compute_net_worth(&conn).unwrap(), net_worth_before);
+
+        save_transaction(&mut conn, transfer(2, 50.0)).unwrap();
+        let state = state_of(&conn);
+        assert_eq!(
+            state
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            checking_before + 50.0
+        );
+        assert_eq!(
+            state
+                .accounts
+                .iter()
+                .find(|account| account.id == 2)
+                .unwrap()
+                .balance,
+            savings_before - 50.0
+        );
+        assert_eq!(compute_net_worth(&conn).unwrap(), net_worth_before);
+    }
+
+    #[test]
+    fn legacy_provision_is_attached_and_account_balance_is_restored() {
+        let mut conn = seeded_connection();
+        let net_worth_before = compute_net_worth(&conn).unwrap();
+        let before = state_of(&conn);
+        let checking = before
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .clone();
+
+        conn.execute(
+            "INSERT INTO envelopes(id, name, kind, provider, contributions)
+             VALUES (100, 'Impôt', 'provision', '', 300)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO supports(envelope_id, name, value, color, is_cash)
+             VALUES (100, 'Liquidités', 300, '#c9d8cc', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO transactions(date, label, amount, kind, account_id, to_envelope_id)
+             VALUES ('2026-12-20', 'Provision', 300, 'transfer', 1, 100)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE accounts SET balance = ROUND(balance - 300, 2) WHERE id = 1",
+            [],
+        )
+        .unwrap();
+
+        init_database(&mut conn).unwrap();
+        let state = state_of(&conn);
+        let provision = state
+            .envelopes
+            .iter()
+            .find(|envelope| envelope.id == 100)
+            .unwrap();
+        assert_eq!(provision.account_id, Some(1));
+        let checking_after = state
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap();
+        assert_eq!(checking_after.balance, checking.balance);
+        assert_eq!(checking_after.initial_balance, checking.initial_balance);
+        assert_eq!(compute_net_worth(&conn).unwrap(), net_worth_before);
+    }
+
+    #[test]
+    fn account_with_provision_cannot_be_deleted_or_retyped() {
+        let mut conn = seeded_connection();
+        reset_data(&mut conn, "blank").unwrap();
+        save_account(
+            &mut conn,
+            AccountInput {
+                id: None,
+                name: "Compte".to_string(),
+                kind: "checking".to_string(),
+                provider: String::new(),
+                initial_balance: 1000.0,
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        let state = state_of(&conn);
+        let account_id = state.accounts[0].id;
+        save_envelope_full(&mut conn, provision_input("Impôt", account_id, 300.0)).unwrap();
+
+        assert!(delete_account(&mut conn, account_id).is_err());
+        assert!(save_account(
+            &mut conn,
+            AccountInput {
+                id: Some(account_id),
+                name: "Compte".to_string(),
+                kind: "vehicle".to_string(),
+                provider: String::new(),
+                initial_balance: 1000.0,
+                note: String::new(),
+            },
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn provision_holder_changes_only_before_it_is_funded() {
+        let mut conn = seeded_connection();
+        reset_data(&mut conn, "blank").unwrap();
+        save_account(
+            &mut conn,
+            AccountInput {
+                id: None,
+                name: "Compte".to_string(),
+                kind: "checking".to_string(),
+                provider: String::new(),
+                initial_balance: 1000.0,
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        save_account(
+            &mut conn,
+            AccountInput {
+                id: None,
+                name: "Livret".to_string(),
+                kind: "savings".to_string(),
+                provider: String::new(),
+                initial_balance: 500.0,
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        let state = state_of(&conn);
+        let checking_id = state
+            .accounts
+            .iter()
+            .find(|account| account.name == "Compte")
+            .unwrap()
+            .id;
+        let savings_id = state
+            .accounts
+            .iter()
+            .find(|account| account.name == "Livret")
+            .unwrap()
+            .id;
+        save_envelope_full(&mut conn, provision_input("Impôt", checking_id, 300.0)).unwrap();
+        let state = state_of(&conn);
+        let provision = state
+            .envelopes
+            .iter()
+            .find(|envelope| envelope.kind == "provision")
+            .unwrap();
+        let mut edit = provision_input("Impôt", savings_id, 300.0);
+        edit.id = Some(provision.id);
+        save_envelope_full(&mut conn, edit).unwrap();
+
+        let state = state_of(&conn);
+        assert_eq!(
+            state
+                .envelopes
+                .iter()
+                .find(|envelope| envelope.id == provision.id)
+                .unwrap()
+                .account_id,
+            Some(savings_id)
+        );
+        assert_eq!(
+            state
+                .accounts
+                .iter()
+                .find(|account| account.id == checking_id)
+                .unwrap()
+                .balance,
+            700.0
+        );
+        assert_eq!(
+            state
+                .accounts
+                .iter()
+                .find(|account| account.id == savings_id)
+                .unwrap()
+                .balance,
+            800.0
+        );
+
+        save_transaction(
+            &mut conn,
+            TransactionInput {
+                id: None,
+                date: "2026-12-28".to_string(),
+                label: "Provision".to_string(),
+                amount: 100.0,
+                kind: "transfer".to_string(),
+                category_id: None,
+                account_id: savings_id,
+                to_account_id: None,
+                to_envelope_id: Some(provision.id),
+                credit_id: None,
+                note: String::new(),
+                recurring: false,
+            },
+        )
+        .unwrap();
+        let mut edit_back = provision_input("Impôt", checking_id, 400.0);
+        edit_back.id = Some(provision.id);
+        assert!(save_envelope_full(&mut conn, edit_back).is_err());
     }
 
     #[test]

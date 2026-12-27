@@ -184,7 +184,7 @@
   </p>
   {#if provisionCount > 0}
     <p class="fine-print investments-note">
-      {provisionCount} {plural(provisionCount, "provision est suivie", "provisions sont suivies")} dans la vue Comptes, hors investissements.
+      {provisionCount} {plural(provisionCount, "provision est réservée sur vos comptes", "provisions sont réservées sur vos comptes")}, hors investissements.
       <button class="text-link" type="button" onclick={() => navigate("comptes")}>
         Voir les comptes <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
       </button>

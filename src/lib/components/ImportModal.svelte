@@ -116,7 +116,7 @@
     rows = buildImportRows(parsed.transactions, targetAccountId, data.transactions, {
       expenseCategoryId: expenseCategoryId ? Number(expenseCategoryId) : undefined,
       incomeCategoryId: incomeCategoryId ? Number(incomeCategoryId) : undefined,
-    });
+    }, data.envelopes);
   }
 
   function defaultCategoryFor(amount: number): number {
@@ -176,7 +176,8 @@
         const suggestion = suggestImportAccountId(
           next.transactions,
           accounts,
-          data.transactions
+          data.transactions,
+          data.envelopes
         );
         const suggestionId = suggestion !== null ? String(suggestion) : preferredAccountId();
         accountSuggested = suggestion !== null && suggestionId !== preferredAccountId();

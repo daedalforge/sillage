@@ -1,5 +1,5 @@
 import { normalizeText } from "./domain";
-import type { Transaction } from "./types";
+import type { Envelope, Transaction } from "./types";
 
 export type BankImportFormat = "sg-csv" | "csv";
 
@@ -643,7 +643,11 @@ export function parseBankExport(content: string, filename = ""): ParsedBankExpor
   };
 }
 
-export function accountEffect(transaction: Transaction, targetAccountId: number): number {
+export function accountEffect(
+  transaction: Transaction,
+  targetAccountId: number,
+  envelopes: Envelope[] = []
+): number {
   if (transaction.kind === "expense") {
     return transaction.accountId === targetAccountId ? -transaction.amount : 0;
   }
@@ -651,8 +655,17 @@ export function accountEffect(transaction: Transaction, targetAccountId: number)
     return transaction.accountId === targetAccountId ? transaction.amount : 0;
   }
   if (transaction.kind === "transfer") {
-    if (transaction.accountId === targetAccountId) return -transaction.amount;
-    if (transaction.toAccountId === targetAccountId) return transaction.amount;
+    let effect = 0;
+    if (transaction.accountId === targetAccountId) effect -= transaction.amount;
+    if (transaction.toAccountId === targetAccountId) {
+      effect += transaction.amount;
+    } else if (transaction.toEnvelopeId != null) {
+      const envelope = envelopes.find((item) => item.id === transaction.toEnvelopeId);
+      if (envelope?.kind === "provision" && envelope.accountId === targetAccountId) {
+        effect += transaction.amount;
+      }
+    }
+    return effect;
   }
   return 0;
 }
@@ -973,7 +986,8 @@ export function buildImportRows(
   transactions: ParsedBankTransaction[],
   targetAccountId: number,
   existingTransactions: Transaction[],
-  categoryDefaults: ImportCategoryDefaults = {}
+  categoryDefaults: ImportCategoryDefaults = {},
+  envelopes: Envelope[] = []
 ): ImportPreviewRow[] {
   const history = buildLabelHistory(existingTransactions);
   const rows: ImportPreviewRow[] = transactions.map((transaction) => {
@@ -1002,7 +1016,7 @@ export function buildImportRows(
 
   const existing: ExistingImportEntry[] = [];
   existingTransactions.forEach((transaction, index) => {
-    const effect = accountEffect(transaction, targetAccountId);
+    const effect = accountEffect(transaction, targetAccountId, envelopes);
     if (effect === 0) return;
     const entry: ExistingImportEntry = {
       index,
@@ -1119,13 +1133,14 @@ export function buildImportRows(
 export function suggestImportAccountId(
   transactions: ParsedBankTransaction[],
   accounts: Array<{ id: number }>,
-  existingTransactions: Transaction[]
+  existingTransactions: Transaction[],
+  envelopes: Envelope[] = []
 ): number | null {
   if (transactions.length === 0) return null;
   let suggestion: number | null = null;
   let bestScore = 0;
   for (const account of accounts) {
-    const rows = buildImportRows(transactions, account.id, existingTransactions);
+    const rows = buildImportRows(transactions, account.id, existingTransactions, {}, envelopes);
     const score = rows.reduce((total, row) => {
       if (row.status === "imported") return total + 2;
       if (row.status === "similar") return total + 1;
