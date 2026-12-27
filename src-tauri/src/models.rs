@@ -1,0 +1,250 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub kind: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: i64,
+    pub name: String,
+    pub kind: String,
+    pub provider: String,
+    pub balance: f64,
+    pub initial_balance: f64,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Credit {
+    pub id: i64,
+    pub name: String,
+    pub lender: String,
+    pub initial_amount: f64,
+    pub remaining: f64,
+    pub rate: f64,
+    pub monthly_payment: f64,
+    pub start_date: String,
+    pub end_date: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Support {
+    pub id: i64,
+    pub envelope_id: i64,
+    pub name: String,
+    pub value: f64,
+    pub color: String,
+    pub is_cash: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Envelope {
+    pub id: i64,
+    pub name: String,
+    pub kind: String,
+    pub provider: String,
+    pub contributions: f64,
+    pub supports: Vec<Support>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transaction {
+    pub id: i64,
+    pub date: String,
+    pub label: String,
+    pub amount: f64,
+    pub kind: String,
+    pub category_id: Option<i64>,
+    pub account_id: i64,
+    pub to_account_id: Option<i64>,
+    pub to_envelope_id: Option<i64>,
+    pub credit_id: Option<i64>,
+    pub credit_principal: Option<f64>,
+    pub note: String,
+    pub recurring: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetRow {
+    pub month: String,
+    pub category_id: i64,
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthPlan {
+    pub month: String,
+    pub expected_income: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub month: String,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub demo: bool,
+    pub profile_name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppState {
+    pub categories: Vec<Category>,
+    pub accounts: Vec<Account>,
+    pub transactions: Vec<Transaction>,
+    pub budgets: Vec<BudgetRow>,
+    pub month_plans: Vec<MonthPlan>,
+    pub credits: Vec<Credit>,
+    pub envelopes: Vec<Envelope>,
+    pub snapshots: Vec<Snapshot>,
+    pub settings: Settings,
+    pub database_path: String,
+    pub backup_directory: String,
+    pub today: String,
+    pub current_month: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryInput {
+    pub id: Option<i64>,
+    pub name: String,
+    pub kind: String,
+    pub color: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryDeleteInput {
+    pub id: i64,
+    pub reassign_to: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountInput {
+    pub id: Option<i64>,
+    pub name: String,
+    pub kind: String,
+    pub provider: String,
+    pub initial_balance: f64,
+    pub note: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreditInput {
+    pub id: Option<i64>,
+    pub name: String,
+    pub lender: String,
+    pub initial_amount: f64,
+    pub remaining: f64,
+    pub rate: f64,
+    pub monthly_payment: f64,
+    pub start_date: String,
+    pub end_date: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvelopeInput {
+    pub id: Option<i64>,
+    pub name: String,
+    pub kind: String,
+    pub provider: String,
+    pub contributions: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SupportInput {
+    pub id: Option<i64>,
+    pub envelope_id: i64,
+    pub name: String,
+    pub value: f64,
+    pub color: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvelopeSupportInput {
+    pub name: String,
+    pub value: f64,
+    pub color: String,
+    pub is_cash: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvelopeFullInput {
+    pub id: Option<i64>,
+    pub name: String,
+    pub kind: String,
+    pub provider: String,
+    pub contributions: f64,
+    pub supports: Vec<EnvelopeSupportInput>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionInput {
+    pub id: Option<i64>,
+    pub date: String,
+    pub label: String,
+    pub amount: f64,
+    pub kind: String,
+    pub category_id: Option<i64>,
+    pub account_id: i64,
+    pub to_account_id: Option<i64>,
+    pub to_envelope_id: Option<i64>,
+    pub credit_id: Option<i64>,
+    pub note: String,
+    pub recurring: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetLineInput {
+    pub category_id: i64,
+    pub amount: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetInput {
+    pub month: String,
+    pub expected_income: f64,
+    pub lines: Vec<BudgetLineInput>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsInput {
+    pub profile_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetInput {
+    pub mode: String,
+}

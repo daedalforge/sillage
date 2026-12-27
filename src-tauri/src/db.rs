@@ -1,0 +1,2716 @@
+use crate::models::*;
+use anyhow::{bail, Context, Result};
+use chrono::{Local, NaiveDate};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::fs;
+use std::path::Path;
+
+const CASH_KINDS: [&str; 3] = ["checking", "savings", "cash"];
+const ACCOUNT_KINDS: [&str; 6] = [
+    "checking",
+    "savings",
+    "cash",
+    "vehicle",
+    "property",
+    "other_asset",
+];
+const ENVELOPE_KINDS: [&str; 5] = ["pea", "av", "cto", "other", "provision"];
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('expense', 'income')),
+  color TEXT NOT NULL,
+  UNIQUE(name, kind)
+);
+
+CREATE TABLE IF NOT EXISTS accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('checking', 'savings', 'cash', 'vehicle', 'property', 'other_asset')),
+  provider TEXT NOT NULL DEFAULT '',
+  balance REAL NOT NULL DEFAULT 0,
+  initial_balance REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS credits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  lender TEXT NOT NULL DEFAULT '',
+  initial_amount REAL NOT NULL DEFAULT 0,
+  remaining REAL NOT NULL DEFAULT 0,
+  rate REAL NOT NULL DEFAULT 0,
+  monthly_payment REAL NOT NULL DEFAULT 0,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'credit-card'
+);
+
+CREATE TABLE IF NOT EXISTS envelopes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('pea', 'av', 'cto', 'other', 'provision')),
+  provider TEXT NOT NULL DEFAULT '',
+  contributions REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS supports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  envelope_id INTEGER NOT NULL REFERENCES envelopes(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  value REAL NOT NULL DEFAULT 0,
+  color TEXT NOT NULL DEFAULT '#5f8771',
+  is_cash INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  label TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  kind TEXT NOT NULL CHECK (kind IN ('expense', 'income', 'transfer')),
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  to_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+  to_envelope_id INTEGER REFERENCES envelopes(id) ON DELETE SET NULL,
+  credit_id INTEGER REFERENCES credits(id) ON DELETE SET NULL,
+  credit_principal REAL,
+  note TEXT NOT NULL DEFAULT '',
+  recurring INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS budgets (
+  month TEXT NOT NULL,
+  category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  amount REAL NOT NULL DEFAULT 0,
+  PRIMARY KEY (month, category_id)
+);
+
+CREATE TABLE IF NOT EXISTS month_plans (
+  month TEXT PRIMARY KEY,
+  expected_income REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS net_worth_snapshots (
+  month TEXT PRIMARY KEY,
+  value REAL NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
+CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_account ON transactions(account_id);
+"#;
+
+fn round2(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+pub fn configure_connection(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;",
+    )
+    .context("configuration SQLite impossible")?;
+    Ok(())
+}
+
+pub fn open_database(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path)
+        .with_context(|| format!("ouverture de la base impossible : {}", path.display()))?;
+    configure_connection(&conn)?;
+    Ok(conn)
+}
+
+fn create_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(SCHEMA)
+        .context("création du schéma SQLite impossible")?;
+    Ok(())
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut statement = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = statement.query_map([], |row| row.get::<_, String>(1))?;
+    for name in names {
+        if name? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn initialize_initial_balances(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "UPDATE accounts
+         SET initial_balance = ROUND(
+           balance - COALESCE((
+             SELECT SUM(CASE
+               WHEN t.kind = 'income' AND t.account_id = accounts.id THEN t.amount
+               WHEN t.kind = 'expense' AND t.account_id = accounts.id THEN -t.amount
+               WHEN t.kind = 'transfer' AND t.account_id = accounts.id THEN -t.amount
+               WHEN t.kind = 'transfer' AND t.to_account_id = accounts.id THEN t.amount
+               ELSE 0
+             END)
+             FROM transactions t
+             WHERE t.account_id = accounts.id OR t.to_account_id = accounts.id
+           ), 0),
+           2
+         )
+         WHERE kind IN ('checking', 'savings', 'cash')",
+        [],
+    )?;
+    conn.execute(
+        "UPDATE accounts
+         SET initial_balance = ROUND(balance, 2)
+         WHERE kind NOT IN ('checking', 'savings', 'cash')",
+        [],
+    )?;
+    Ok(())
+}
+
+fn migrate_schema(conn: &mut Connection) -> Result<()> {
+    if !column_exists(conn, "accounts", "initial_balance")? {
+        let tx = conn.transaction()?;
+        tx.execute(
+            "ALTER TABLE accounts ADD COLUMN initial_balance REAL NOT NULL DEFAULT 0",
+            [],
+        )?;
+        initialize_initial_balances(&tx)?;
+        tx.commit()?;
+    }
+    migrate_envelope_provisions(conn)?;
+    Ok(())
+}
+
+fn migrate_envelope_provisions(conn: &mut Connection) -> Result<()> {
+    let definition: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'envelopes'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if definition
+        .as_deref()
+        .map(|sql| sql.contains("'provision'"))
+        .unwrap_or(true)
+    {
+        return Ok(());
+    }
+
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")
+        .context("désactivation temporaire des clés étrangères impossible")?;
+    let result = rebuild_envelopes_for_provisions(conn);
+    let restore = conn.execute_batch("PRAGMA foreign_keys = ON;");
+    result?;
+    restore.context("réactivation des clés étrangères impossible")?;
+    Ok(())
+}
+
+fn rebuild_envelopes_for_provisions(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "DROP TABLE IF EXISTS envelopes_new;
+         CREATE TABLE envelopes_new (
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           name TEXT NOT NULL,
+           kind TEXT NOT NULL CHECK (kind IN ('pea', 'av', 'cto', 'other', 'provision')),
+           provider TEXT NOT NULL DEFAULT '',
+           contributions REAL NOT NULL DEFAULT 0
+         );
+         INSERT INTO envelopes_new(id, name, kind, provider, contributions)
+           SELECT id, name, kind, provider, contributions FROM envelopes;
+         UPDATE envelopes_new
+           SET kind = 'provision'
+           WHERE kind = 'other'
+             AND NOT EXISTS (
+               SELECT 1
+               FROM supports s
+               WHERE s.envelope_id = envelopes_new.id AND s.is_cash = 0
+             );
+         DROP TABLE envelopes;
+         ALTER TABLE envelopes_new RENAME TO envelopes;",
+    )?;
+    {
+        let mut check = tx.prepare("PRAGMA foreign_key_check")?;
+        let mut rows = check.query([])?;
+        if rows.next()?.is_some() {
+            bail!("La migration des enveloppes a créé une incohérence de références.");
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn is_initialized(conn: &Connection) -> Result<bool> {
+    let value: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'initialized'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(value.as_deref() == Some("1"))
+}
+
+fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+fn clear_all(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "DELETE FROM transactions;
+         DELETE FROM budgets;
+         DELETE FROM month_plans;
+         DELETE FROM net_worth_snapshots;
+         DELETE FROM supports;
+         DELETE FROM envelopes;
+         DELETE FROM credits;
+         DELETE FROM accounts;
+         DELETE FROM categories;
+         DELETE FROM settings;",
+    )?;
+    Ok(())
+}
+
+pub fn init_database(conn: &mut Connection) -> Result<()> {
+    create_schema(conn)?;
+    migrate_schema(conn)?;
+    if !is_initialized(conn)? {
+        let tx = conn.transaction()?;
+        clear_all(&tx)?;
+        insert_demo(&tx)?;
+        set_setting(&tx, "initialized", "1")?;
+        tx.commit()?;
+    }
+    refresh_current_snapshot(conn)?;
+    Ok(())
+}
+
+pub fn reset_data(conn: &mut Connection, mode: &str) -> Result<()> {
+    if mode != "demo" && mode != "blank" {
+        bail!("Mode de réinitialisation inconnu.");
+    }
+    let tx = conn.transaction()?;
+    clear_all(&tx)?;
+    if mode == "demo" {
+        insert_demo(&tx)?;
+    } else {
+        insert_default_categories(&tx)?;
+        set_setting(&tx, "demo_mode", "0")?;
+        set_setting(&tx, "profile_name", "Mon espace")?;
+    }
+    set_setting(&tx, "initialized", "1")?;
+    tx.commit()?;
+    refresh_current_snapshot(conn)?;
+    Ok(())
+}
+
+fn insert_default_categories(conn: &Connection) -> Result<()> {
+    let categories = [
+        (1_i64, "Logement", "expense", "#a4713e"),
+        (2, "Alimentation", "expense", "#5f8c53"),
+        (3, "Transport", "expense", "#4b7c9b"),
+        (4, "Loisirs", "expense", "#a25e85"),
+        (5, "Santé", "expense", "#5a927d"),
+        (6, "Abonnements", "expense", "#7f6b9e"),
+        (7, "Shopping", "expense", "#c06a55"),
+        (8, "Crédits", "expense", "#7e7b6a"),
+        (9, "Divers", "expense", "#7d8b82"),
+        (10, "Salaire", "income", "#27745a"),
+        (11, "Freelance", "income", "#3e8b66"),
+        (12, "Remboursements", "income", "#6b9b8a"),
+        (13, "Dividendes", "income", "#b69043"),
+        (14, "Autres revenus", "income", "#8a8d7a"),
+    ];
+
+    for (id, name, kind, color) in categories {
+        conn.execute(
+            "INSERT INTO categories(id, name, kind, color) VALUES (?1, ?2, ?3, ?4)",
+            params![id, name, kind, color],
+        )?;
+    }
+    Ok(())
+}
+
+fn insert_demo(conn: &Connection) -> Result<()> {
+    insert_default_categories(conn)?;
+    set_setting(conn, "demo_mode", "1")?;
+    set_setting(conn, "profile_name", "Camille Martin")?;
+
+    let accounts = [
+        (
+            1_i64,
+            "Compte courant",
+            "checking",
+            "BoursoBank",
+            3240.0,
+            "Compte du quotidien",
+        ),
+        (
+            2,
+            "Livret A",
+            "savings",
+            "BoursoBank",
+            8450.0,
+            "Épargne de précaution",
+        ),
+        (
+            3,
+            "LDDS",
+            "savings",
+            "BoursoBank",
+            2100.0,
+            "Épargne disponible",
+        ),
+        (4, "Espèces", "cash", "", 120.0, "Liquide à la maison"),
+        (
+            5,
+            "Voiture",
+            "vehicle",
+            "",
+            8700.0,
+            "Peugeot 208, valeur estimée",
+        ),
+    ];
+    for (id, name, kind, provider, balance, note) in accounts {
+        conn.execute(
+            "INSERT INTO accounts(id, name, kind, provider, balance, note)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, name, kind, provider, balance, note],
+        )?;
+    }
+
+    let credits = [
+        (
+            1_i64,
+            "Crédit auto",
+            "BoursoBank",
+            14900.0,
+            6480.0,
+            3.4,
+            212.0,
+            "2024-09-05",
+            "2029-08-05",
+            "car",
+        ),
+        (
+            2,
+            "Crédit ordinateur",
+            "Darty",
+            1890.0,
+            420.0,
+            0.0,
+            39.0,
+            "2025-12-08",
+            "2027-11-08",
+            "laptop",
+        ),
+        (
+            3,
+            "Prêt personnel",
+            "Cofidis",
+            4000.0,
+            1230.0,
+            4.9,
+            104.0,
+            "2025-01-10",
+            "2028-01-10",
+            "user",
+        ),
+    ];
+    for (id, name, lender, initial, remaining, rate, monthly, start, end, icon) in credits {
+        conn.execute(
+            "INSERT INTO credits(id, name, lender, initial_amount, remaining, rate, monthly_payment, start_date, end_date, icon)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![id, name, lender, initial, remaining, rate, monthly, start, end, icon],
+        )?;
+    }
+
+    let envelopes = [
+        (1_i64, "Bourse Direct", "pea", "Bourse Direct", 21500.0),
+        (2, "Linxea Spirit 2", "av", "Linxea", 11800.0),
+    ];
+    for (id, name, kind, provider, contributions) in envelopes {
+        conn.execute(
+            "INSERT INTO envelopes(id, name, kind, provider, contributions)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, name, kind, provider, contributions],
+        )?;
+    }
+
+    let supports = [
+        (1_i64, 1, "Amundi MSCI World", 16960.0, "#1e4d3b", 0),
+        (2, 1, "iShares MSCI Emerging Markets", 3650.0, "#4e8a6a", 0),
+        (3, 1, "Amundi Nasdaq-100", 1870.0, "#8db37f", 0),
+        (4, 1, "Liquidités", 1700.0, "#c9d8cc", 1),
+        (5, 2, "Fonds en euros", 4860.0, "#6b7e9c", 0),
+        (6, 2, "ETF MSCI World", 5100.0, "#2e6b52", 0),
+        (7, 2, "SCPI", 2800.0, "#c49a4a", 0),
+    ];
+    for (id, envelope_id, name, value, color, is_cash) in supports {
+        conn.execute(
+            "INSERT INTO supports(id, envelope_id, name, value, color, is_cash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, envelope_id, name, value, color, is_cash],
+        )?;
+    }
+
+    let transactions: [(
+        &str,
+        &str,
+        f64,
+        &str,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<f64>,
+        i64,
+    ); 35] = [
+        (
+            "2026-12-27",
+            "Boulangerie Landemaine",
+            7.5,
+            "expense",
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-27",
+            "Concert — Salle Rameau",
+            49.5,
+            "expense",
+            Some(4),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-26",
+            "Carrefour Market",
+            64.3,
+            "expense",
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-24",
+            "SNCF Connect",
+            78.0,
+            "expense",
+            Some(3),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-23",
+            "Netflix",
+            14.49,
+            "expense",
+            Some(6),
+            None,
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-22",
+            "Salaire — Atelier Nord",
+            2900.0,
+            "income",
+            Some(10),
+            None,
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-22",
+            "Cinéma Le Zola",
+            12.5,
+            "expense",
+            Some(4),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-21",
+            "Mission freelance",
+            320.0,
+            "income",
+            Some(11),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-20",
+            "Le Comptoir",
+            62.0,
+            "expense",
+            Some(4),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-20",
+            "Marché de Noël",
+            42.8,
+            "expense",
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-19",
+            "Pharmacie du Canal",
+            24.5,
+            "expense",
+            Some(5),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-18",
+            "Darty — casque audio",
+            108.0,
+            "expense",
+            Some(7),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-17",
+            "TotalEnergies",
+            62.0,
+            "expense",
+            Some(3),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-16",
+            "Don association",
+            26.0,
+            "expense",
+            Some(9),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-14",
+            "E.Leclerc",
+            54.2,
+            "expense",
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-13",
+            "Restaurant Le Grand Cerf",
+            96.0,
+            "expense",
+            Some(4),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-12",
+            "Virement vers Livret A",
+            300.0,
+            "transfer",
+            None,
+            Some(2),
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-11",
+            "Le Petit Casino",
+            23.7,
+            "expense",
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-10",
+            "Prêt personnel",
+            104.0,
+            "expense",
+            Some(8),
+            None,
+            None,
+            Some(3),
+            Some(98.58),
+            1,
+        ),
+        (
+            "2026-12-09",
+            "Frais bancaires",
+            12.0,
+            "expense",
+            Some(9),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-08",
+            "Crédit ordinateur",
+            39.0,
+            "expense",
+            Some(8),
+            None,
+            None,
+            Some(2),
+            Some(39.0),
+            1,
+        ),
+        (
+            "2026-12-08",
+            "Boulangerie Landemaine",
+            5.2,
+            "expense",
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-08",
+            "Virement vers Assurance vie",
+            150.0,
+            "transfer",
+            None,
+            None,
+            Some(2),
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-06",
+            "Ticket TCL",
+            8.0,
+            "expense",
+            Some(3),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-05",
+            "Crédit auto",
+            212.0,
+            "expense",
+            Some(8),
+            None,
+            None,
+            Some(1),
+            Some(193.09),
+            1,
+        ),
+        (
+            "2026-12-05",
+            "Virement vers PEA",
+            300.0,
+            "transfer",
+            None,
+            None,
+            Some(1),
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-04",
+            "Free — box et mobile",
+            39.99,
+            "expense",
+            Some(6),
+            None,
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-03",
+            "EDF — électricité",
+            80.0,
+            "expense",
+            Some(1),
+            None,
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-03",
+            "Carrefour Market",
+            71.3,
+            "expense",
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-03",
+            "Doctolib — consultation",
+            31.5,
+            "expense",
+            Some(5),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+        (
+            "2026-12-03",
+            "Service presse",
+            9.5,
+            "expense",
+            Some(6),
+            None,
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-02",
+            "Spotify",
+            11.99,
+            "expense",
+            Some(6),
+            None,
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-02",
+            "iCloud+",
+            2.99,
+            "expense",
+            Some(6),
+            None,
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-01",
+            "Loyer",
+            840.0,
+            "expense",
+            Some(1),
+            None,
+            None,
+            None,
+            None,
+            1,
+        ),
+        (
+            "2026-12-01",
+            "Courses hebdo",
+            97.0,
+            "expense",
+            Some(2),
+            None,
+            None,
+            None,
+            None,
+            0,
+        ),
+    ];
+
+    for (
+        index,
+        (
+            date,
+            label,
+            amount,
+            kind,
+            category_id,
+            to_account_id,
+            to_envelope_id,
+            credit_id,
+            credit_principal,
+            recurring,
+        ),
+    ) in transactions.into_iter().enumerate()
+    {
+        conn.execute(
+            "INSERT INTO transactions(id, date, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, credit_principal, note, recurring)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, '', ?11)",
+            params![
+                (index + 1) as i64,
+                date,
+                label,
+                amount,
+                kind,
+                category_id,
+                to_account_id,
+                to_envelope_id,
+                credit_id,
+                credit_principal,
+                recurring,
+            ],
+        )?;
+    }
+
+    let budgets = [
+        (1_i64, 920.0),
+        (2, 460.0),
+        (3, 200.0),
+        (4, 200.0),
+        (5, 90.0),
+        (6, 80.0),
+        (7, 160.0),
+        (8, 355.0),
+        (9, 255.0),
+    ];
+    for (category_id, amount) in budgets {
+        conn.execute(
+            "INSERT INTO budgets(month, category_id, amount) VALUES ('2026-12', ?1, ?2)",
+            params![category_id, amount],
+        )?;
+    }
+    conn.execute(
+        "INSERT INTO month_plans(month, expected_income) VALUES ('2026-12', 3220.0)",
+        [],
+    )?;
+
+    let snapshots = [
+        ("2026-01", 40820.0),
+        ("2026-02", 41640.0),
+        ("2026-03", 42320.0),
+        ("2026-04", 43180.0),
+        ("2026-05", 43960.0),
+        ("2026-06", 44780.0),
+        ("2026-07", 45600.0),
+        ("2026-08", 46280.0),
+        ("2026-09", 47190.0),
+        ("2026-10", 48020.0),
+        ("2026-11", 50136.0),
+        ("2026-12", 51420.0),
+    ];
+    for (month, value) in snapshots {
+        conn.execute(
+            "INSERT INTO net_worth_snapshots(month, value) VALUES (?1, ?2)",
+            params![month, value],
+        )?;
+    }
+
+    initialize_initial_balances(conn)?;
+    Ok(())
+}
+
+fn query_categories(conn: &Connection) -> Result<Vec<Category>> {
+    let mut statement = conn.prepare(
+        "SELECT id, name, kind, color FROM categories ORDER BY CASE kind WHEN 'expense' THEN 0 ELSE 1 END, id",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(Category {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            kind: row.get(2)?,
+            color: row.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn query_accounts(conn: &Connection) -> Result<Vec<Account>> {
+    let mut statement = conn.prepare(
+        "SELECT id, name, kind, provider, balance, initial_balance, note FROM accounts ORDER BY id",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(Account {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            kind: row.get(2)?,
+            provider: row.get(3)?,
+            balance: row.get(4)?,
+            initial_balance: row.get(5)?,
+            note: row.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn query_credits(conn: &Connection) -> Result<Vec<Credit>> {
+    let mut statement = conn.prepare(
+        "SELECT id, name, lender, initial_amount, remaining, rate, monthly_payment, start_date, end_date, icon
+         FROM credits ORDER BY id",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(Credit {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            lender: row.get(2)?,
+            initial_amount: row.get(3)?,
+            remaining: row.get(4)?,
+            rate: row.get(5)?,
+            monthly_payment: row.get(6)?,
+            start_date: row.get(7)?,
+            end_date: row.get(8)?,
+            icon: row.get(9)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn query_envelopes(conn: &Connection) -> Result<Vec<Envelope>> {
+    let mut statement =
+        conn.prepare("SELECT id, name, kind, provider, contributions FROM envelopes ORDER BY id")?;
+    let mut envelopes = statement
+        .query_map([], |row| {
+            Ok(Envelope {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                provider: row.get(3)?,
+                contributions: row.get(4)?,
+                supports: Vec::new(),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    for envelope in &mut envelopes {
+        envelope.supports = query_supports(conn, envelope.id)?;
+    }
+    Ok(envelopes)
+}
+
+fn query_supports(conn: &Connection, envelope_id: i64) -> Result<Vec<Support>> {
+    let mut statement = conn.prepare(
+        "SELECT id, envelope_id, name, value, color, is_cash
+         FROM supports WHERE envelope_id = ?1 ORDER BY is_cash DESC, id",
+    )?;
+    let rows = statement.query_map(params![envelope_id], |row| {
+        Ok(Support {
+            id: row.get(0)?,
+            envelope_id: row.get(1)?,
+            name: row.get(2)?,
+            value: row.get(3)?,
+            color: row.get(4)?,
+            is_cash: row.get::<_, i64>(5)? != 0,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn row_to_transaction(row: &rusqlite::Row<'_>) -> rusqlite::Result<Transaction> {
+    Ok(Transaction {
+        id: row.get(0)?,
+        date: row.get(1)?,
+        label: row.get(2)?,
+        amount: row.get(3)?,
+        kind: row.get(4)?,
+        category_id: row.get(5)?,
+        account_id: row.get(6)?,
+        to_account_id: row.get(7)?,
+        to_envelope_id: row.get(8)?,
+        credit_id: row.get(9)?,
+        credit_principal: row.get(10)?,
+        note: row.get(11)?,
+        recurring: row.get::<_, i64>(12)? != 0,
+    })
+}
+
+const TRANSACTION_COLUMNS: &str = "id, date, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, credit_principal, note, recurring";
+
+fn query_transactions(conn: &Connection) -> Result<Vec<Transaction>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT {TRANSACTION_COLUMNS} FROM transactions ORDER BY date DESC, id DESC"
+    ))?;
+    let rows = statement.query_map([], row_to_transaction)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn fetch_transaction(conn: &Connection, id: i64) -> Result<Transaction> {
+    conn.query_row(
+        &format!("SELECT {TRANSACTION_COLUMNS} FROM transactions WHERE id = ?1"),
+        params![id],
+        row_to_transaction,
+    )
+    .optional()?
+    .with_context(|| format!("opération introuvable : {id}"))
+}
+
+fn query_budgets(conn: &Connection) -> Result<Vec<BudgetRow>> {
+    let mut statement =
+        conn.prepare("SELECT month, category_id, amount FROM budgets ORDER BY month, category_id")?;
+    let rows = statement.query_map([], |row| {
+        Ok(BudgetRow {
+            month: row.get(0)?,
+            category_id: row.get(1)?,
+            amount: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn query_month_plans(conn: &Connection) -> Result<Vec<MonthPlan>> {
+    let mut statement =
+        conn.prepare("SELECT month, expected_income FROM month_plans ORDER BY month")?;
+    let rows = statement.query_map([], |row| {
+        Ok(MonthPlan {
+            month: row.get(0)?,
+            expected_income: row.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn query_snapshots(conn: &Connection) -> Result<Vec<Snapshot>> {
+    let mut statement =
+        conn.prepare("SELECT month, value FROM net_worth_snapshots ORDER BY month")?;
+    let rows = statement.query_map([], |row| {
+        Ok(Snapshot {
+            month: row.get(0)?,
+            value: row.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn load_settings(conn: &Connection) -> Result<Settings> {
+    let demo = get_setting(conn, "demo_mode")?.as_deref() == Some("1");
+    let profile_name =
+        get_setting(conn, "profile_name")?.unwrap_or_else(|| "Mon espace".to_string());
+    Ok(Settings { demo, profile_name })
+}
+
+pub fn load_state(
+    conn: &Connection,
+    database_path: &Path,
+    backup_directory: &Path,
+) -> Result<AppState> {
+    let now = Local::now();
+    Ok(AppState {
+        categories: query_categories(conn)?,
+        accounts: query_accounts(conn)?,
+        transactions: query_transactions(conn)?,
+        budgets: query_budgets(conn)?,
+        month_plans: query_month_plans(conn)?,
+        credits: query_credits(conn)?,
+        envelopes: query_envelopes(conn)?,
+        snapshots: query_snapshots(conn)?,
+        settings: load_settings(conn)?,
+        database_path: database_path.to_string_lossy().to_string(),
+        backup_directory: backup_directory.to_string_lossy().to_string(),
+        today: now.format("%Y-%m-%d").to_string(),
+        current_month: now.format("%Y-%m").to_string(),
+    })
+}
+
+pub fn compute_net_worth(conn: &Connection) -> Result<f64> {
+    let accounts: f64 = conn.query_row(
+        "SELECT COALESCE(SUM(balance), 0) FROM accounts",
+        [],
+        |row| row.get(0),
+    )?;
+    let supports: f64 =
+        conn.query_row("SELECT COALESCE(SUM(value), 0) FROM supports", [], |row| {
+            row.get(0)
+        })?;
+    let credits: f64 = conn.query_row(
+        "SELECT COALESCE(SUM(remaining), 0) FROM credits",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(round2(accounts + supports - credits))
+}
+
+pub fn refresh_current_snapshot(conn: &Connection) -> Result<()> {
+    let month = Local::now().format("%Y-%m").to_string();
+    let value = compute_net_worth(conn)?;
+    conn.execute(
+        "INSERT INTO net_worth_snapshots(month, value) VALUES (?1, ?2)
+         ON CONFLICT(month) DO UPDATE SET value = excluded.value",
+        params![month, value],
+    )?;
+    Ok(())
+}
+
+fn is_cash_kind(kind: &str) -> bool {
+    CASH_KINDS.contains(&kind)
+}
+
+fn fetch_account(conn: &Connection, id: i64) -> Result<Account> {
+    conn.query_row(
+        "SELECT id, name, kind, provider, balance, initial_balance, note FROM accounts WHERE id = ?1",
+        params![id],
+        |row| {
+            Ok(Account {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                provider: row.get(3)?,
+                balance: row.get(4)?,
+                initial_balance: row.get(5)?,
+                note: row.get(6)?,
+            })
+        },
+    )
+    .optional()?
+    .with_context(|| format!("compte introuvable : {id}"))
+}
+
+fn fetch_category(conn: &Connection, id: i64) -> Result<Category> {
+    conn.query_row(
+        "SELECT id, name, kind, color FROM categories WHERE id = ?1",
+        params![id],
+        |row| {
+            Ok(Category {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                color: row.get(3)?,
+            })
+        },
+    )
+    .optional()?
+    .with_context(|| format!("catégorie introuvable : {id}"))
+}
+
+fn fetch_credit(conn: &Connection, id: i64) -> Result<Credit> {
+    conn.query_row(
+        "SELECT id, name, lender, initial_amount, remaining, rate, monthly_payment, start_date, end_date, icon
+         FROM credits WHERE id = ?1",
+        params![id],
+        |row| {
+            Ok(Credit {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                lender: row.get(2)?,
+                initial_amount: row.get(3)?,
+                remaining: row.get(4)?,
+                rate: row.get(5)?,
+                monthly_payment: row.get(6)?,
+                start_date: row.get(7)?,
+                end_date: row.get(8)?,
+                icon: row.get(9)?,
+            })
+        },
+    )
+    .optional()?
+    .with_context(|| format!("crédit introuvable : {id}"))
+}
+
+fn validate_date(value: &str) -> Result<()> {
+    NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .map_err(|_| anyhow::anyhow!("Date invalide : {value}"))?;
+    Ok(())
+}
+
+fn validate_month(value: &str) -> Result<()> {
+    let candidate = format!("{value}-01");
+    NaiveDate::parse_from_str(&candidate, "%Y-%m-%d")
+        .map_err(|_| anyhow::anyhow!("Mois invalide : {value}"))?;
+    if value.len() != 7 || value.as_bytes().get(4) != Some(&b'-') {
+        bail!("Mois invalide : {value}");
+    }
+    Ok(())
+}
+
+fn validate_finite_non_negative(value: f64, field: &str) -> Result<()> {
+    if !value.is_finite() || value < 0.0 {
+        bail!("{field} doit être un nombre positif.");
+    }
+    Ok(())
+}
+
+fn validate_finite(value: f64, field: &str) -> Result<()> {
+    if !value.is_finite() {
+        bail!("{field} doit être un nombre valide.");
+    }
+    Ok(())
+}
+
+fn count_category_transactions(conn: &Connection, id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM transactions WHERE category_id = ?1",
+        params![id],
+        |row| row.get(0),
+    )?)
+}
+
+fn count_account_usage(conn: &Connection, id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM transactions WHERE account_id = ?1 OR to_account_id = ?1",
+        params![id],
+        |row| row.get(0),
+    )?)
+}
+
+fn count_credit_usage(conn: &Connection, id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM transactions WHERE credit_id = ?1",
+        params![id],
+        |row| row.get(0),
+    )?)
+}
+
+fn count_envelope_usage(conn: &Connection, id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM transactions WHERE to_envelope_id = ?1",
+        params![id],
+        |row| row.get(0),
+    )?)
+}
+
+fn fetch_support(conn: &Connection, id: i64) -> Result<Support> {
+    conn.query_row(
+        "SELECT id, envelope_id, name, value, color, is_cash FROM supports WHERE id = ?1",
+        params![id],
+        |row| {
+            Ok(Support {
+                id: row.get(0)?,
+                envelope_id: row.get(1)?,
+                name: row.get(2)?,
+                value: row.get(3)?,
+                color: row.get(4)?,
+                is_cash: row.get::<_, i64>(5)? != 0,
+            })
+        },
+    )
+    .optional()?
+    .with_context(|| format!("support introuvable : {id}"))
+}
+
+fn ensure_cash_support(conn: &Connection, envelope_id: i64) -> Result<i64> {
+    conn.query_row(
+        "SELECT id FROM supports WHERE envelope_id = ?1 AND is_cash = 1 ORDER BY id LIMIT 1",
+        params![envelope_id],
+        |row| row.get(0),
+    )
+    .optional()?
+    .map_or_else(
+        || {
+            conn.execute(
+                "INSERT INTO supports(envelope_id, name, value, color, is_cash)
+                 VALUES (?1, 'Liquidités', 0, '#c9d8cc', 1)",
+                params![envelope_id],
+            )?;
+            Ok(conn.last_insert_rowid())
+        },
+        Ok,
+    )
+}
+
+fn add_balance(conn: &Connection, account_id: i64, delta: f64) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE accounts SET balance = ROUND(balance + ?1, 2) WHERE id = ?2",
+        params![round2(delta), account_id],
+    )?;
+    if changed == 0 {
+        bail!("Compte introuvable : {account_id}");
+    }
+    Ok(())
+}
+
+fn apply_side_effects(conn: &Connection, transaction: &Transaction, direction: f64) -> Result<()> {
+    let direction = if direction >= 0.0 { 1.0 } else { -1.0 };
+    match transaction.kind.as_str() {
+        "expense" => {
+            add_balance(
+                conn,
+                transaction.account_id,
+                -transaction.amount * direction,
+            )?;
+            if let (Some(credit_id), Some(principal)) =
+                (transaction.credit_id, transaction.credit_principal)
+            {
+                conn.execute(
+                    "UPDATE credits SET remaining = ROUND(remaining - ?1, 2) WHERE id = ?2",
+                    params![round2(principal * direction), credit_id],
+                )?;
+            }
+        }
+        "income" => {
+            add_balance(conn, transaction.account_id, transaction.amount * direction)?;
+        }
+        "transfer" => {
+            add_balance(
+                conn,
+                transaction.account_id,
+                -transaction.amount * direction,
+            )?;
+            if let Some(to_account_id) = transaction.to_account_id {
+                add_balance(conn, to_account_id, transaction.amount * direction)?;
+            } else if let Some(to_envelope_id) = transaction.to_envelope_id {
+                let changed = conn.execute(
+                    "UPDATE envelopes
+                     SET contributions = ROUND(contributions + ?1, 2)
+                     WHERE id = ?2",
+                    params![round2(transaction.amount * direction), to_envelope_id],
+                )?;
+                if changed == 0 {
+                    bail!("Enveloppe introuvable : {to_envelope_id}");
+                }
+                let support_id = ensure_cash_support(conn, to_envelope_id)?;
+                conn.execute(
+                    "UPDATE supports SET value = ROUND(value + ?1, 2) WHERE id = ?2",
+                    params![round2(transaction.amount * direction), support_id],
+                )?;
+            } else {
+                bail!("Transfert sans destination.");
+            }
+        }
+        _ => bail!("Type d’opération inconnu : {}", transaction.kind),
+    }
+    Ok(())
+}
+
+fn compute_credit_principal(
+    conn: &Connection,
+    credit_id: Option<i64>,
+    amount: f64,
+) -> Result<Option<f64>> {
+    let Some(credit_id) = credit_id else {
+        return Ok(None);
+    };
+    let credit = fetch_credit(conn, credit_id)?;
+    let remaining = credit.remaining.max(0.0);
+    let interest = remaining * credit.rate / 100.0 / 12.0;
+    let principal = (amount - interest).clamp(0.0, remaining);
+    Ok(Some(round2(principal)))
+}
+
+fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Result<()> {
+    if !input.amount.is_finite() || input.amount <= 0.0 {
+        bail!("Le montant doit être strictement positif.");
+    }
+    if input.label.trim().is_empty() {
+        bail!("Le libellé est obligatoire.");
+    }
+    validate_date(&input.date)?;
+    if !["expense", "income", "transfer"].contains(&input.kind.as_str()) {
+        bail!("Type d’opération inconnu.");
+    }
+    let account = fetch_account(conn, input.account_id)?;
+    if !is_cash_kind(&account.kind) {
+        bail!("Les opérations ne peuvent être saisies que sur un compte courant, un livret ou des espèces.");
+    }
+
+    match input.kind.as_str() {
+        "expense" => {
+            if input.to_account_id.is_some() || input.to_envelope_id.is_some() {
+                bail!("Une dépense ne peut pas avoir de destination.");
+            }
+            let category_id = input
+                .category_id
+                .ok_or_else(|| anyhow::anyhow!("La catégorie est obligatoire."))?;
+            let category = fetch_category(conn, category_id)?;
+            if category.kind != "expense" {
+                bail!("Cette catégorie n’est pas une catégorie de dépense.");
+            }
+            if let Some(credit_id) = input.credit_id {
+                fetch_credit(conn, credit_id)?;
+            }
+        }
+        "income" => {
+            if input.to_account_id.is_some()
+                || input.to_envelope_id.is_some()
+                || input.credit_id.is_some()
+            {
+                bail!("Un revenu ne peut pas avoir de destination ni de crédit associé.");
+            }
+            let category_id = input
+                .category_id
+                .ok_or_else(|| anyhow::anyhow!("La catégorie est obligatoire."))?;
+            let category = fetch_category(conn, category_id)?;
+            if category.kind != "income" {
+                bail!("Cette catégorie n’est pas une catégorie de revenu.");
+            }
+        }
+        "transfer" => {
+            if input.credit_id.is_some() {
+                bail!("Un transfert ne peut pas être lié à un crédit.");
+            }
+            let destinations = usize::from(input.to_account_id.is_some())
+                + usize::from(input.to_envelope_id.is_some());
+            if destinations != 1 {
+                bail!("Un transfert doit avoir une seule destination.");
+            }
+            if let Some(to_account_id) = input.to_account_id {
+                if to_account_id == input.account_id {
+                    bail!("Le compte de destination doit être différent du compte source.");
+                }
+                let destination = fetch_account(conn, to_account_id)?;
+                if !is_cash_kind(&destination.kind) {
+                    bail!("Le compte de destination doit être un compte courant, un livret ou des espèces.");
+                }
+            }
+            if let Some(to_envelope_id) = input.to_envelope_id {
+                conn.query_row(
+                    "SELECT id FROM envelopes WHERE id = ?1",
+                    params![to_envelope_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?
+                .ok_or_else(|| anyhow::anyhow!("Enveloppe d’investissement introuvable."))?;
+            }
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
+fn transaction_from_input(id: i64, input: &TransactionInput) -> Transaction {
+    Transaction {
+        id,
+        date: input.date.clone(),
+        label: input.label.trim().to_string(),
+        amount: round2(input.amount),
+        kind: input.kind.clone(),
+        category_id: if input.kind == "transfer" {
+            None
+        } else {
+            input.category_id
+        },
+        account_id: input.account_id,
+        to_account_id: if input.kind == "transfer" {
+            input.to_account_id
+        } else {
+            None
+        },
+        to_envelope_id: if input.kind == "transfer" {
+            input.to_envelope_id
+        } else {
+            None
+        },
+        credit_id: if input.kind == "expense" {
+            input.credit_id
+        } else {
+            None
+        },
+        credit_principal: None,
+        note: input.note.trim().to_string(),
+        recurring: input.recurring,
+    }
+}
+
+fn insert_transaction(conn: &Connection, transaction: &Transaction) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO transactions(date, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, credit_principal, note, recurring)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            transaction.date,
+            transaction.label,
+            transaction.amount,
+            transaction.kind,
+            transaction.category_id,
+            transaction.account_id,
+            transaction.to_account_id,
+            transaction.to_envelope_id,
+            transaction.credit_id,
+            transaction.credit_principal,
+            transaction.note,
+            if transaction.recurring { 1 } else { 0 },
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn update_transaction(conn: &Connection, transaction: &Transaction) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE transactions
+         SET date = ?1, label = ?2, amount = ?3, kind = ?4, category_id = ?5, account_id = ?6,
+             to_account_id = ?7, to_envelope_id = ?8, credit_id = ?9, credit_principal = ?10,
+             note = ?11, recurring = ?12
+         WHERE id = ?13",
+        params![
+            transaction.date,
+            transaction.label,
+            transaction.amount,
+            transaction.kind,
+            transaction.category_id,
+            transaction.account_id,
+            transaction.to_account_id,
+            transaction.to_envelope_id,
+            transaction.credit_id,
+            transaction.credit_principal,
+            transaction.note,
+            if transaction.recurring { 1 } else { 0 },
+            transaction.id,
+        ],
+    )?;
+    if changed == 0 {
+        bail!("Opération introuvable : {}", transaction.id);
+    }
+    Ok(())
+}
+
+pub fn save_category(conn: &mut Connection, input: CategoryInput) -> Result<()> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        bail!("Le nom de la catégorie est obligatoire.");
+    }
+    if input.kind != "expense" && input.kind != "income" {
+        bail!("Type de catégorie inconnu.");
+    }
+    let color = if input.color.trim().is_empty() {
+        "#7d8b82"
+    } else {
+        input.color.trim()
+    };
+
+    let tx = conn.transaction()?;
+    let duplicate: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM categories
+             WHERE name = ?1 COLLATE NOCASE AND kind = ?2
+               AND (?3 IS NULL OR id != ?3)",
+            params![name, input.kind, input.id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if duplicate.is_some() {
+        bail!("Une catégorie porte déjà ce nom.");
+    }
+
+    if let Some(id) = input.id {
+        let existing = fetch_category(&tx, id)?;
+        if existing.kind != input.kind && count_category_transactions(&tx, id)? > 0 {
+            bail!(
+                "Cette catégorie est utilisée par des opérations : son type ne peut plus changer."
+            );
+        }
+        tx.execute(
+            "UPDATE categories SET name = ?1, kind = ?2, color = ?3 WHERE id = ?4",
+            params![name, input.kind, color, id],
+        )?;
+        if input.kind == "income" {
+            tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![id])?;
+        }
+    } else {
+        tx.execute(
+            "INSERT INTO categories(name, kind, color) VALUES (?1, ?2, ?3)",
+            params![name, input.kind, color],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete_category(conn: &mut Connection, input: CategoryDeleteInput) -> Result<()> {
+    let tx = conn.transaction()?;
+    let category = fetch_category(&tx, input.id)?;
+    let usage = count_category_transactions(&tx, input.id)?;
+    let target = if let Some(target_id) = input.reassign_to {
+        if target_id == input.id {
+            bail!("La catégorie de remplacement doit être différente de la catégorie supprimée.");
+        }
+        let target = fetch_category(&tx, target_id)?;
+        if target.kind != category.kind {
+            bail!("La catégorie de remplacement doit être du même type.");
+        }
+        Some(target)
+    } else {
+        if usage > 0 {
+            bail!(
+                "La catégorie « {} » est utilisée par des opérations. Réaffectez-les avant de la supprimer.",
+                category.name
+            );
+        }
+        None
+    };
+
+    if let Some(target) = target {
+        tx.execute(
+            "UPDATE transactions SET category_id = ?1 WHERE category_id = ?2",
+            params![target.id, input.id],
+        )?;
+        let old_budgets: Vec<(String, f64)> = {
+            let mut statement =
+                tx.prepare("SELECT month, amount FROM budgets WHERE category_id = ?1")?;
+            let rows = statement.query_map(params![input.id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, f64>(1)?))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for (month, amount) in old_budgets {
+            let existing: Option<f64> = tx
+                .query_row(
+                    "SELECT amount FROM budgets WHERE month = ?1 AND category_id = ?2",
+                    params![month, target.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if existing.is_some() {
+                tx.execute(
+                    "UPDATE budgets SET amount = amount + ?1 WHERE month = ?2 AND category_id = ?3",
+                    params![amount, month, target.id],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE budgets SET category_id = ?1 WHERE month = ?2 AND category_id = ?3",
+                    params![target.id, month, input.id],
+                )?;
+            }
+        }
+    }
+    tx.execute(
+        "DELETE FROM budgets WHERE category_id = ?1",
+        params![input.id],
+    )?;
+    tx.execute("DELETE FROM categories WHERE id = ?1", params![input.id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn save_account(conn: &mut Connection, input: AccountInput) -> Result<()> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        bail!("Le nom du compte est obligatoire.");
+    }
+    if !ACCOUNT_KINDS.contains(&input.kind.as_str()) {
+        bail!("Type de compte inconnu.");
+    }
+    validate_finite(input.initial_balance, "Le solde initial")?;
+    let initial_balance = round2(input.initial_balance);
+
+    let tx = conn.transaction()?;
+    if let Some(id) = input.id {
+        let existing = fetch_account(&tx, id)?;
+        if existing.kind != input.kind && count_account_usage(&tx, id)? > 0 {
+            bail!("Ce compte est utilisé par des opérations : son type ne peut plus changer.");
+        }
+        let balance = round2(existing.balance + initial_balance - existing.initial_balance);
+        tx.execute(
+            "UPDATE accounts
+             SET name = ?1, kind = ?2, provider = ?3, balance = ?4, initial_balance = ?5, note = ?6
+             WHERE id = ?7",
+            params![
+                name,
+                input.kind,
+                input.provider.trim(),
+                balance,
+                initial_balance,
+                input.note.trim(),
+                id
+            ],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO accounts(name, kind, provider, balance, initial_balance, note)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                name,
+                input.kind,
+                input.provider.trim(),
+                initial_balance,
+                initial_balance,
+                input.note.trim()
+            ],
+        )?;
+    }
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete_account(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let account = fetch_account(&tx, id)?;
+    if count_account_usage(&tx, id)? > 0 {
+        bail!(
+            "Le compte « {} » est utilisé par des opérations. Supprimez-les ou déplacez-les d’abord.",
+            account.name
+        );
+    }
+    tx.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn save_credit(conn: &mut Connection, input: CreditInput) -> Result<()> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        bail!("Le nom du crédit est obligatoire.");
+    }
+    validate_finite(input.initial_amount, "Le capital initial")?;
+    validate_finite(input.remaining, "Le capital restant dû")?;
+    validate_finite(input.rate, "Le taux")?;
+    validate_finite(input.monthly_payment, "La mensualité")?;
+    if input.initial_amount < 0.0
+        || input.remaining < 0.0
+        || input.rate < 0.0
+        || input.monthly_payment < 0.0
+    {
+        bail!("Les montants d’un crédit ne peuvent pas être négatifs.");
+    }
+    validate_date(&input.start_date)?;
+    validate_date(&input.end_date)?;
+    if input.end_date < input.start_date {
+        bail!("La date de fin doit être postérieure à la date de début.");
+    }
+    let icon = if input.icon.trim().is_empty() {
+        "credit-card"
+    } else {
+        input.icon.trim()
+    };
+
+    let tx = conn.transaction()?;
+    if let Some(id) = input.id {
+        fetch_credit(&tx, id)?;
+        tx.execute(
+            "UPDATE credits
+             SET name = ?1, lender = ?2, initial_amount = ?3, remaining = ?4, rate = ?5,
+                 monthly_payment = ?6, start_date = ?7, end_date = ?8, icon = ?9
+             WHERE id = ?10",
+            params![
+                name,
+                input.lender.trim(),
+                round2(input.initial_amount),
+                round2(input.remaining),
+                input.rate,
+                round2(input.monthly_payment),
+                input.start_date,
+                input.end_date,
+                icon,
+                id
+            ],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO credits(name, lender, initial_amount, remaining, rate, monthly_payment, start_date, end_date, icon)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                name,
+                input.lender.trim(),
+                round2(input.initial_amount),
+                round2(input.remaining),
+                input.rate,
+                round2(input.monthly_payment),
+                input.start_date,
+                input.end_date,
+                icon
+            ],
+        )?;
+    }
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete_credit(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let credit = fetch_credit(&tx, id)?;
+    if count_credit_usage(&tx, id)? > 0 {
+        bail!(
+            "Le crédit « {} » est lié à des opérations. Détachez-les avant de le supprimer.",
+            credit.name
+        );
+    }
+    tx.execute("DELETE FROM credits WHERE id = ?1", params![id])?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn save_envelope(conn: &mut Connection, input: EnvelopeInput) -> Result<()> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        bail!("Le nom de l’enveloppe est obligatoire.");
+    }
+    if !ENVELOPE_KINDS.contains(&input.kind.as_str()) {
+        bail!("Type d’enveloppe inconnu.");
+    }
+    validate_finite(input.contributions, "Les versements")?;
+    if input.contributions < 0.0 {
+        bail!("Les versements ne peuvent pas être négatifs.");
+    }
+
+    let tx = conn.transaction()?;
+    if let Some(id) = input.id {
+        conn_envelope_guard(&tx, id)?;
+        tx.execute(
+            "UPDATE envelopes SET name = ?1, kind = ?2, provider = ?3, contributions = ?4 WHERE id = ?5",
+            params![
+                name,
+                input.kind,
+                input.provider.trim(),
+                round2(input.contributions),
+                id
+            ],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO envelopes(name, kind, provider, contributions) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                name,
+                input.kind,
+                input.provider.trim(),
+                round2(input.contributions)
+            ],
+        )?;
+    }
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn save_envelope_full(conn: &mut Connection, input: EnvelopeFullInput) -> Result<()> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        bail!("Le nom de l’enveloppe est obligatoire.");
+    }
+    if !ENVELOPE_KINDS.contains(&input.kind.as_str()) {
+        bail!("Type d’enveloppe inconnu.");
+    }
+    validate_finite(input.contributions, "Les versements")?;
+    if input.contributions < 0.0 {
+        bail!("Les versements ne peuvent pas être négatifs.");
+    }
+    let cash_supports = input
+        .supports
+        .iter()
+        .filter(|support| support.is_cash)
+        .count();
+    if cash_supports > 1 {
+        bail!("Une enveloppe ne peut avoir qu’une seule poche de liquidités.");
+    }
+    for support in &input.supports {
+        if support.name.trim().is_empty() {
+            bail!("Le nom d’un support est obligatoire.");
+        }
+        validate_finite(support.value, "La valeur d’un support")?;
+    }
+
+    let tx = conn.transaction()?;
+    let envelope_id = if let Some(id) = input.id {
+        conn_envelope_guard(&tx, id)?;
+        if count_envelope_usage(&tx, id)? > 0 && cash_supports == 0 {
+            bail!("Cette enveloppe reçoit des transferts : gardez une poche de liquidités.");
+        }
+        tx.execute(
+            "UPDATE envelopes SET name = ?1, kind = ?2, provider = ?3, contributions = ?4 WHERE id = ?5",
+            params![
+                name,
+                input.kind,
+                input.provider.trim(),
+                round2(input.contributions),
+                id
+            ],
+        )?;
+        id
+    } else {
+        tx.execute(
+            "INSERT INTO envelopes(name, kind, provider, contributions) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                name,
+                input.kind,
+                input.provider.trim(),
+                round2(input.contributions)
+            ],
+        )?;
+        tx.last_insert_rowid()
+    };
+
+    tx.execute(
+        "DELETE FROM supports WHERE envelope_id = ?1",
+        params![envelope_id],
+    )?;
+    for support in &input.supports {
+        let color = if support.color.trim().is_empty() {
+            "#5f8771"
+        } else {
+            support.color.trim()
+        };
+        tx.execute(
+            "INSERT INTO supports(envelope_id, name, value, color, is_cash)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                envelope_id,
+                support.name.trim(),
+                round2(support.value),
+                color,
+                if support.is_cash { 1 } else { 0 }
+            ],
+        )?;
+    }
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn conn_envelope_guard(conn: &Connection, id: i64) -> Result<()> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM envelopes WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    found
+        .map(|_| ())
+        .ok_or_else(|| anyhow::anyhow!("Enveloppe introuvable : {id}"))
+}
+
+pub fn delete_envelope(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    conn_envelope_guard(&tx, id)?;
+    if count_envelope_usage(&tx, id)? > 0 {
+        bail!("Cette enveloppe est liée à des transferts. Détachez-les avant de la supprimer.");
+    }
+    tx.execute("DELETE FROM envelopes WHERE id = ?1", params![id])?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn save_support(conn: &mut Connection, input: SupportInput) -> Result<()> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        bail!("Le nom du support est obligatoire.");
+    }
+    validate_finite(input.value, "La valeur")?;
+    let color = if input.color.trim().is_empty() {
+        "#5f8771"
+    } else {
+        input.color.trim()
+    };
+
+    let tx = conn.transaction()?;
+    conn_envelope_guard(&tx, input.envelope_id)?;
+    if let Some(id) = input.id {
+        let existing = fetch_support(&tx, id)?;
+        if existing.envelope_id != input.envelope_id {
+            bail!("Ce support n’appartient pas à cette enveloppe.");
+        }
+        tx.execute(
+            "UPDATE supports SET name = ?1, value = ?2, color = ?3 WHERE id = ?4",
+            params![name, round2(input.value), color, id],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO supports(envelope_id, name, value, color, is_cash) VALUES (?1, ?2, ?3, ?4, 0)",
+            params![input.envelope_id, name, round2(input.value), color],
+        )?;
+    }
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete_support(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let support = fetch_support(&tx, id)?;
+    if support.is_cash {
+        bail!("La poche de liquidités est liée aux transferts et ne peut pas être supprimée.");
+    }
+    tx.execute("DELETE FROM supports WHERE id = ?1", params![id])?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn save_transaction(conn: &mut Connection, input: TransactionInput) -> Result<()> {
+    if input.amount.is_finite() && round2(input.amount) <= 0.0 {
+        bail!("Le montant doit être strictement positif.");
+    }
+    let tx = conn.transaction()?;
+    validate_transaction(&tx, &input)?;
+    let old = match input.id {
+        Some(id) => Some(fetch_transaction(&tx, id)?),
+        None => None,
+    };
+    if let Some(old) = &old {
+        apply_side_effects(&tx, old, -1.0)?;
+    }
+
+    let mut transaction = transaction_from_input(input.id.unwrap_or(0), &input);
+    if transaction.kind == "expense" {
+        transaction.credit_principal =
+            compute_credit_principal(&tx, transaction.credit_id, transaction.amount)?;
+    }
+
+    if let Some(old) = old {
+        transaction.id = old.id;
+        update_transaction(&tx, &transaction)?;
+    } else {
+        transaction.id = insert_transaction(&tx, &transaction)?;
+    }
+    apply_side_effects(&tx, &transaction, 1.0)?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete_transaction(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let transaction = fetch_transaction(&tx, id)?;
+    apply_side_effects(&tx, &transaction, -1.0)?;
+    tx.execute("DELETE FROM transactions WHERE id = ?1", params![id])?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn save_budget(conn: &mut Connection, input: BudgetInput) -> Result<()> {
+    validate_month(&input.month)?;
+    validate_finite_non_negative(input.expected_income, "Le revenu prévu")?;
+
+    let tx = conn.transaction()?;
+    for line in &input.lines {
+        validate_finite_non_negative(line.amount, "Le budget")?;
+        let category = fetch_category(&tx, line.category_id)?;
+        if category.kind != "expense" {
+            bail!("Seules les catégories de dépenses peuvent recevoir un budget.");
+        }
+    }
+
+    tx.execute(
+        "INSERT INTO month_plans(month, expected_income) VALUES (?1, ?2)
+         ON CONFLICT(month) DO UPDATE SET expected_income = excluded.expected_income",
+        params![input.month, round2(input.expected_income)],
+    )?;
+    tx.execute("DELETE FROM budgets WHERE month = ?1", params![input.month])?;
+    for line in &input.lines {
+        tx.execute(
+            "INSERT INTO budgets(month, category_id, amount) VALUES (?1, ?2, ?3)
+             ON CONFLICT(month, category_id) DO UPDATE SET amount = excluded.amount",
+            params![input.month, line.category_id, round2(line.amount)],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn save_settings(conn: &mut Connection, input: SettingsInput) -> Result<()> {
+    let name = input.profile_name.trim();
+    if name.is_empty() {
+        bail!("Le nom affiché est obligatoire.");
+    }
+    let tx = conn.transaction()?;
+    set_setting(&tx, "profile_name", name)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn export_backup(conn: &Connection, backup_dir: &Path) -> Result<String> {
+    fs::create_dir_all(backup_dir).with_context(|| {
+        format!(
+            "création du dossier de sauvegarde impossible : {}",
+            backup_dir.display()
+        )
+    })?;
+    let filename = format!("sillage-{}.db", Local::now().format("%Y%m%d-%H%M%S"));
+    let path = backup_dir.join(filename);
+    let path_text = path.to_string_lossy().to_string();
+    conn.execute("VACUUM INTO ?1", params![path_text])
+        .context("écriture de la sauvegarde impossible")?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seeded_connection() -> Connection {
+        let mut conn = Connection::open_in_memory().unwrap();
+        configure_connection(&conn).unwrap();
+        init_database(&mut conn).unwrap();
+        conn
+    }
+
+    fn state_of(conn: &Connection) -> AppState {
+        load_state(
+            conn,
+            Path::new("/tmp/sillage-test.db"),
+            Path::new("/tmp/sillage-test-backups"),
+        )
+        .unwrap()
+    }
+
+    fn expense(
+        label: &str,
+        amount: f64,
+        category_id: i64,
+        account_id: i64,
+        credit_id: Option<i64>,
+    ) -> TransactionInput {
+        TransactionInput {
+            id: None,
+            date: "2026-12-28".to_string(),
+            label: label.to_string(),
+            amount,
+            kind: "expense".to_string(),
+            category_id: Some(category_id),
+            account_id,
+            to_account_id: None,
+            to_envelope_id: None,
+            credit_id,
+            note: String::new(),
+            recurring: false,
+        }
+    }
+
+    #[test]
+    fn demo_seed_is_coherent() {
+        let conn = seeded_connection();
+        let state = state_of(&conn);
+        assert_eq!(state.categories.len(), 14);
+        assert_eq!(state.accounts.len(), 5);
+        assert_eq!(state.transactions.len(), 35);
+        assert_eq!(state.credits.len(), 3);
+        assert_eq!(state.envelopes.len(), 2);
+        assert_eq!(state.budgets.len(), 9);
+        assert_eq!(state.snapshots.len(), 12);
+        assert_eq!(compute_net_worth(&conn).unwrap(), 51420.0);
+        assert_eq!(
+            state
+                .envelopes
+                .iter()
+                .map(|envelope| envelope
+                    .supports
+                    .iter()
+                    .map(|support| support.value)
+                    .sum::<f64>())
+                .sum::<f64>(),
+            36940.0
+        );
+        for account in &state.accounts {
+            if is_cash_kind(&account.kind) {
+                let flow: f64 = state
+                    .transactions
+                    .iter()
+                    .map(|transaction| match transaction.kind.as_str() {
+                        "income" if transaction.account_id == account.id => transaction.amount,
+                        "expense" if transaction.account_id == account.id => -transaction.amount,
+                        "transfer" if transaction.account_id == account.id => -transaction.amount,
+                        "transfer" if transaction.to_account_id == Some(account.id) => {
+                            transaction.amount
+                        }
+                        _ => 0.0,
+                    })
+                    .sum();
+                assert!(
+                    (account.initial_balance + flow - account.balance).abs() < 0.005,
+                    "le solde initial du compte {} doit expliquer son solde actuel",
+                    account.name
+                );
+            } else {
+                assert!((account.initial_balance - account.balance).abs() < 0.005);
+            }
+        }
+    }
+
+    #[test]
+    fn changing_an_initial_balance_preserves_the_current_balance_equation() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let checking_before = before
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .clone();
+        save_account(
+            &mut conn,
+            AccountInput {
+                id: Some(1),
+                name: "Compte courant".to_string(),
+                kind: "checking".to_string(),
+                provider: "BoursoBank".to_string(),
+                initial_balance: 4000.0,
+                note: "Compte du quotidien".to_string(),
+            },
+        )
+        .unwrap();
+        let after = state_of(&conn);
+        let checking_after = after
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap();
+        assert_eq!(checking_after.initial_balance, 4000.0);
+        assert_eq!(
+            checking_after.balance,
+            checking_before.balance + (4000.0 - checking_before.initial_balance)
+        );
+    }
+
+    #[test]
+    fn a_new_account_starts_at_its_initial_balance() {
+        let mut conn = seeded_connection();
+        save_account(
+            &mut conn,
+            AccountInput {
+                id: None,
+                name: "Compte test".to_string(),
+                kind: "checking".to_string(),
+                provider: String::new(),
+                initial_balance: 500.0,
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        let state = state_of(&conn);
+        let account = state
+            .accounts
+            .iter()
+            .find(|account| account.name == "Compte test")
+            .unwrap();
+        assert_eq!(account.initial_balance, 500.0);
+        assert_eq!(account.balance, 500.0);
+    }
+
+    #[test]
+    fn legacy_accounts_receive_initial_balances_on_migration() {
+        let mut conn = seeded_connection();
+        conn.execute("ALTER TABLE accounts DROP COLUMN initial_balance", [])
+            .unwrap();
+        init_database(&mut conn).unwrap();
+        let state = state_of(&conn);
+        let checking = state
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap();
+        assert!((checking.initial_balance - 3059.96).abs() < 0.005);
+        assert_eq!(checking.balance, 3240.0);
+    }
+
+    #[test]
+    fn legacy_cash_only_other_envelopes_become_provisions() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        configure_connection(&conn).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO settings(key, value) VALUES ('initialized', '1');
+             CREATE TABLE envelopes (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               name TEXT NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN ('pea', 'av', 'cto', 'other')),
+               provider TEXT NOT NULL DEFAULT '',
+               contributions REAL NOT NULL DEFAULT 0
+             );
+             CREATE TABLE supports (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               envelope_id INTEGER NOT NULL REFERENCES envelopes(id) ON DELETE CASCADE,
+               name TEXT NOT NULL,
+               value REAL NOT NULL DEFAULT 0,
+               color TEXT NOT NULL DEFAULT '#5f8771',
+               is_cash INTEGER NOT NULL DEFAULT 0
+             );
+             INSERT INTO envelopes(id, name, kind, provider, contributions) VALUES
+               (1, 'Impôt', 'other', '', 300),
+               (2, 'Autre placement', 'other', '', 500);
+             INSERT INTO supports(envelope_id, name, value, color, is_cash) VALUES
+               (1, 'Liquidités', 300, '#c9d8cc', 1),
+               (2, 'Actions', 500, '#5f8771', 0);",
+        )
+        .unwrap();
+
+        init_database(&mut conn).unwrap();
+        let envelopes = query_envelopes(&conn).unwrap();
+        assert_eq!(envelopes.len(), 2);
+        let provision = envelopes.iter().find(|envelope| envelope.id == 1).unwrap();
+        assert_eq!(provision.kind, "provision");
+        assert_eq!(provision.supports.len(), 1);
+        let placement = envelopes.iter().find(|envelope| envelope.id == 2).unwrap();
+        assert_eq!(placement.kind, "other");
+
+        let mut check = conn.prepare("PRAGMA foreign_key_check").unwrap();
+        assert!(check.query([]).unwrap().next().unwrap().is_none());
+    }
+
+    #[test]
+    fn expense_moves_balance_and_can_be_edited_and_deleted() {
+        let mut conn = seeded_connection();
+        let before = compute_net_worth(&conn).unwrap();
+        save_transaction(&mut conn, expense("Test", 10.0, 2, 1, None)).unwrap();
+        let after = state_of(&conn);
+        assert_eq!(
+            after
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            3230.0
+        );
+        assert_eq!(compute_net_worth(&conn).unwrap(), before - 10.0);
+        let id: i64 = conn
+            .query_row(
+                "SELECT id FROM transactions WHERE label = 'Test'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        let mut update = expense("Test", 20.0, 2, 1, None);
+        update.id = Some(id);
+        save_transaction(&mut conn, update).unwrap();
+        assert_eq!(
+            state_of(&conn)
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            3220.0
+        );
+
+        delete_transaction(&mut conn, id).unwrap();
+        assert_eq!(
+            state_of(&conn)
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            3240.0
+        );
+        assert_eq!(compute_net_worth(&conn).unwrap(), before);
+    }
+
+    #[test]
+    fn transfer_to_envelope_changes_cash_contributions_and_support() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let input = TransactionInput {
+            id: None,
+            date: "2026-12-28".to_string(),
+            label: "Versement test".to_string(),
+            amount: 100.0,
+            kind: "transfer".to_string(),
+            category_id: None,
+            account_id: 1,
+            to_account_id: None,
+            to_envelope_id: Some(1),
+            credit_id: None,
+            note: String::new(),
+            recurring: false,
+        };
+        save_transaction(&mut conn, input).unwrap();
+        let after = state_of(&conn);
+        assert_eq!(
+            after
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            3140.0
+        );
+        let pea = after
+            .envelopes
+            .iter()
+            .find(|envelope| envelope.id == 1)
+            .unwrap();
+        let pea_before = before
+            .envelopes
+            .iter()
+            .find(|envelope| envelope.id == 1)
+            .unwrap();
+        assert_eq!(pea.contributions, pea_before.contributions + 100.0);
+        let cash_after = pea
+            .supports
+            .iter()
+            .find(|support| support.is_cash)
+            .unwrap()
+            .value;
+        let cash_before = pea_before
+            .supports
+            .iter()
+            .find(|support| support.is_cash)
+            .unwrap()
+            .value;
+        assert_eq!(cash_after, cash_before + 100.0);
+
+        let id: i64 = conn
+            .query_row(
+                "SELECT id FROM transactions WHERE label = 'Versement test'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        delete_transaction(&mut conn, id).unwrap();
+        assert_eq!(
+            state_of(&conn)
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            3240.0
+        );
+    }
+
+    #[test]
+    fn credit_payment_reduces_remaining_and_is_reversed_on_delete() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let credit_before = before
+            .credits
+            .iter()
+            .find(|credit| credit.id == 1)
+            .unwrap()
+            .remaining;
+        save_transaction(&mut conn, expense("Échéance test", 212.0, 8, 1, Some(1))).unwrap();
+        let after = state_of(&conn);
+        let credit_after = after
+            .credits
+            .iter()
+            .find(|credit| credit.id == 1)
+            .unwrap()
+            .remaining;
+        assert!(credit_after < credit_before);
+        let id: i64 = conn
+            .query_row(
+                "SELECT id FROM transactions WHERE label = 'Échéance test'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        delete_transaction(&mut conn, id).unwrap();
+        let restored = state_of(&conn);
+        assert_eq!(
+            restored
+                .credits
+                .iter()
+                .find(|credit| credit.id == 1)
+                .unwrap()
+                .remaining,
+            credit_before
+        );
+    }
+
+    #[test]
+    fn budgets_can_be_saved_for_a_new_month() {
+        let mut conn = seeded_connection();
+        save_budget(
+            &mut conn,
+            BudgetInput {
+                month: "2027-01".to_string(),
+                expected_income: 3300.0,
+                lines: vec![
+                    BudgetLineInput {
+                        category_id: 1,
+                        amount: 950.0,
+                    },
+                    BudgetLineInput {
+                        category_id: 2,
+                        amount: 500.0,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let state = state_of(&conn);
+        let plan = state
+            .month_plans
+            .iter()
+            .find(|plan| plan.month == "2027-01")
+            .unwrap();
+        assert_eq!(plan.expected_income, 3300.0);
+        assert_eq!(
+            state
+                .budgets
+                .iter()
+                .filter(|line| line.month == "2027-01")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn category_used_by_operations_cannot_be_deleted() {
+        let mut conn = seeded_connection();
+        let error = delete_category(
+            &mut conn,
+            CategoryDeleteInput {
+                id: 2,
+                reassign_to: None,
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("utilisée"));
+    }
+
+    #[test]
+    fn deleting_a_used_category_reassigns_operations_and_budgets() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let moved_count = before
+            .transactions
+            .iter()
+            .filter(|transaction| transaction.category_id == Some(2))
+            .count();
+        let target_budget = before
+            .budgets
+            .iter()
+            .find(|budget| budget.month == "2026-12" && budget.category_id == 1)
+            .unwrap()
+            .amount;
+        let moved_budget = before
+            .budgets
+            .iter()
+            .find(|budget| budget.month == "2026-12" && budget.category_id == 2)
+            .unwrap()
+            .amount;
+        let target_transactions = before
+            .transactions
+            .iter()
+            .filter(|transaction| transaction.category_id == Some(1))
+            .count();
+
+        delete_category(
+            &mut conn,
+            CategoryDeleteInput {
+                id: 2,
+                reassign_to: Some(1),
+            },
+        )
+        .unwrap();
+        let after = state_of(&conn);
+
+        assert!(!after.categories.iter().any(|category| category.id == 2));
+        assert_eq!(
+            after
+                .transactions
+                .iter()
+                .filter(|transaction| transaction.category_id == Some(1))
+                .count(),
+            target_transactions + moved_count
+        );
+        assert_eq!(
+            after
+                .budgets
+                .iter()
+                .find(|budget| budget.month == "2026-12" && budget.category_id == 1)
+                .unwrap()
+                .amount,
+            target_budget + moved_budget
+        );
+        assert!(!after.budgets.iter().any(|budget| budget.category_id == 2));
+    }
+
+    #[test]
+    fn category_reassignment_requires_the_same_kind() {
+        let mut conn = seeded_connection();
+        let error = delete_category(
+            &mut conn,
+            CategoryDeleteInput {
+                id: 2,
+                reassign_to: Some(10),
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("même type"));
+    }
+
+    #[test]
+    fn backup_creates_a_readable_sqlite_file() {
+        let conn = seeded_connection();
+        let directory =
+            std::env::temp_dir().join(format!("sillage-backup-test-{}", std::process::id()));
+        let path = export_backup(&conn, &directory).unwrap();
+        let backup = Connection::open(&path).unwrap();
+        let count: i64 = backup
+            .query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 14);
+        let _ = fs::remove_dir_all(directory);
+    }
+}

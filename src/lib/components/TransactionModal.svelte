@@ -1,0 +1,266 @@
+<script lang="ts">
+  import { Trash, X } from "@lucide/svelte";
+  import { api } from "../api";
+  import {
+    cashAccounts,
+    categoriesOf,
+    envelopeKindLabel,
+    formatMoney,
+    formatNumber,
+    parseAmount,
+  } from "../domain";
+  import { app, closeModal, handleMutation, showToast } from "../store.svelte";
+  import type {
+    Transaction,
+    TransactionInput,
+    TransactionKind,
+  } from "../types";
+  import BaseModal from "./BaseModal.svelte";
+
+  let {
+    transaction,
+    preset,
+  }: {
+    transaction?: Transaction;
+    preset?: Partial<TransactionInput>;
+  } = $props();
+
+  const data = $derived(app.data!);
+  const editing = $derived(Boolean(transaction));
+  const sourceAccounts = $derived(cashAccounts(data));
+  const initialKind = transaction?.kind ?? preset?.kind ?? "expense";
+  const initialDate =
+    transaction?.date ??
+    preset?.date ??
+    (app.month === data.currentMonth ? data.today : `${app.month}-01`);
+
+  let kind = $state<TransactionKind>(initialKind);
+  let date = $state(initialDate);
+  let label = $state(transaction?.label ?? preset?.label ?? "");
+  let amount = $state(transaction ? formatNumber(transaction.amount, 2) : preset?.amount ? formatNumber(preset.amount, 2) : "");
+  let accountId = $state(
+    String(transaction?.accountId ?? preset?.accountId ?? sourceAccounts[0]?.id ?? "")
+  );
+  let categoryId = $state(transaction?.categoryId ? String(transaction.categoryId) : preset?.categoryId ? String(preset.categoryId) : "");
+  let destination = $state(
+    transaction?.toAccountId
+      ? `account:${transaction.toAccountId}`
+      : transaction?.toEnvelopeId
+        ? `envelope:${transaction.toEnvelopeId}`
+        : preset?.toAccountId
+          ? `account:${preset.toAccountId}`
+          : preset?.toEnvelopeId
+            ? `envelope:${preset.toEnvelopeId}`
+            : ""
+  );
+  let creditId = $state(transaction?.creditId ? String(transaction.creditId) : preset?.creditId ? String(preset.creditId) : "");
+  let note = $state(transaction?.note ?? "");
+  let recurring = $state(transaction?.recurring ?? false);
+  let error = $state("");
+
+  const categories = $derived(kind === "income" ? categoriesOf(data, "income") : categoriesOf(data, "expense"));
+  const destinationOptions = $derived.by(() => {
+    const options: Array<{ value: string; label: string }> = [];
+    const sourceId = Number(accountId);
+    for (const account of sourceAccounts) {
+      if (account.id === sourceId) continue;
+      options.push({
+        value: `account:${account.id}`,
+        label: `Compte ${account.name}, ${formatMoney(account.balance)}`,
+      });
+    }
+    for (const envelope of data.envelopes) {
+      options.push({
+        value: `envelope:${envelope.id}`,
+        label: `${envelopeKindLabel(envelope.kind)} ${envelope.name}`,
+      });
+    }
+    return options;
+  });
+
+  function selectKind(next: TransactionKind): void {
+    if (kind === next) return;
+    kind = next;
+    categoryId = "";
+    creditId = "";
+    if (next !== "transfer") destination = "";
+  }
+
+  function changeAccount(next: string): void {
+    accountId = next;
+    if (kind === "transfer" && destination === `account:${next}`) destination = "";
+  }
+
+  function payload(): TransactionInput | null {
+    const parsedAmount = parseAmount(amount);
+    if (!label.trim()) {
+      error = "Le libellé est obligatoire.";
+      return null;
+    }
+    if (parsedAmount === null || parsedAmount <= 0) {
+      error = "Le montant doit être un nombre strictement positif.";
+      return null;
+    }
+    if (!accountId) {
+      error = "Choisissez un compte.";
+      return null;
+    }
+    if (kind !== "transfer" && !categoryId) {
+      error = "Choisissez une catégorie.";
+      return null;
+    }
+    if (kind === "transfer" && !destination) {
+      error = "Choisissez une destination pour le transfert.";
+      return null;
+    }
+    const [destinationType, destinationId] = destination.split(":");
+    return {
+      id: transaction?.id ?? null,
+      date,
+      label: label.trim(),
+      amount: parsedAmount,
+      kind,
+      categoryId: kind === "transfer" ? null : Number(categoryId),
+      accountId: Number(accountId),
+      toAccountId: kind === "transfer" && destinationType === "account" ? Number(destinationId) : null,
+      toEnvelopeId: kind === "transfer" && destinationType === "envelope" ? Number(destinationId) : null,
+      creditId: kind === "expense" && creditId ? Number(creditId) : null,
+      note: note.trim(),
+      recurring,
+    };
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    error = "";
+    const input = payload();
+    if (!input) return;
+    const ok = await handleMutation(() => api.saveTransaction(input));
+    if (!ok) return;
+    showToast(editing ? "Opération modifiée." : "Opération ajoutée.");
+    closeModal();
+  }
+
+  async function remove(): Promise<void> {
+    if (!transaction) return;
+    if (!window.confirm(`Supprimer l’opération « ${transaction.label} » ?`)) return;
+    const ok = await handleMutation(() => api.deleteTransaction(transaction.id));
+    if (!ok) return;
+    showToast("Opération supprimée.");
+    closeModal();
+  }
+</script>
+
+<BaseModal labelId="transaction-modal-title">
+  <form class="modal-form" onsubmit={submit}>
+    <header class="dialog-head">
+      <div>
+        <p class="eyebrow">Mouvement</p>
+        <h2 id="transaction-modal-title">{editing ? "Modifier le mouvement" : "Ajouter un mouvement"}</h2>
+      </div>
+      <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
+        <X size={17} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </header>
+
+    {#if sourceAccounts.length === 0}
+      <p class="form-error">Ajoutez d’abord un compte courant, un livret ou des espèces pour saisir une opération.</p>
+    {/if}
+
+    <fieldset class="type-switch">
+      <legend class="sr-only">Type d’opération</legend>
+      <label class="type-option"><input type="radio" name="operation-kind" value="expense" checked={kind === "expense"} onchange={() => selectKind("expense")} /><span>Dépense</span></label>
+      <label class="type-option"><input type="radio" name="operation-kind" value="income" checked={kind === "income"} onchange={() => selectKind("income")} /><span>Revenu</span></label>
+      <label class="type-option"><input type="radio" name="operation-kind" value="transfer" checked={kind === "transfer"} onchange={() => selectKind("transfer")} /><span>Transfert</span></label>
+    </fieldset>
+
+    <label class="amount-field">
+      <span>Montant</span>
+      <span class="amount-input">
+        <input type="text" inputmode="decimal" placeholder="0,00" required bind:value={amount} aria-label="Montant de l’opération" />
+        <span>€</span>
+      </span>
+    </label>
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Date</span>
+        <input type="date" required bind:value={date} />
+      </label>
+      <label class="field">
+        <span>Compte</span>
+        <select value={accountId} onchange={(event) => changeAccount(event.currentTarget.value)} disabled={sourceAccounts.length === 0} aria-label="Compte de l’opération">
+          {#each sourceAccounts as account (account.id)}
+            <option value={String(account.id)}>{account.name}, {formatMoney(account.balance)}</option>
+          {/each}
+        </select>
+      </label>
+    </div>
+
+    <label class="field">
+      <span>Libellé</span>
+      <input type="text" required placeholder={kind === "transfer" ? "Ex. Virement vers Livret A" : "Ex. Carrefour Market"} bind:value={label} />
+    </label>
+
+    {#if kind === "transfer"}
+      <label class="field">
+        <span>Vers</span>
+        <select bind:value={destination} required aria-label="Destination du transfert">
+          <option value="" disabled>Choisir une destination</option>
+          {#each destinationOptions as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
+      <p class="form-help">Un transfert déplace de l’argent sans compter comme une dépense dans votre budget.</p>
+    {:else}
+      <label class="field">
+        <span>Catégorie</span>
+        <select bind:value={categoryId} required aria-label="Catégorie de l’opération">
+          <option value="" disabled>Choisir une catégorie</option>
+          {#each categories as category (category.id)}
+            <option value={String(category.id)}>{category.name}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+
+    {#if kind === "expense"}
+      <label class="field">
+        <span>Crédit remboursé <em>facultatif</em></span>
+        <select bind:value={creditId} aria-label="Crédit remboursé par cette opération">
+          <option value="">Aucun crédit associé</option>
+          {#each data.credits as credit (credit.id)}
+            <option value={String(credit.id)}>{credit.name} — {formatMoney(credit.remaining)} restants</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+
+    <label class="field">
+      <span>Note <em>facultatif</em></span>
+      <textarea rows="2" placeholder="Un détail à retenir plus tard…" bind:value={note}></textarea>
+    </label>
+
+    <label class="check-field">
+      <input type="checkbox" bind:checked={recurring} />
+      <span>Cette opération est récurrente</span>
+    </label>
+
+    {#if error}
+      <p class="form-error">{error}</p>
+    {/if}
+
+    <div class="dialog-actions">
+      {#if editing}
+        <button class="btn btn--danger" type="button" disabled={app.saving} onclick={() => void remove()}>
+          <Trash size={15} strokeWidth={1.75} aria-hidden="true" />Supprimer
+        </button>
+      {/if}
+      <button class="btn btn--outline" type="button" onclick={closeModal}>Annuler</button>
+      <button class="btn btn--primary" type="submit" disabled={app.saving || sourceAccounts.length === 0}>
+        {editing ? "Enregistrer" : "Ajouter l’opération"}
+      </button>
+    </div>
+  </form>
+</BaseModal>

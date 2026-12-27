@@ -1,0 +1,213 @@
+export type CategoryKind = "expense" | "income";
+export type AccountKind = "checking" | "savings" | "cash" | "vehicle" | "property" | "other_asset";
+export type TransactionKind = "expense" | "income" | "transfer";
+export type EnvelopeKind = "pea" | "av" | "cto" | "other" | "provision";
+
+export type ViewId =
+  | "dashboard"
+  | "operations"
+  | "budgets"
+  | "projection"
+  | "patrimoine"
+  | "comptes"
+  | "investissements"
+  | "credits"
+  | "categories"
+  | "settings";
+
+export interface Category {
+  id: number;
+  name: string;
+  kind: CategoryKind;
+  color: string;
+}
+
+export interface Account {
+  id: number;
+  name: string;
+  kind: AccountKind;
+  provider: string;
+  balance: number;
+  initialBalance: number;
+  note: string;
+}
+
+export interface Credit {
+  id: number;
+  name: string;
+  lender: string;
+  initialAmount: number;
+  remaining: number;
+  rate: number;
+  monthlyPayment: number;
+  startDate: string;
+  endDate: string;
+  icon: string;
+}
+
+export interface Support {
+  id: number;
+  envelopeId: number;
+  name: string;
+  value: number;
+  color: string;
+  isCash: boolean;
+}
+
+export interface Envelope {
+  id: number;
+  name: string;
+  kind: EnvelopeKind;
+  provider: string;
+  contributions: number;
+  supports: Support[];
+}
+
+export interface Transaction {
+  id: number;
+  date: string;
+  label: string;
+  amount: number;
+  kind: TransactionKind;
+  categoryId: number | null;
+  accountId: number;
+  toAccountId: number | null;
+  toEnvelopeId: number | null;
+  creditId: number | null;
+  creditPrincipal: number | null;
+  note: string;
+  recurring: boolean;
+}
+
+export interface BudgetRow {
+  month: string;
+  categoryId: number;
+  amount: number;
+}
+
+export interface MonthPlan {
+  month: string;
+  expectedIncome: number;
+}
+
+export interface Snapshot {
+  month: string;
+  value: number;
+}
+
+export interface Settings {
+  demo: boolean;
+  profileName: string;
+}
+
+export interface AppState {
+  categories: Category[];
+  accounts: Account[];
+  transactions: Transaction[];
+  budgets: BudgetRow[];
+  monthPlans: MonthPlan[];
+  credits: Credit[];
+  envelopes: Envelope[];
+  snapshots: Snapshot[];
+  settings: Settings;
+  databasePath: string;
+  backupDirectory: string;
+  today: string;
+  currentMonth: string;
+}
+
+export interface CategoryInput {
+  id: number | null;
+  name: string;
+  kind: CategoryKind;
+  color: string;
+}
+
+export interface CategoryDeleteInput {
+  id: number;
+  reassignTo: number | null;
+}
+
+export interface AccountInput {
+  id: number | null;
+  name: string;
+  kind: AccountKind;
+  provider: string;
+  initialBalance: number;
+  note: string;
+}
+
+export interface CreditInput {
+  id: number | null;
+  name: string;
+  lender: string;
+  initialAmount: number;
+  remaining: number;
+  rate: number;
+  monthlyPayment: number;
+  startDate: string;
+  endDate: string;
+  icon: string;
+}
+
+export interface EnvelopeInput {
+  id: number | null;
+  name: string;
+  kind: EnvelopeKind;
+  provider: string;
+  contributions: number;
+}
+
+export interface EnvelopeSupportInput {
+  name: string;
+  value: number;
+  color: string;
+  isCash: boolean;
+}
+
+export interface EnvelopeFullInput extends EnvelopeInput {
+  supports: EnvelopeSupportInput[];
+}
+
+export interface TransactionInput {
+  id: number | null;
+  date: string;
+  label: string;
+  amount: number;
+  kind: TransactionKind;
+  categoryId: number | null;
+  accountId: number;
+  toAccountId: number | null;
+  toEnvelopeId: number | null;
+  creditId: number | null;
+  note: string;
+  recurring: boolean;
+}
+
+export interface BudgetLineInput {
+  categoryId: number;
+  amount: number;
+}
+
+export interface BudgetInput {
+  month: string;
+  expectedIncome: number;
+  lines: BudgetLineInput[];
+}
+
+export interface SettingsInput {
+  profileName: string;
+}
+
+export interface ResetInput {
+  mode: "demo" | "blank";
+}
+
+export type ModalState =
+  | { type: "transaction"; transaction?: Transaction; preset?: Partial<TransactionInput> }
+  | { type: "category"; category?: Category; presetKind?: CategoryKind }
+  | { type: "account"; account?: Account; presetKind?: AccountKind }
+  | { type: "credit"; credit?: Credit }
+  | { type: "credit-schedule"; credit: Credit }
+  | { type: "envelope"; envelope?: Envelope; presetKind?: EnvelopeKind }
+  | { type: "budget"; month: string };

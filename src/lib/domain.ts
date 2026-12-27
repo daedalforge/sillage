@@ -1,0 +1,785 @@
+import type {
+  Account,
+  AccountKind,
+  AppState,
+  Category,
+  Credit,
+  Envelope,
+  EnvelopeKind,
+  Snapshot,
+  Transaction,
+  TransactionKind,
+} from "./types";
+
+const nf0 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dayMonthFormatter = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short" });
+const dayMonthLongFormatter = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
+const monthFormatter = new Intl.DateTimeFormat("fr-FR", { month: "short" });
+const monthYearFormatter = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+
+const NBSP = "\u00A0";
+
+export const MONTH_NAMES = [
+  "janvier",
+  "février",
+  "mars",
+  "avril",
+  "mai",
+  "juin",
+  "juillet",
+  "août",
+  "septembre",
+  "octobre",
+  "novembre",
+  "décembre",
+];
+
+export const ACCOUNT_KIND_LABELS: Record<AccountKind, string> = {
+  checking: "Compte bancaire",
+  savings: "Livret / épargne",
+  cash: "Espèces",
+  vehicle: "Véhicule",
+  property: "Immobilier",
+  other_asset: "Autre bien",
+};
+
+export const ENVELOPE_KIND_LABELS: Record<EnvelopeKind, string> = {
+  pea: "PEA",
+  av: "Assurance vie",
+  cto: "Compte-titres",
+  other: "Autre placement",
+  provision: "Provision / acompte",
+};
+
+export const CASH_ACCOUNT_KINDS: AccountKind[] = ["checking", "savings", "cash"];
+export const ASSET_ACCOUNT_KINDS: AccountKind[] = ["vehicle", "property", "other_asset"];
+export const INVESTMENT_ENVELOPE_KINDS: EnvelopeKind[] = ["pea", "av", "cto", "other"];
+export const PROVISION_ENVELOPE_KINDS: EnvelopeKind[] = ["provision"];
+
+export function round2(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function formatNumber(value: number, decimals = 0): string {
+  const formatter = decimals === 0 ? nf0 : decimals === 1 ? nf1 : nf2;
+  return formatter.format(value);
+}
+
+export function formatMoney(value: number, decimals = 0): string {
+  const sign = value < 0 ? "−" : "";
+  return `${sign}${formatNumber(Math.abs(value), decimals)}${NBSP}€`;
+}
+
+export function formatMoneyAbs(value: number, decimals = 0): string {
+  return `${formatNumber(Math.abs(value), decimals)}${NBSP}€`;
+}
+
+export function formatSignedMoney(value: number, decimals = 2): string {
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  return `${sign}${formatNumber(Math.abs(value), decimals)}${NBSP}€`;
+}
+
+export function formatPercent(value: number, decimals = 1): string {
+  const formatter = decimals === 0 ? nf0 : decimals === 1 ? nf1 : nf2;
+  return `${formatter.format(value)}${NBSP}%`;
+}
+
+export function parseAmount(raw: string): number | null {
+  const cleaned = raw
+    .replace(/\u00A0|\u202F|\s/g, "")
+    .replace(/€/g, "")
+    .replace(/,/g, ".");
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+  const value = Number(cleaned);
+  return Number.isFinite(value) ? value : null;
+}
+
+export function parseDate(isoDate: string): Date {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return new Date(year, (month || 1) - 1, day || 1, 12, 0, 0, 0);
+}
+
+export function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function monthKey(value: Date | string): string {
+  if (typeof value === "string") return value.slice(0, 7);
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function daysInMonth(month: string): number {
+  const [year, monthIndex] = month.split("-").map(Number);
+  return new Date(year, monthIndex, 0).getDate();
+}
+
+export function monthShift(month: string, delta: number): string {
+  const [year, monthIndex] = month.split("-").map(Number);
+  const date = new Date(year, monthIndex - 1 + delta, 1, 12);
+  return monthKey(date);
+}
+
+export function addMonthsIso(isoDate: string, months: number): string {
+  const date = parseDate(isoDate);
+  const day = date.getDate();
+  const target = new Date(date.getFullYear(), date.getMonth() + months, 1, 12);
+  const safeDay = Math.min(day, daysInMonth(monthKey(target)));
+  target.setDate(safeDay);
+  return toIsoDate(target);
+}
+
+export function addDaysIso(isoDate: string, days: number): string {
+  const date = parseDate(isoDate);
+  date.setDate(date.getDate() + days);
+  return toIsoDate(date);
+}
+
+export function daysLeftInMonth(month: string, today: string): number {
+  const currentMonth = monthKey(today);
+  if (month < currentMonth) return 0;
+  if (month > currentMonth) return daysInMonth(month);
+  const todayDate = parseDate(today);
+  const lastDay = daysInMonth(month);
+  return Math.max(lastDay - todayDate.getDate(), 0);
+}
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+export function formatDateShort(isoDate: string): string {
+  return dayMonthFormatter.format(parseDate(isoDate));
+}
+
+export function formatDateLong(isoDate: string): string {
+  return capitalize(dayMonthLongFormatter.format(parseDate(isoDate)));
+}
+
+export function formatDateChip(isoDate: string): { day: string; month: string } {
+  const date = parseDate(isoDate);
+  return {
+    day: String(date.getDate()).padStart(2, "0"),
+    month: monthFormatter.format(date),
+  };
+}
+
+export function formatMonthLong(month: string): string {
+  const [year, monthIndex] = month.split("-").map(Number);
+  return capitalize(monthYearFormatter.format(new Date(year, monthIndex - 1, 1, 12)));
+}
+
+export function formatMonthShort(month: string): string {
+  const [year, monthIndex] = month.split("-").map(Number);
+  return monthFormatter.format(new Date(year, monthIndex - 1, 1, 12));
+}
+
+export function formatMonthShortYear(month: string): string {
+  const year = month.slice(2, 4);
+  return `${formatMonthShort(month)} ${year}`;
+}
+
+export function monthShortLabel(month: string): string {
+  return formatMonthShort(month);
+}
+
+export function plural(count: number, singular: string, pluralForm: string): string {
+  return count > 1 ? pluralForm : singular;
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "SL";
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || "")
+    .join("");
+}
+
+export function categoriesOf(state: AppState, kind: "expense" | "income"): Category[] {
+  return state.categories.filter((category) => category.kind === kind);
+}
+
+export function categoryById(state: AppState, id: number | null): Category | undefined {
+  return id == null ? undefined : state.categories.find((category) => category.id === id);
+}
+
+export function accountById(state: AppState, id: number | null): Account | undefined {
+  return id == null ? undefined : state.accounts.find((account) => account.id === id);
+}
+
+export function envelopeById(state: AppState, id: number | null): Envelope | undefined {
+  return id == null ? undefined : state.envelopes.find((envelope) => envelope.id === id);
+}
+
+export function creditById(state: AppState, id: number | null): Credit | undefined {
+  return id == null ? undefined : state.credits.find((credit) => credit.id === id);
+}
+
+export function cashAccounts(state: AppState): Account[] {
+  return state.accounts.filter((account) => CASH_ACCOUNT_KINDS.includes(account.kind));
+}
+
+export function bankAccounts(state: AppState): Account[] {
+  return state.accounts.filter((account) => account.kind === "checking" || account.kind === "savings");
+}
+
+export function assetAccounts(state: AppState): Account[] {
+  return state.accounts.filter((account) => ASSET_ACCOUNT_KINDS.includes(account.kind));
+}
+
+export function isInvestmentEnvelope(envelope: Envelope): boolean {
+  return INVESTMENT_ENVELOPE_KINDS.includes(envelope.kind);
+}
+
+export function isProvisionEnvelope(envelope: Envelope): boolean {
+  return PROVISION_ENVELOPE_KINDS.includes(envelope.kind);
+}
+
+export function investmentEnvelopes(state: AppState): Envelope[] {
+  return state.envelopes.filter(isInvestmentEnvelope);
+}
+
+export function provisionEnvelopes(state: AppState): Envelope[] {
+  return state.envelopes.filter(isProvisionEnvelope);
+}
+
+export function envelopeValue(envelope: Envelope): number {
+  return round2(envelope.supports.reduce((total, support) => total + support.value, 0));
+}
+
+export function envelopeGain(envelope: Envelope): number {
+  return round2(envelopeValue(envelope) - envelope.contributions);
+}
+
+export function envelopePerformance(envelope: Envelope): number {
+  if (envelope.contributions <= 0) return 0;
+  return (envelopeGain(envelope) / envelope.contributions) * 100;
+}
+
+export function lastContributionTo(state: AppState, envelopeId: number): Transaction | null {
+  const transactions = state.transactions
+    .filter((transaction) => transaction.kind === "transfer" && transaction.toEnvelopeId === envelopeId)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  return transactions[0] || null;
+}
+
+export function netWorth(state: AppState): number {
+  return assetsAndLiabilities(state).net;
+}
+
+export function assetsAndLiabilities(state: AppState): {
+  accounts: number;
+  investments: number;
+  provisions: number;
+  assets: number;
+  liabilities: number;
+  net: number;
+} {
+  const accountTotal = round2(state.accounts.reduce((total, account) => total + account.balance, 0));
+  const investments = round2(
+    investmentEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
+  );
+  const provisions = round2(
+    provisionEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
+  );
+  const liabilities = round2(state.credits.reduce((total, credit) => total + credit.remaining, 0));
+  const assets = round2(accountTotal + investments + provisions);
+  return {
+    accounts: accountTotal,
+    investments,
+    provisions,
+    assets,
+    liabilities,
+    net: round2(assets - liabilities),
+  };
+}
+
+export function operationType(transaction: Transaction): TransactionKind {
+  return transaction.kind;
+}
+
+export function transactionDisplayAmount(transaction: Transaction): number {
+  return transaction.kind === "income" ? transaction.amount : -transaction.amount;
+}
+
+export function transactionAccountLabel(state: AppState, transaction: Transaction): string {
+  const source = accountById(state, transaction.accountId)?.name || "Compte supprimé";
+  if (transaction.kind !== "transfer") return source;
+  const destination = transaction.toAccountId
+    ? accountById(state, transaction.toAccountId)?.name
+    : envelopeById(state, transaction.toEnvelopeId)?.name;
+  return destination ? `${source} → ${destination}` : source;
+}
+
+export function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+export function monthTransactions(state: AppState, month: string): Transaction[] {
+  return state.transactions
+    .filter((transaction) => transaction.date.slice(0, 7) === month)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+}
+
+export interface BudgetCategoryRow {
+  category: Category;
+  budget: number;
+  spent: number;
+  remaining: number;
+  percent: number;
+  over: boolean;
+}
+
+export interface BudgetSummary {
+  month: string;
+  expectedIncome: number;
+  actualIncome: number;
+  totalBudget: number;
+  totalSpent: number;
+  remaining: number;
+  percent: number;
+  daysLeft: number;
+  rows: BudgetCategoryRow[];
+  overCategories: BudgetCategoryRow[];
+  monthPlanExists: boolean;
+  hasBudget: boolean;
+}
+
+export function budgetSummary(state: AppState, month: string): BudgetSummary {
+  const transactions = monthTransactions(state, month);
+  const budgets = state.budgets.filter((budget) => budget.month === month);
+  const budgetMap = new Map<number, number>();
+  for (const budget of budgets) budgetMap.set(budget.categoryId, budget.amount);
+  const spentMap = new Map<number, number>();
+  let actualIncome = 0;
+  let totalSpent = 0;
+
+  for (const transaction of transactions) {
+    if (transaction.kind === "income") {
+      actualIncome += transaction.amount;
+    } else if (transaction.kind === "expense") {
+      totalSpent += transaction.amount;
+      if (transaction.categoryId != null) {
+        spentMap.set(
+          transaction.categoryId,
+          round2((spentMap.get(transaction.categoryId) || 0) + transaction.amount)
+        );
+      }
+    }
+  }
+
+  const expenseCategories = categoriesOf(state, "expense");
+  const rows: BudgetCategoryRow[] = expenseCategories.map((category) => {
+    const budget = round2(budgetMap.get(category.id) || 0);
+    const spent = round2(spentMap.get(category.id) || 0);
+    const remaining = round2(budget - spent);
+    const percent = budget > 0 ? (spent / budget) * 100 : spent > 0 ? 100 : 0;
+    return {
+      category,
+      budget,
+      spent,
+      remaining,
+      percent,
+      over: remaining < -0.005,
+    };
+  });
+
+  const totalBudget = round2(rows.reduce((total, row) => total + row.budget, 0));
+  const monthPlan = state.monthPlans.find((plan) => plan.month === month);
+  const expectedIncome = round2(monthPlan?.expectedIncome || 0);
+  const overCategories = rows.filter((row) => row.over);
+  const percent = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : totalSpent > 0 ? 100 : 0;
+
+  return {
+    month,
+    expectedIncome,
+    actualIncome: round2(actualIncome),
+    totalBudget,
+    totalSpent: round2(totalSpent),
+    remaining: round2(totalBudget - totalSpent),
+    percent,
+    daysLeft: daysLeftInMonth(month, state.today),
+    rows,
+    overCategories,
+    monthPlanExists: Boolean(monthPlan),
+    hasBudget: Boolean(monthPlan) || budgets.length > 0,
+  };
+}
+
+export function cashFlow(state: AppState, month: string): {
+  expenses: number;
+  income: number;
+  transfers: number;
+  balance: number;
+} {
+  const transactions = monthTransactions(state, month);
+  let expenses = 0;
+  let income = 0;
+  let transfers = 0;
+  for (const transaction of transactions) {
+    if (transaction.kind === "expense") expenses += transaction.amount;
+    if (transaction.kind === "income") income += transaction.amount;
+    if (transaction.kind === "transfer") transfers += transaction.amount;
+  }
+  return {
+    expenses: round2(expenses),
+    income: round2(income),
+    transfers: round2(transfers),
+    balance: round2(income - expenses),
+  };
+}
+
+export function accountFlow(state: AppState, accountId: number, month: string): number {
+  let total = 0;
+  for (const transaction of monthTransactions(state, month)) {
+    if (transaction.kind === "expense" && transaction.accountId === accountId) total -= transaction.amount;
+    if (transaction.kind === "income" && transaction.accountId === accountId) total += transaction.amount;
+    if (transaction.kind === "transfer") {
+      if (transaction.accountId === accountId) total -= transaction.amount;
+      if (transaction.toAccountId === accountId) total += transaction.amount;
+    }
+  }
+  return round2(total);
+}
+
+export interface UpcomingItem {
+  date: string;
+  label: string;
+  amount: number;
+  category: string;
+  kind: TransactionKind;
+  accountId: number;
+  transaction: Transaction;
+}
+
+function recurringKey(transaction: Transaction): string {
+  return JSON.stringify([
+    transaction.kind,
+    transaction.label,
+    transaction.amount,
+    transaction.categoryId,
+    transaction.accountId,
+    transaction.toAccountId,
+    transaction.toEnvelopeId,
+    transaction.creditId,
+  ]);
+}
+
+export function upcomingRecurring(state: AppState, days = 14): UpcomingItem[] {
+  const today = state.today;
+  const byGroup = new Map<string, Transaction[]>();
+  for (const transaction of state.transactions) {
+    if (!transaction.recurring) continue;
+    const key = recurringKey(transaction);
+    const group = byGroup.get(key) || [];
+    group.push(transaction);
+    byGroup.set(key, group);
+  }
+
+  const end = addDaysIso(today, days);
+  const items: UpcomingItem[] = [];
+
+  for (const group of byGroup.values()) {
+    const past = group
+      .filter((transaction) => transaction.date <= today)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+    const latest = past[0];
+    if (!latest) continue;
+    let next = latest.date <= today ? addMonthsIso(latest.date, 1) : latest.date;
+    let guard = 0;
+    while (next <= today && guard < 24) {
+      next = addMonthsIso(next, 1);
+      guard += 1;
+    }
+    if (next > end) continue;
+    const category =
+      latest.kind === "transfer"
+        ? "Transfert"
+        : categoryById(state, latest.categoryId)?.name || "Sans catégorie";
+    items.push({
+      date: next,
+      label: latest.label,
+      amount: latest.amount,
+      category,
+      kind: latest.kind,
+      accountId: latest.accountId,
+      transaction: latest,
+    });
+  }
+
+  return items.sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
+}
+
+export interface CreditScheduleEntry {
+  principal: number;
+  interest: number;
+  remaining: number;
+}
+
+export function creditSchedule(credit: Credit, months = 12): CreditScheduleEntry[] {
+  let remaining = Math.max(credit.remaining, 0);
+  const monthlyRate = credit.rate / 100 / 12;
+  const schedule: CreditScheduleEntry[] = [];
+  for (let index = 0; index < months; index += 1) {
+    if (remaining <= 0 || credit.monthlyPayment <= 0) {
+      schedule.push({ principal: 0, interest: 0, remaining });
+      continue;
+    }
+    const interest = remaining * monthlyRate;
+    const payment = Math.min(credit.monthlyPayment, remaining + interest);
+    const principal = Math.max(0, Math.min(remaining, payment - interest));
+    remaining = Math.max(0, remaining - principal);
+    schedule.push({ principal: round2(principal), interest: round2(interest), remaining: round2(remaining) });
+  }
+  return schedule;
+}
+
+export function nextCreditPaymentDate(credit: Credit, today: string): string {
+  const start = parseDate(credit.startDate);
+  const desiredDay = start.getDate();
+  const todayDate = parseDate(today);
+  let year = todayDate.getFullYear();
+  let month = todayDate.getMonth();
+  let candidate = new Date(year, month, Math.min(desiredDay, daysInMonth(monthKey(new Date(year, month, 1)))), 12);
+  if (candidate < new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate(), 0)) {
+    month += 1;
+    candidate = new Date(year, month, Math.min(desiredDay, daysInMonth(monthKey(new Date(year, month, 1)))), 12);
+  }
+  return toIsoDate(candidate);
+}
+
+export function formatPaymentDate(isoDate: string): string {
+  return capitalize(dayMonthLongFormatter.format(parseDate(isoDate)));
+}
+
+export function nextCreditPaymentLabel(credit: Credit, today: string): string {
+  const next = nextCreditPaymentDate(credit, today);
+  const date = parseDate(next);
+  return `${date.getDate()} ${monthFormatter.format(date)}`;
+}
+
+export function creditPaidPercent(credit: Credit): number {
+  if (credit.initialAmount <= 0) return 0;
+  return Math.max(0, Math.min(100, ((credit.initialAmount - credit.remaining) / credit.initialAmount) * 100));
+}
+
+export function totalCreditMonthlyPayment(state: AppState): number {
+  return round2(state.credits.reduce((total, credit) => total + credit.monthlyPayment, 0));
+}
+
+export function totalCreditRemaining(state: AppState): number {
+  return round2(state.credits.reduce((total, credit) => total + credit.remaining, 0));
+}
+
+export function latestSnapshot(state: AppState): Snapshot | undefined {
+  return state.snapshots.slice().sort((a, b) => a.month.localeCompare(b.month)).at(-1);
+}
+
+export function snapshotSeries(state: AppState, limit = 12): Snapshot[] {
+  return state.snapshots
+    .slice()
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .slice(-limit);
+}
+
+export function previousSnapshot(state: AppState): Snapshot | undefined {
+  const currentMonth = state.currentMonth;
+  return state.snapshots
+    .filter((snapshot) => snapshot.month < currentMonth)
+    .sort((a, b) => b.month.localeCompare(a.month))[0];
+}
+
+export function currentNetWorthChange(state: AppState): number {
+  const current = netWorth(state);
+  const previous = previousSnapshot(state);
+  return previous ? round2(current - previous.value) : 0;
+}
+
+export function envelopeKindLabel(kind: string): string {
+  return ENVELOPE_KIND_LABELS[kind as EnvelopeKind] || kind;
+}
+
+export function accountKindLabel(kind: string): string {
+  return ACCOUNT_KIND_LABELS[kind as AccountKind] || kind;
+}
+
+export function transactionKindLabel(kind: TransactionKind): string {
+  if (kind === "expense") return "Dépense";
+  if (kind === "income") return "Revenu";
+  return "Transfert";
+}
+
+export function transactionCategory(state: AppState, transaction: Transaction): { name: string; color: string } {
+  if (transaction.kind === "transfer") return { name: "Transfert", color: "#4b7c9b" };
+  const category = categoryById(state, transaction.categoryId);
+  return {
+    name: category?.name || "Sans catégorie",
+    color: category?.color || "#7d8b82",
+  };
+}
+
+export type ProjectionScenarioKey = "prudent" | "realiste" | "volontariste";
+
+export const PROJECTION_SCENARIOS: Array<{
+  key: ProjectionScenarioKey;
+  label: string;
+  savingsFactor: number;
+  annualReturn: number;
+}> = [
+  { key: "prudent", label: "Prudent", savingsFactor: 0.8, annualReturn: 2 },
+  { key: "realiste", label: "Réaliste", savingsFactor: 1, annualReturn: 4 },
+  { key: "volontariste", label: "Volontariste", savingsFactor: 1.3, annualReturn: 6 },
+];
+
+export interface ProjectionMilestone {
+  dateLabel: string;
+  title: string;
+  detail: string;
+}
+
+export interface ProjectionResult {
+  key: ProjectionScenarioKey;
+  label: string;
+  savingsMonthly: number;
+  annualReturn: number;
+  savingsTotal: number;
+  principalTotal: number;
+  investmentGain: number;
+  start: number;
+  final: number;
+  delta: number;
+  percent: number;
+  series: number[];
+  months: string[];
+  target: number;
+  targetMilestone: ProjectionMilestone;
+  creditMilestones: ProjectionMilestone[];
+}
+
+function milestoneStep(current: number): number {
+  if (current < 20000) return 5000;
+  if (current < 100000) return 10000;
+  if (current < 1000000) return 50000;
+  return 100000;
+}
+
+function nextMilestoneTarget(current: number): number {
+  if (current < 0) return 0;
+  const step = milestoneStep(Math.max(current, 1000));
+  return Math.round((Math.floor(current / step) + 1) * step);
+}
+
+export function getProjection(state: AppState, scenarioKey: ProjectionScenarioKey): ProjectionResult {
+  const scenario = PROJECTION_SCENARIOS.find((item) => item.key === scenarioKey) || PROJECTION_SCENARIOS[1];
+  const monthlySummary = budgetSummary(state, state.currentMonth);
+  const savingsBase = Math.max(
+    0,
+    (monthlySummary.expectedIncome > 0 ? monthlySummary.expectedIncome : monthlySummary.actualIncome) -
+      monthlySummary.totalBudget
+  );
+  const savingsMonthly = round2(savingsBase * scenario.savingsFactor);
+  const start = netWorth(state);
+  const investedStart = round2(
+    investmentEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
+  );
+  const otherStart = round2(start - investedStart);
+  const monthlyRate = Math.pow(1 + scenario.annualReturn / 100, 1 / 12) - 1;
+  const schedules = state.credits.map((credit) => creditSchedule(credit, 12));
+  const principalByMonth = Array.from({ length: 12 }, (_, index) =>
+    round2(schedules.reduce((total, schedule) => total + (schedule[index]?.principal || 0), 0))
+  );
+  const principalTotal = round2(principalByMonth.reduce((total, value) => total + value, 0));
+
+  const months: string[] = [state.currentMonth];
+  for (let index = 1; index <= 12; index += 1) months.push(monthShift(state.currentMonth, index));
+
+  let investments = investedStart;
+  let other = otherStart;
+  const series = [start];
+  for (let index = 0; index < 12; index += 1) {
+    investments = investments * (1 + monthlyRate) + savingsMonthly;
+    other += principalByMonth[index];
+    series.push(round2(investments + other));
+  }
+
+  const final = round2(series[series.length - 1]);
+  const savingsTotal = round2(savingsMonthly * 12);
+  const target = nextMilestoneTarget(start);
+  const targetIndex = series.findIndex((value) => value >= target);
+  const targetLabel = targetIndex >= 0 ? formatMonthLong(months[targetIndex]) : `après ${formatMonthLong(months[months.length - 1])}`;
+  const targetMilestone: ProjectionMilestone = {
+    dateLabel: targetLabel,
+    title: target === 0 ? "Retour à l’équilibre" : `Cap des ${formatMoney(target)}`,
+    detail:
+      targetIndex >= 0
+        ? "Le patrimoine net passe ce seuil."
+        : "Ce seuil n’est pas atteint dans les 12 prochains mois de ce scénario.",
+  };
+
+  const creditMilestones = state.credits
+    .filter((credit) => credit.endDate.slice(0, 7) >= state.currentMonth)
+    .sort((a, b) => a.endDate.localeCompare(b.endDate))
+    .slice(0, 2)
+    .map((credit) => ({
+      dateLabel: formatMonthLong(credit.endDate.slice(0, 7)),
+      title: `${credit.name} soldé`,
+      detail: `${formatMoney(credit.monthlyPayment)} par mois libérés pour l’épargne.`,
+    }));
+
+  return {
+    key: scenario.key,
+    label: scenario.label,
+    savingsMonthly,
+    annualReturn: scenario.annualReturn,
+    savingsTotal,
+    principalTotal,
+    investmentGain: round2(final - start - savingsTotal - principalTotal),
+    start,
+    final,
+    delta: round2(final - start),
+    percent: start !== 0 ? round2((final - start) / start * 100) : 0,
+    series,
+    months,
+    target,
+    targetMilestone,
+    creditMilestones,
+  };
+}
+
+export function projectionXAxis(months: string[]): Array<{ index: number; label: string }> {
+  const last = months.length - 1;
+  const indices = last <= 4 ? Array.from({ length: last + 1 }, (_, index) => index) : [0, Math.round(last / 3), Math.round((last * 2) / 3), last];
+  return indices.map((index) => ({
+    index,
+    label: formatMonthShortYear(months[index]),
+  }));
+}
+
+export function snapshotXAxis(months: string[]): Array<{ index: number; label: string }> {
+  const last = months.length - 1;
+  if (last <= 0) return [{ index: 0, label: formatMonthShort(months[0]) }];
+  const count = Math.min(5, months.length);
+  const indices = new Set<number>();
+  for (let tick = 0; tick < count; tick += 1) {
+    indices.add(Math.round((tick * last) / (count - 1)));
+  }
+  return Array.from(indices)
+    .sort((a, b) => a - b)
+    .map((index) => ({ index, label: formatMonthShort(months[index]) }));
+}
+
+export function accountKindOptions(): AccountKind[] {
+  return ["checking", "savings", "cash", "vehicle", "property", "other_asset"];
+}
+
+export function envelopeKindOptions(): EnvelopeKind[] {
+  return ["pea", "av", "cto", "other", "provision"];
+}

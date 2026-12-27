@@ -1,0 +1,177 @@
+mod db;
+mod models;
+
+use models::{
+    AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
+    EnvelopeFullInput, EnvelopeInput, ResetInput, SettingsInput, SupportInput, TransactionInput,
+};
+use rusqlite::Connection;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{Manager, State};
+
+pub struct DbState {
+    conn: Mutex<Connection>,
+    db_path: PathBuf,
+    backup_dir: PathBuf,
+}
+
+fn lock_connection(db: &DbState) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
+    db.conn
+        .lock()
+        .map_err(|_| "La base de données est momentanément indisponible.".to_string())
+}
+
+fn load_from(db: &DbState, conn: &Connection) -> Result<AppState, String> {
+    db::load_state(conn, &db.db_path, &db.backup_dir).map_err(|error| error.to_string())
+}
+
+fn run_mutation(
+    db: &DbState,
+    action: impl FnOnce(&mut Connection) -> anyhow::Result<()>,
+) -> Result<AppState, String> {
+    let mut conn = lock_connection(db)?;
+    action(&mut conn).map_err(|error| error.to_string())?;
+    load_from(db, &conn)
+}
+
+#[tauri::command]
+fn load_state(db: State<'_, DbState>) -> Result<AppState, String> {
+    let conn = lock_connection(&db)?;
+    load_from(&db, &conn)
+}
+
+#[tauri::command]
+fn save_category(input: CategoryInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_category(conn, input))
+}
+
+#[tauri::command]
+fn delete_category(input: CategoryDeleteInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::delete_category(conn, input))
+}
+
+#[tauri::command]
+fn save_account(input: AccountInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_account(conn, input))
+}
+
+#[tauri::command]
+fn delete_account(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::delete_account(conn, id))
+}
+
+#[tauri::command]
+fn save_credit(input: CreditInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_credit(conn, input))
+}
+
+#[tauri::command]
+fn delete_credit(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::delete_credit(conn, id))
+}
+
+#[tauri::command]
+fn save_envelope(input: EnvelopeInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_envelope(conn, input))
+}
+
+#[tauri::command]
+fn save_envelope_full(
+    input: EnvelopeFullInput,
+    db: State<'_, DbState>,
+) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_envelope_full(conn, input))
+}
+
+#[tauri::command]
+fn delete_envelope(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::delete_envelope(conn, id))
+}
+
+#[tauri::command]
+fn save_support(input: SupportInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_support(conn, input))
+}
+
+#[tauri::command]
+fn delete_support(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::delete_support(conn, id))
+}
+
+#[tauri::command]
+fn save_transaction(input: TransactionInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_transaction(conn, input))
+}
+
+#[tauri::command]
+fn delete_transaction(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::delete_transaction(conn, id))
+}
+
+#[tauri::command]
+fn save_budget(input: BudgetInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_budget(conn, input))
+}
+
+#[tauri::command]
+fn save_settings(input: SettingsInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_settings(conn, input))
+}
+
+#[tauri::command]
+fn reset_data(input: ResetInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::reset_data(conn, &input.mode))
+}
+
+#[tauri::command]
+fn export_backup(db: State<'_, DbState>) -> Result<String, String> {
+    let conn = lock_connection(&db)?;
+    db::export_backup(&conn, &db.backup_dir).map_err(|error| error.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            fs::create_dir_all(&data_dir)?;
+            let db_path = data_dir.join("sillage.db");
+            let mut conn = db::open_database(&db_path)?;
+            db::init_database(&mut conn)?;
+            let documents_dir = app
+                .path()
+                .document_dir()
+                .unwrap_or_else(|_| data_dir.clone());
+            let backup_dir = documents_dir.join("Sillage").join("Sauvegardes");
+            app.manage(DbState {
+                conn: Mutex::new(conn),
+                db_path,
+                backup_dir,
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_state,
+            save_category,
+            delete_category,
+            save_account,
+            delete_account,
+            save_credit,
+            delete_credit,
+            save_envelope,
+            save_envelope_full,
+            delete_envelope,
+            save_support,
+            delete_support,
+            save_transaction,
+            delete_transaction,
+            save_budget,
+            save_settings,
+            reset_data,
+            export_backup,
+        ])
+        .run(tauri::generate_context!())
+        .expect("erreur au lancement de Sillage");
+}

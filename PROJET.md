@@ -1,0 +1,147 @@
+# Sillage — cadrage du projet
+
+> Finances personnelles sous Linux, sans connexion bancaire.
+> **État : la v1 est implémentée (v0.1.2).** Voir [`README.md`](README.md) pour la lancer,
+> la tester et construire les paquets. Les captures de l’application réalisée sont dans
+> [`captures/`](captures/).
+> La maquette interactive se trouve dans [`maquette/index.html`](maquette/index.html).
+> C’est un prototype HTML cliquable, avec des données fictives et sans enregistrement.
+
+## 1. L’intention
+
+**Sillage** est une application de bureau locale pour suivre son budget et son patrimoine sans
+complexité. Elle doit répondre en quelques secondes à trois questions :
+
+1. Combien il me reste à dépenser ce mois-ci ?
+2. Où part mon argent ?
+3. Combien vaut ce que je possède, et où cela m’emmène-t-il ?
+
+Le nom est une proposition : il évoque la trace laissée derrière soi, donc la trajectoire
+financière. Il peut être changé avant le développement.
+
+### Principes directeurs
+
+- **Local d’abord** : les données restent dans un fichier SQLite sur l’ordinateur.
+  Aucun compte bancaire n’est connecté en v1, aucun serveur n’est nécessaire.
+- **Une réponse avant des réglages** : la vue d’ensemble montre le budget et le patrimoine
+  sans avoir à ouvrir cinq écrans.
+- **Le budget pilote, le patrimoine suit** : une opération alimente le budget, les comptes,
+  la projection et, quand c’est pertinent, un crédit.
+- **Simple à saisir** : catégories plates, libellés en français, formules claires.
+- **Pas de jargon** : « Reste à dépenser », « plus-value », « capital restant dû »,
+  pas de termes comptables inutiles.
+
+## 2. Périmètre de la v1
+
+### Opérations
+
+- Dépenses, revenus et transferts internes.
+- Champs : date, libellé, montant, catégorie, compte, note, caractère récurrent.
+- Recherche et filtres par compte, catégorie et type.
+- Ajout, modification et suppression ; les transferts ne comptent ni dans les dépenses
+  ni dans les revenus.
+- Saisie manuelle en v1. L’import CSV et les règles automatiques viendront après.
+
+### Catégories
+
+- Deux familles séparées : dépenses et revenus.
+- Nom, couleur, budget mensuel optionnel pour les dépenses, comptage des opérations.
+- Si une catégorie utilisée est supprimée, ses opérations doivent être réaffectées.
+
+### Budgets
+
+- Budget mensuel par catégorie de dépense.
+- Vue du mois : montant prévu, dépensé, restant, dépassements.
+- Reprise du budget du mois précédent ou d’un modèle.
+- Préparation du mois suivant.
+- Les transferts vers l’épargne et les remboursements de crédit sont traités explicitement
+  pour ne pas fausser le reste à dépenser.
+
+### Comptes, actifs et passifs
+
+- Comptes courants, livrets, espèces, comptes d’investissement, biens (par exemple une voiture).
+- Provisions et acomptes : sommes mises de côté pour une dépense future (impôt, travaux,
+  réserve d’entretien). Elles comptent dans le patrimoine, mais pas dans les investissements.
+- Solde actuel et variation sur le mois.
+- **Patrimoine net = actifs − passifs**, visible sur la vue d’ensemble et la vue Patrimoine.
+- Les crédits sont des passifs, avec leur propre vue et leur propre suivi.
+
+### Crédits
+
+- Crédit auto, crédit ordinateur, prêt personnel, et tout autre crédit ajouté par l’utilisateur.
+- Capital initial, capital restant dû, taux, mensualité, date de fin, prêteur.
+- Échéancier simple pour suivre la part de capital remboursée et la date de fin.
+- Le paiement de crédit apparaît dans le budget ; les intérêts sont une dépense,
+  le capital rembourse une dette.
+- Plusieurs crédits peuvent cohabiter ; le total des mensualités est visible.
+
+### Investissements
+
+- Enveloppes : PEA, assurance vie, compte-titres, et autres enveloppes ajoutées manuellement.
+- Pour chaque enveloppe : établissement, valeur actuelle, versements cumulés, plus-value,
+  performance, supports et leur allocation.
+- Mise à jour manuelle de la valeur et ajout de versements.
+- Le PEA est suivi avec ses supports (ETF, actions, liquidités) ; l’assurance vie avec
+  ses supports (fonds en euros, ETF, SCPI…). Les cours ne sont pas récupérés en direct.
+
+### Projection
+
+- Horizon 12 mois en v1, avec trois scénarios : prudent, réaliste, volontariste.
+- Hypothèses lisibles : épargne mensuelle, rendement annuel, remboursement du capital des crédits.
+- Courbe de patrimoine net projeté et détail de ce qui compose la progression.
+- Jalons utiles : passage d’un seuil, fin d’un crédit, changement de capacité d’épargne.
+- La projection s’appuie sur les budgets et les crédits saisis, pas sur des promesses de rendement.
+
+### Données et sauvegarde
+
+- Stockage SQLite local.
+- Sauvegarde et export des données dans la v1 pour ne jamais dépendre d’un service extérieur.
+- Aucune donnée envoyée sur le réseau.
+
+## 3. Hors périmètre v1
+
+- Agrégation bancaire automatique (DSP2, ouvertures de session, scraping).
+- Synchronisation cloud, application mobile, multi-utilisateur.
+- Cours de bourse en temps réel, passage d’ordres, fiscalité et déclaration.
+- Objectifs d’épargne dédiés (la projection et les budgets couvrent le besoin immédiat).
+- Règles d’auto-catégorisation, import CSV, budgets annuels à reports complexes.
+- Report automatique des montants non dépensés d’un mois sur l’autre : les budgets v1 restent mensuels et simples.
+
+Ces éléments peuvent devenir des versions suivantes sans changer le modèle de données de base.
+
+## 4. Maquette : les vues proposées
+
+| Vue | Rôle principal |
+| --- | --- |
+| Vue d’ensemble | Budget du mois et patrimoine net en un regard, dernières opérations, échéances à venir. |
+| Opérations | Le journal complet des mouvements, avec recherche et filtres. |
+| Budgets | Le mois en cours catégorie par catégorie, les dépassements, le mois suivant. |
+| Projection | Le patrimoine net dans 12 mois, les hypothèses et les jalons. |
+| Patrimoine | Le bilan actifs − passifs, la composition des actifs et les dettes. |
+| Comptes | Tous les comptes et biens, leur valeur, un virement interne rapide. |
+| Investissements | PEA et assurance vie, valeurs, versements, performance et supports. |
+| Crédits | Capital restant dû, mensualités, taux, fin de chaque crédit. |
+| Catégories | Les catégories de dépenses et de revenus, leurs budgets et leur usage. |
+
+Les captures de la maquette sont dans [`maquette/captures/`](maquette/captures/).
+
+## 5. Direction technique recommandée
+
+- **Tauri 2** : application de bureau Linux légère, fenêtre native, binaire autonome.
+- **Svelte 5 + TypeScript + Vite** pour l’interface, avec les tokens visuels de la maquette.
+- **SQLite** via une couche Rust (`rusqlite`) et des commandes Tauri explicites.
+- Graphiques en SVG fait main : pas de librairie de graphiques lourde, contrôle total du rendu.
+- Données dans le répertoire de données standard de l’utilisateur.
+- Distribution : `.deb` et AppImage via le bundle Tauri.
+- Vérifications : tests des calculs de budget, de patrimoine, d’échéancier et de projection.
+
+Alternative : GTK4 / Libadwaita en Python. Plus natif visuellement, mais moins adapté
+à cette maquette riche et à l’itération rapide. Tauri est recommandé pour démarrer.
+
+## 6. Ce qui reste à valider
+
+1. Le nom et la direction visuelle (typographie, palette, rail de navigation).
+2. Le périmètre v1, en particulier le suivi des supports pour le PEA et l’assurance vie.
+3. La pile technique Tauri + Svelte + SQLite.
+4. Les vues et leur hiérarchie : faut-il un écran Séparé pour les objectifs d’épargne
+   ou pour l’import CSV dès la v1 ?

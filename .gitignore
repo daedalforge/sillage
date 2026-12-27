@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.npm-cache/
+.pnpm-store/
+.cargo-home/
+src-tauri/target/
+src-tauri/gen/
+.venv/
+.dev-xdg/
+.preview-tools/
+__pycache__/
+*.pyc
+coverage/
+*.log
