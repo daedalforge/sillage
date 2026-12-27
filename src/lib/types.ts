@@ -2,10 +2,12 @@ export type CategoryKind = "expense" | "income";
 export type AccountKind = "checking" | "savings" | "cash" | "vehicle" | "property" | "other_asset";
 export type TransactionKind = "expense" | "income" | "transfer";
 export type EnvelopeKind = "pea" | "av" | "cto" | "other" | "provision";
+export type RecurrenceFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
 
 export type ViewId =
   | "dashboard"
   | "operations"
+  | "recurrences"
   | "budgets"
   | "projection"
   | "patrimoine"
@@ -77,6 +79,26 @@ export interface Transaction {
   creditPrincipal: number | null;
   note: string;
   recurring: boolean;
+  recurrenceId: number | null;
+  importSource: string | null;
+  importKey: string | null;
+}
+
+export interface Recurrence {
+  id: number;
+  label: string;
+  amount: number;
+  kind: TransactionKind;
+  categoryId: number | null;
+  accountId: number;
+  toAccountId: number | null;
+  toEnvelopeId: number | null;
+  creditId: number | null;
+  note: string;
+  frequency: RecurrenceFrequency;
+  nextDate: string;
+  endDate: string | null;
+  active: boolean;
 }
 
 export interface BudgetRow {
@@ -104,6 +126,7 @@ export interface AppState {
   categories: Category[];
   accounts: Account[];
   transactions: Transaction[];
+  recurrences: Recurrence[];
   budgets: BudgetRow[];
   monthPlans: MonthPlan[];
   credits: Credit[];
@@ -184,6 +207,39 @@ export interface TransactionInput {
   recurring: boolean;
 }
 
+export interface ImportTransactionInput {
+  date: string;
+  label: string;
+  amount: number;
+  key: string;
+}
+
+export interface ImportInput {
+  accountId: number;
+  expenseCategoryId: number;
+  incomeCategoryId: number;
+  source: string;
+  keepBalance: boolean;
+  transactions: ImportTransactionInput[];
+}
+
+export interface RecurrenceInput {
+  id: number | null;
+  label: string;
+  amount: number;
+  kind: TransactionKind;
+  categoryId: number | null;
+  accountId: number;
+  toAccountId: number | null;
+  toEnvelopeId: number | null;
+  creditId: number | null;
+  note: string;
+  frequency: RecurrenceFrequency;
+  nextDate: string;
+  endDate: string | null;
+  active: boolean;
+}
+
 export interface BudgetLineInput {
   categoryId: number;
   amount: number;
@@ -205,8 +261,10 @@ export interface ResetInput {
 
 export type ModalState =
   | { type: "transaction"; transaction?: Transaction; preset?: Partial<TransactionInput> }
+  | { type: "recurrence"; recurrence?: Recurrence; preset?: Partial<RecurrenceInput> }
   | { type: "category"; category?: Category; presetKind?: CategoryKind }
   | { type: "account"; account?: Account; presetKind?: AccountKind }
+  | { type: "import" }
   | { type: "credit"; credit?: Credit }
   | { type: "credit-schedule"; credit: Credit }
   | { type: "envelope"; envelope?: Envelope; presetKind?: EnvelopeKind }

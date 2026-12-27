@@ -17,6 +17,11 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     subtitle: "Tous les mouvements, filtrables et classés.",
     month: true,
   },
+  recurrences: {
+    title: "Récurrences",
+    subtitle: "Vos opérations qui reviennent et leur prochaine échéance.",
+    month: false,
+  },
   budgets: {
     title: "Budgets",
     subtitle: "Ce que vous avez prévu, ce qu’il reste, ce qui dépasse.",
@@ -61,7 +66,7 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
 
 export const NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
   { label: "Piloter", items: ["dashboard", "budgets", "projection"] },
-  { label: "Suivre", items: ["operations", "comptes"] },
+  { label: "Suivre", items: ["operations", "recurrences", "comptes"] },
   { label: "Capital", items: ["patrimoine", "investissements", "credits"] },
   { label: "Organiser", items: ["categories", "settings"] },
 ];

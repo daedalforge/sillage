@@ -3,7 +3,8 @@ mod models;
 
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
-    EnvelopeFullInput, EnvelopeInput, ResetInput, SettingsInput, SupportInput, TransactionInput,
+    EnvelopeFullInput, EnvelopeInput, ImportInput, RecurrenceInput, ResetInput, SettingsInput,
+    SupportInput, TransactionInput,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -134,6 +135,45 @@ fn delete_transaction(id: i64, db: State<'_, DbState>) -> Result<AppState, Strin
 }
 
 #[tauri::command]
+fn import_transactions(input: ImportInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::import_transactions(conn, input))
+}
+
+#[tauri::command]
+fn save_recurrence(input: RecurrenceInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_recurrence(conn, input))
+}
+
+#[tauri::command]
+fn delete_recurrence(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::delete_recurrence(conn, id))
+}
+
+#[tauri::command]
+fn set_recurrence_active(
+    id: i64,
+    active: bool,
+    db: State<'_, DbState>,
+) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::set_recurrence_active(conn, id, active))
+}
+
+#[tauri::command]
+fn post_recurrence(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::post_recurrence(conn, id))
+}
+
+#[tauri::command]
+fn skip_recurrence(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::skip_recurrence(conn, id))
+}
+
+#[tauri::command]
+fn post_due_recurrences(db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::post_due_recurrences(conn))
+}
+
+#[tauri::command]
 fn save_budget(input: BudgetInput, db: State<'_, DbState>) -> Result<AppState, String> {
     run_mutation(&db, |conn| db::save_budget(conn, input))
 }
@@ -195,6 +235,13 @@ pub fn run() {
             delete_support,
             save_transaction,
             delete_transaction,
+            import_transactions,
+            save_recurrence,
+            delete_recurrence,
+            set_recurrence_active,
+            post_recurrence,
+            skip_recurrence,
+            post_due_recurrences,
             save_budget,
             save_settings,
             reset_data,

@@ -6,6 +6,8 @@ import type {
   Credit,
   Envelope,
   EnvelopeKind,
+  Recurrence,
+  RecurrenceFrequency,
   Snapshot,
   Transaction,
   TransactionKind,
@@ -353,6 +355,13 @@ export interface BudgetSummary {
   hasBudget: boolean;
 }
 
+function budgetExpenseAmount(transaction: Transaction): number {
+  if (transaction.kind !== "expense") return 0;
+  const principal =
+    transaction.creditId != null ? Math.max(0, transaction.creditPrincipal ?? 0) : 0;
+  return round2(Math.max(0, transaction.amount - principal));
+}
+
 export function budgetSummary(state: AppState, month: string): BudgetSummary {
   const transactions = monthTransactions(state, month);
   const budgets = state.budgets.filter((budget) => budget.month === month);
@@ -366,11 +375,12 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     if (transaction.kind === "income") {
       actualIncome += transaction.amount;
     } else if (transaction.kind === "expense") {
-      totalSpent += transaction.amount;
+      const spent = budgetExpenseAmount(transaction);
+      totalSpent += spent;
       if (transaction.categoryId != null) {
         spentMap.set(
           transaction.categoryId,
-          round2((spentMap.get(transaction.categoryId) || 0) + transaction.amount)
+          round2((spentMap.get(transaction.categoryId) || 0) + spent)
         );
       }
     }
@@ -457,61 +467,112 @@ export interface UpcomingItem {
   category: string;
   kind: TransactionKind;
   accountId: number;
-  transaction: Transaction;
+  frequency: RecurrenceFrequency;
+  recurrence: Recurrence;
 }
 
-function recurringKey(transaction: Transaction): string {
-  return JSON.stringify([
-    transaction.kind,
-    transaction.label,
-    transaction.amount,
-    transaction.categoryId,
-    transaction.accountId,
-    transaction.toAccountId,
-    transaction.toEnvelopeId,
-    transaction.creditId,
-  ]);
+export const RECURRENCE_FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
+  weekly: "Chaque semaine",
+  monthly: "Chaque mois",
+  quarterly: "Chaque trimestre",
+  yearly: "Chaque année",
+};
+
+export function recurrenceFrequencyLabel(frequency: string): string {
+  return RECURRENCE_FREQUENCY_LABELS[frequency as RecurrenceFrequency] || frequency;
+}
+
+export function advanceRecurrenceDate(isoDate: string, frequency: RecurrenceFrequency): string {
+  if (frequency === "weekly") return addDaysIso(isoDate, 7);
+  if (frequency === "monthly") return addMonthsIso(isoDate, 1);
+  if (frequency === "quarterly") return addMonthsIso(isoDate, 3);
+  return addMonthsIso(isoDate, 12);
+}
+
+export type RecurrenceStatus = "active" | "paused" | "finished";
+
+export function recurrenceStatus(recurrence: Recurrence): RecurrenceStatus {
+  if (recurrence.endDate && recurrence.nextDate > recurrence.endDate) return "finished";
+  return recurrence.active ? "active" : "paused";
+}
+
+export function recurrencePendingDates(recurrence: Recurrence, today: string): string[] {
+  if (!recurrence.active) return [];
+  const dates: string[] = [];
+  let date = recurrence.nextDate;
+  let guard = 0;
+  while (date <= today && guard < 600) {
+    if (recurrence.endDate && date > recurrence.endDate) break;
+    dates.push(date);
+    date = advanceRecurrenceDate(date, recurrence.frequency);
+    guard += 1;
+  }
+  return dates;
+}
+
+export interface PendingRecurrence {
+  recurrence: Recurrence;
+  dates: string[];
+}
+
+export function pendingRecurrences(state: AppState): PendingRecurrence[] {
+  const items: PendingRecurrence[] = [];
+  for (const recurrence of state.recurrences) {
+    if (!recurrence.active) continue;
+    const dates = recurrencePendingDates(recurrence, state.today);
+    if (dates.length > 0) items.push({ recurrence, dates });
+  }
+  return items.sort(
+    (a, b) =>
+      (a.dates[0] || "").localeCompare(b.dates[0] || "") ||
+      a.recurrence.label.localeCompare(b.recurrence.label)
+  );
+}
+
+export function dueRecurrenceCount(state: AppState): number {
+  return pendingRecurrences(state).reduce((total, item) => total + item.dates.length, 0);
+}
+
+export function recurrenceAccountLabel(state: AppState, recurrence: Recurrence): string {
+  const source = accountById(state, recurrence.accountId)?.name || "Compte supprimé";
+  if (recurrence.kind !== "transfer") return source;
+  const destination = recurrence.toAccountId
+    ? accountById(state, recurrence.toAccountId)?.name
+    : envelopeById(state, recurrence.toEnvelopeId)?.name;
+  return destination ? `${source} → ${destination}` : source;
+}
+
+export function recurrenceCategory(
+  state: AppState,
+  recurrence: Recurrence
+): { name: string; color: string } {
+  if (recurrence.kind === "transfer") return { name: "Transfert", color: "#4b7c9b" };
+  const category = categoryById(state, recurrence.categoryId);
+  return {
+    name: category?.name || "Sans catégorie",
+    color: category?.color || "#7d8b82",
+  };
 }
 
 export function upcomingRecurring(state: AppState, days = 14): UpcomingItem[] {
   const today = state.today;
-  const byGroup = new Map<string, Transaction[]>();
-  for (const transaction of state.transactions) {
-    if (!transaction.recurring) continue;
-    const key = recurringKey(transaction);
-    const group = byGroup.get(key) || [];
-    group.push(transaction);
-    byGroup.set(key, group);
-  }
-
   const end = addDaysIso(today, days);
   const items: UpcomingItem[] = [];
 
-  for (const group of byGroup.values()) {
-    const past = group
-      .filter((transaction) => transaction.date <= today)
-      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-    const latest = past[0];
-    if (!latest) continue;
-    let next = latest.date <= today ? addMonthsIso(latest.date, 1) : latest.date;
-    let guard = 0;
-    while (next <= today && guard < 24) {
-      next = addMonthsIso(next, 1);
-      guard += 1;
-    }
-    if (next > end) continue;
-    const category =
-      latest.kind === "transfer"
-        ? "Transfert"
-        : categoryById(state, latest.categoryId)?.name || "Sans catégorie";
+  for (const recurrence of state.recurrences) {
+    if (!recurrence.active) continue;
+    if (recurrence.endDate && recurrence.nextDate > recurrence.endDate) continue;
+    if (recurrence.nextDate < today || recurrence.nextDate > end) continue;
+    const category = recurrenceCategory(state, recurrence).name;
     items.push({
-      date: next,
-      label: latest.label,
-      amount: latest.amount,
+      date: recurrence.nextDate,
+      label: recurrence.label,
+      amount: recurrence.amount,
       category,
-      kind: latest.kind,
-      accountId: latest.accountId,
-      transaction: latest,
+      kind: recurrence.kind,
+      accountId: recurrence.accountId,
+      frequency: recurrence.frequency,
+      recurrence,
     });
   }
 

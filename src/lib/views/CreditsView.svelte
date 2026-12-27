@@ -138,7 +138,7 @@
     <div>
       <h2 class="section-title">Vos crédits</h2>
       <p class="section-sub">
-        {data.credits.length} {plural(data.credits.length, "crédit", "crédits")} en cours. Les mensualités sont déjà intégrées au budget.
+        {data.credits.length} {plural(data.credits.length, "crédit", "crédits")} en cours. Les intérêts des mensualités sont déjà intégrés au budget.
       </p>
     </div>
     <button class="btn btn--outline btn--sm" type="button" onclick={() => openModal({ type: "credit" })}>

@@ -10,6 +10,7 @@
   import { api } from "../api";
   import {
     budgetSummary,
+    dueRecurrenceCount,
     formatDateShort,
     formatMoney,
     formatMoneyAbs,
@@ -44,6 +45,7 @@
     return month < data.currentMonth ? "Mois clôturé." : "Mois à venir.";
   });
   const nextUpcoming = $derived(upcomingRecurring(data, 31)[0]);
+  const dueCount = $derived(dueRecurrenceCount(data));
   const nextMonthIsReady = $derived(nextSummary.hasBudget);
   function openBudgetEditor(): void {
     openModal({ type: "budget", month });
@@ -296,6 +298,8 @@
                 <span>
                   {#if nextUpcoming}
                     Prochaine échéance récurrente : {formatDateShort(nextUpcoming.date)}.
+                  {:else if dueCount > 0}
+                    {dueCount} {plural(dueCount, "échéance récurrente est à enregistrer", "échéances récurrentes sont à enregistrer")}.
                   {:else}
                     Aucune échéance récurrente dans les 31 prochains jours.
                   {/if}

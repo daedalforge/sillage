@@ -7,6 +7,7 @@
     CreditCard,
     Landmark,
     LayoutDashboard,
+    Repeat2,
     Settings,
     ShieldCheck,
     Tags,
@@ -15,12 +16,13 @@
   } from "@lucide/svelte";
   import { NAV_GROUPS, VIEW_META } from "../navigation";
   import { app, navigate } from "../store.svelte";
-  import { initials } from "../domain";
+  import { dueRecurrenceCount, initials } from "../domain";
   import type { ViewId } from "../types";
 
   const navIcons: Record<ViewId, Component> = {
     dashboard: LayoutDashboard,
     operations: ArrowLeftRight,
+    recurrences: Repeat2,
     budgets: Wallet,
     projection: TrendingUp,
     patrimoine: ChartPie,
@@ -34,6 +36,7 @@
   const profileName = $derived(app.data?.settings.profileName || "Mon espace");
   const profileInitials = $derived(initials(profileName));
   const profileLabel = $derived(app.data?.settings.demo ? "Données de démonstration" : "Données locales");
+  const dueCount = $derived(app.data ? dueRecurrenceCount(app.data) : 0);
 </script>
 
 <aside class="sidebar" aria-label="Navigation principale">
@@ -66,6 +69,9 @@
           >
             <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
             <span>{VIEW_META[item].title}</span>
+            {#if item === "recurrences" && dueCount > 0}
+              <span class="nav-count" aria-label={`${dueCount} échéances à enregistrer`}>{dueCount}</span>
+            {/if}
           </button>
         {/each}
       </div>

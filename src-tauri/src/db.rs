@@ -1,7 +1,8 @@
 use crate::models::*;
 use anyhow::{bail, Context, Result};
-use chrono::{Local, NaiveDate};
+use chrono::{Duration, Local, Months, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -70,6 +71,24 @@ CREATE TABLE IF NOT EXISTS supports (
   is_cash INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS recurrences (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  kind TEXT NOT NULL CHECK (kind IN ('expense', 'income', 'transfer')),
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  to_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+  to_envelope_id INTEGER REFERENCES envelopes(id) ON DELETE SET NULL,
+  credit_id INTEGER REFERENCES credits(id) ON DELETE SET NULL,
+  note TEXT NOT NULL DEFAULT '',
+  frequency TEXT NOT NULL CHECK (frequency IN ('weekly', 'monthly', 'quarterly', 'yearly')),
+  next_date TEXT NOT NULL,
+  end_date TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS transactions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   date TEXT NOT NULL,
@@ -84,6 +103,9 @@ CREATE TABLE IF NOT EXISTS transactions (
   credit_principal REAL,
   note TEXT NOT NULL DEFAULT '',
   recurring INTEGER NOT NULL DEFAULT 0,
+  recurrence_id INTEGER REFERENCES recurrences(id) ON DELETE SET NULL,
+  import_source TEXT,
+  import_key TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -107,6 +129,7 @@ CREATE TABLE IF NOT EXISTS net_worth_snapshots (
 CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
 CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_account ON transactions(account_id);
+CREATE INDEX IF NOT EXISTS idx_recurrences_next_date ON recurrences(next_date);
 "#;
 
 fn round2(value: f64) -> f64 {
@@ -186,6 +209,35 @@ fn migrate_schema(conn: &mut Connection) -> Result<()> {
         initialize_initial_balances(&tx)?;
         tx.commit()?;
     }
+    if !column_exists(conn, "transactions", "recurrence_id")? {
+        conn.execute(
+            "ALTER TABLE transactions
+             ADD COLUMN recurrence_id INTEGER REFERENCES recurrences(id) ON DELETE SET NULL",
+            [],
+        )
+        .context("ajout de la récurrence aux opérations impossible")?;
+    }
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_transactions_recurrence
+         ON transactions(recurrence_id)",
+        [],
+    )
+    .context("création de l’index des récurrences impossible")?;
+    if !column_exists(conn, "transactions", "import_source")? {
+        conn.execute("ALTER TABLE transactions ADD COLUMN import_source TEXT", [])
+            .context("ajout de la source d’import aux opérations impossible")?;
+    }
+    if !column_exists(conn, "transactions", "import_key")? {
+        conn.execute("ALTER TABLE transactions ADD COLUMN import_key TEXT", [])
+            .context("ajout de la clé d’import aux opérations impossible")?;
+    }
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_import_key
+         ON transactions(account_id, import_key)
+         WHERE import_key IS NOT NULL",
+        [],
+    )
+    .context("création de l’index d’import impossible")?;
     migrate_envelope_provisions(conn)?;
     Ok(())
 }
@@ -283,6 +335,7 @@ fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
 fn clear_all(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM transactions;
+         DELETE FROM recurrences;
          DELETE FROM budgets;
          DELETE FROM month_plans;
          DELETE FROM net_worth_snapshots;
@@ -296,6 +349,66 @@ fn clear_all(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+fn migrate_recurring_transactions(conn: &mut Connection) -> Result<()> {
+    if get_setting(conn, "recurrences_migrated")?.as_deref() == Some("1") {
+        return Ok(());
+    }
+
+    let tx = conn.transaction()?;
+    let transactions = {
+        let mut statement = tx.prepare(&format!(
+            "SELECT {TRANSACTION_COLUMNS}
+             FROM transactions
+             WHERE recurring = 1 AND recurrence_id IS NULL
+             ORDER BY date DESC, id DESC"
+        ))?;
+        let rows = statement.query_map([], row_to_transaction)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+
+    let mut groups: BTreeMap<String, Vec<Transaction>> = BTreeMap::new();
+    for transaction in transactions {
+        groups
+            .entry(recurring_transaction_key(&transaction))
+            .or_default()
+            .push(transaction);
+    }
+
+    for group in groups.values() {
+        let Some(latest) = group.first() else {
+            continue;
+        };
+        let next_date = advance_recurrence_date(&latest.date, "monthly")?;
+        tx.execute(
+            "INSERT INTO recurrences(label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, note, frequency, next_date, end_date, active)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'monthly', ?10, NULL, 1)",
+            params![
+                latest.label,
+                latest.amount,
+                latest.kind,
+                latest.category_id,
+                latest.account_id,
+                latest.to_account_id,
+                latest.to_envelope_id,
+                latest.credit_id,
+                latest.note,
+                next_date,
+            ],
+        )?;
+        let recurrence_id = tx.last_insert_rowid();
+        for transaction in group {
+            tx.execute(
+                "UPDATE transactions SET recurrence_id = ?1 WHERE id = ?2",
+                params![recurrence_id, transaction.id],
+            )?;
+        }
+    }
+
+    set_setting(&tx, "recurrences_migrated", "1")?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn init_database(conn: &mut Connection) -> Result<()> {
     create_schema(conn)?;
     migrate_schema(conn)?;
@@ -306,6 +419,7 @@ pub fn init_database(conn: &mut Connection) -> Result<()> {
         set_setting(&tx, "initialized", "1")?;
         tx.commit()?;
     }
+    migrate_recurring_transactions(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -325,6 +439,7 @@ pub fn reset_data(conn: &mut Connection, mode: &str) -> Result<()> {
     }
     set_setting(&tx, "initialized", "1")?;
     tx.commit()?;
+    migrate_recurring_transactions(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -1105,10 +1220,13 @@ fn row_to_transaction(row: &rusqlite::Row<'_>) -> rusqlite::Result<Transaction> 
         credit_principal: row.get(10)?,
         note: row.get(11)?,
         recurring: row.get::<_, i64>(12)? != 0,
+        recurrence_id: row.get(13)?,
+        import_source: row.get(14)?,
+        import_key: row.get(15)?,
     })
 }
 
-const TRANSACTION_COLUMNS: &str = "id, date, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, credit_principal, note, recurring";
+const TRANSACTION_COLUMNS: &str = "id, date, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, credit_principal, note, recurring, recurrence_id, import_source, import_key";
 
 fn query_transactions(conn: &Connection) -> Result<Vec<Transaction>> {
     let mut statement = conn.prepare(&format!(
@@ -1126,6 +1244,45 @@ fn fetch_transaction(conn: &Connection, id: i64) -> Result<Transaction> {
     )
     .optional()?
     .with_context(|| format!("opération introuvable : {id}"))
+}
+
+const RECURRENCE_COLUMNS: &str = "id, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, note, frequency, next_date, end_date, active";
+
+fn row_to_recurrence(row: &rusqlite::Row<'_>) -> rusqlite::Result<Recurrence> {
+    Ok(Recurrence {
+        id: row.get(0)?,
+        label: row.get(1)?,
+        amount: row.get(2)?,
+        kind: row.get(3)?,
+        category_id: row.get(4)?,
+        account_id: row.get(5)?,
+        to_account_id: row.get(6)?,
+        to_envelope_id: row.get(7)?,
+        credit_id: row.get(8)?,
+        note: row.get(9)?,
+        frequency: row.get(10)?,
+        next_date: row.get(11)?,
+        end_date: row.get(12)?,
+        active: row.get::<_, i64>(13)? != 0,
+    })
+}
+
+fn query_recurrences(conn: &Connection) -> Result<Vec<Recurrence>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT {RECURRENCE_COLUMNS} FROM recurrences ORDER BY active DESC, next_date, id"
+    ))?;
+    let rows = statement.query_map([], row_to_recurrence)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn fetch_recurrence(conn: &Connection, id: i64) -> Result<Recurrence> {
+    conn.query_row(
+        &format!("SELECT {RECURRENCE_COLUMNS} FROM recurrences WHERE id = ?1"),
+        params![id],
+        row_to_recurrence,
+    )
+    .optional()?
+    .with_context(|| format!("récurrence introuvable : {id}"))
 }
 
 fn query_budgets(conn: &Connection) -> Result<Vec<BudgetRow>> {
@@ -1182,6 +1339,7 @@ pub fn load_state(
         categories: query_categories(conn)?,
         accounts: query_accounts(conn)?,
         transactions: query_transactions(conn)?,
+        recurrences: query_recurrences(conn)?,
         budgets: query_budgets(conn)?,
         month_plans: query_month_plans(conn)?,
         credits: query_credits(conn)?,
@@ -1305,6 +1463,34 @@ fn validate_month(value: &str) -> Result<()> {
     Ok(())
 }
 
+fn advance_recurrence_date(date: &str, frequency: &str) -> Result<String> {
+    let parsed = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map_err(|_| anyhow::anyhow!("Date de récurrence invalide : {date}"))?;
+    let next = match frequency {
+        "weekly" => parsed.checked_add_signed(Duration::days(7)),
+        "monthly" => parsed.checked_add_months(Months::new(1)),
+        "quarterly" => parsed.checked_add_months(Months::new(3)),
+        "yearly" => parsed.checked_add_months(Months::new(12)),
+        _ => bail!("Fréquence de récurrence inconnue."),
+    }
+    .ok_or_else(|| anyhow::anyhow!("La prochaine échéance sort des dates représentables."))?;
+    Ok(next.format("%Y-%m-%d").to_string())
+}
+
+fn recurring_transaction_key(transaction: &Transaction) -> String {
+    serde_json::to_string(&(
+        transaction.kind.as_str(),
+        transaction.label.as_str(),
+        round2(transaction.amount),
+        transaction.category_id,
+        transaction.account_id,
+        transaction.to_account_id,
+        transaction.to_envelope_id,
+        transaction.credit_id,
+    ))
+    .unwrap_or_default()
+}
+
 fn validate_finite_non_negative(value: f64, field: &str) -> Result<()> {
     if !value.is_finite() || value < 0.0 {
         bail!("{field} doit être un nombre positif.");
@@ -1319,9 +1505,11 @@ fn validate_finite(value: f64, field: &str) -> Result<()> {
     Ok(())
 }
 
-fn count_category_transactions(conn: &Connection, id: i64) -> Result<i64> {
+fn count_category_usage(conn: &Connection, id: i64) -> Result<i64> {
     Ok(conn.query_row(
-        "SELECT COUNT(*) FROM transactions WHERE category_id = ?1",
+        "SELECT
+           (SELECT COUNT(*) FROM transactions WHERE category_id = ?1) +
+           (SELECT COUNT(*) FROM recurrences WHERE category_id = ?1)",
         params![id],
         |row| row.get(0),
     )?)
@@ -1329,7 +1517,9 @@ fn count_category_transactions(conn: &Connection, id: i64) -> Result<i64> {
 
 fn count_account_usage(conn: &Connection, id: i64) -> Result<i64> {
     Ok(conn.query_row(
-        "SELECT COUNT(*) FROM transactions WHERE account_id = ?1 OR to_account_id = ?1",
+        "SELECT
+           (SELECT COUNT(*) FROM transactions WHERE account_id = ?1 OR to_account_id = ?1) +
+           (SELECT COUNT(*) FROM recurrences WHERE account_id = ?1 OR to_account_id = ?1)",
         params![id],
         |row| row.get(0),
     )?)
@@ -1337,7 +1527,9 @@ fn count_account_usage(conn: &Connection, id: i64) -> Result<i64> {
 
 fn count_credit_usage(conn: &Connection, id: i64) -> Result<i64> {
     Ok(conn.query_row(
-        "SELECT COUNT(*) FROM transactions WHERE credit_id = ?1",
+        "SELECT
+           (SELECT COUNT(*) FROM transactions WHERE credit_id = ?1) +
+           (SELECT COUNT(*) FROM recurrences WHERE credit_id = ?1)",
         params![id],
         |row| row.get(0),
     )?)
@@ -1345,7 +1537,9 @@ fn count_credit_usage(conn: &Connection, id: i64) -> Result<i64> {
 
 fn count_envelope_usage(conn: &Connection, id: i64) -> Result<i64> {
     Ok(conn.query_row(
-        "SELECT COUNT(*) FROM transactions WHERE to_envelope_id = ?1",
+        "SELECT
+           (SELECT COUNT(*) FROM transactions WHERE to_envelope_id = ?1) +
+           (SELECT COUNT(*) FROM recurrences WHERE to_envelope_id = ?1)",
         params![id],
         |row| row.get(0),
     )?)
@@ -1581,13 +1775,16 @@ fn transaction_from_input(id: i64, input: &TransactionInput) -> Transaction {
         credit_principal: None,
         note: input.note.trim().to_string(),
         recurring: input.recurring,
+        recurrence_id: None,
+        import_source: None,
+        import_key: None,
     }
 }
 
 fn insert_transaction(conn: &Connection, transaction: &Transaction) -> Result<i64> {
     conn.execute(
-        "INSERT INTO transactions(date, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, credit_principal, note, recurring)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        "INSERT INTO transactions(date, label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, credit_principal, note, recurring, recurrence_id, import_source, import_key)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             transaction.date,
             transaction.label,
@@ -1601,6 +1798,9 @@ fn insert_transaction(conn: &Connection, transaction: &Transaction) -> Result<i6
             transaction.credit_principal,
             transaction.note,
             if transaction.recurring { 1 } else { 0 },
+            transaction.recurrence_id,
+            transaction.import_source,
+            transaction.import_key,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -1665,9 +1865,9 @@ pub fn save_category(conn: &mut Connection, input: CategoryInput) -> Result<()> 
 
     if let Some(id) = input.id {
         let existing = fetch_category(&tx, id)?;
-        if existing.kind != input.kind && count_category_transactions(&tx, id)? > 0 {
+        if existing.kind != input.kind && count_category_usage(&tx, id)? > 0 {
             bail!(
-                "Cette catégorie est utilisée par des opérations : son type ne peut plus changer."
+                "Cette catégorie est utilisée par des opérations ou des récurrences : son type ne peut plus changer."
             );
         }
         tx.execute(
@@ -1690,7 +1890,7 @@ pub fn save_category(conn: &mut Connection, input: CategoryInput) -> Result<()> 
 pub fn delete_category(conn: &mut Connection, input: CategoryDeleteInput) -> Result<()> {
     let tx = conn.transaction()?;
     let category = fetch_category(&tx, input.id)?;
-    let usage = count_category_transactions(&tx, input.id)?;
+    let usage = count_category_usage(&tx, input.id)?;
     let target = if let Some(target_id) = input.reassign_to {
         if target_id == input.id {
             bail!("La catégorie de remplacement doit être différente de la catégorie supprimée.");
@@ -1703,7 +1903,7 @@ pub fn delete_category(conn: &mut Connection, input: CategoryDeleteInput) -> Res
     } else {
         if usage > 0 {
             bail!(
-                "La catégorie « {} » est utilisée par des opérations. Réaffectez-les avant de la supprimer.",
+                "La catégorie « {} » est utilisée par des opérations ou des récurrences. Réaffectez-les avant de la supprimer.",
                 category.name
             );
         }
@@ -1713,6 +1913,10 @@ pub fn delete_category(conn: &mut Connection, input: CategoryDeleteInput) -> Res
     if let Some(target) = target {
         tx.execute(
             "UPDATE transactions SET category_id = ?1 WHERE category_id = ?2",
+            params![target.id, input.id],
+        )?;
+        tx.execute(
+            "UPDATE recurrences SET category_id = ?1 WHERE category_id = ?2",
             params![target.id, input.id],
         )?;
         let old_budgets: Vec<(String, f64)> = {
@@ -1768,7 +1972,9 @@ pub fn save_account(conn: &mut Connection, input: AccountInput) -> Result<()> {
     if let Some(id) = input.id {
         let existing = fetch_account(&tx, id)?;
         if existing.kind != input.kind && count_account_usage(&tx, id)? > 0 {
-            bail!("Ce compte est utilisé par des opérations : son type ne peut plus changer.");
+            bail!(
+                "Ce compte est utilisé par des opérations ou des récurrences : son type ne peut plus changer."
+            );
         }
         let balance = round2(existing.balance + initial_balance - existing.initial_balance);
         tx.execute(
@@ -1809,7 +2015,7 @@ pub fn delete_account(conn: &mut Connection, id: i64) -> Result<()> {
     let account = fetch_account(&tx, id)?;
     if count_account_usage(&tx, id)? > 0 {
         bail!(
-            "Le compte « {} » est utilisé par des opérations. Supprimez-les ou déplacez-les d’abord.",
+            "Le compte « {} » est utilisé par des opérations ou des récurrences. Supprimez-les ou déplacez-les d’abord.",
             account.name
         );
     }
@@ -1894,7 +2100,7 @@ pub fn delete_credit(conn: &mut Connection, id: i64) -> Result<()> {
     let credit = fetch_credit(&tx, id)?;
     if count_credit_usage(&tx, id)? > 0 {
         bail!(
-            "Le crédit « {} » est lié à des opérations. Détachez-les avant de le supprimer.",
+            "Le crédit « {} » est lié à des opérations ou des récurrences. Détachez-les avant de le supprimer.",
             credit.name
         );
     }
@@ -1977,7 +2183,9 @@ pub fn save_envelope_full(conn: &mut Connection, input: EnvelopeFullInput) -> Re
     let envelope_id = if let Some(id) = input.id {
         conn_envelope_guard(&tx, id)?;
         if count_envelope_usage(&tx, id)? > 0 && cash_supports == 0 {
-            bail!("Cette enveloppe reçoit des transferts : gardez une poche de liquidités.");
+            bail!(
+                "Cette enveloppe reçoit des transferts ou des récurrences : gardez une poche de liquidités."
+            );
         }
         tx.execute(
             "UPDATE envelopes SET name = ?1, kind = ?2, provider = ?3, contributions = ?4 WHERE id = ?5",
@@ -2047,7 +2255,9 @@ pub fn delete_envelope(conn: &mut Connection, id: i64) -> Result<()> {
     let tx = conn.transaction()?;
     conn_envelope_guard(&tx, id)?;
     if count_envelope_usage(&tx, id)? > 0 {
-        bail!("Cette enveloppe est liée à des transferts. Détachez-les avant de la supprimer.");
+        bail!(
+            "Cette enveloppe est liée à des transferts ou des récurrences. Détachez-les avant de la supprimer."
+        );
     }
     tx.execute("DELETE FROM envelopes WHERE id = ?1", params![id])?;
     refresh_current_snapshot(&tx)?;
@@ -2138,6 +2348,338 @@ pub fn delete_transaction(conn: &mut Connection, id: i64) -> Result<()> {
     let transaction = fetch_transaction(&tx, id)?;
     apply_side_effects(&tx, &transaction, -1.0)?;
     tx.execute("DELETE FROM transactions WHERE id = ?1", params![id])?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn import_transactions(conn: &mut Connection, input: ImportInput) -> Result<()> {
+    let ImportInput {
+        account_id,
+        expense_category_id,
+        income_category_id,
+        source,
+        keep_balance,
+        transactions,
+    } = input;
+    let tx = conn.transaction()?;
+    let account = fetch_account(&tx, account_id)?;
+    if !is_cash_kind(&account.kind) {
+        bail!(
+            "Les opérations ne peuvent être importées que sur un compte courant, un livret ou des espèces."
+        );
+    }
+    let expense_category = fetch_category(&tx, expense_category_id)?;
+    if expense_category.kind != "expense" {
+        bail!("La catégorie des dépenses importées doit être une catégorie de dépense.");
+    }
+    let income_category = fetch_category(&tx, income_category_id)?;
+    if income_category.kind != "income" {
+        bail!("La catégorie des revenus importés doit être une catégorie de revenu.");
+    }
+    let source = source.trim();
+    let source = if source.is_empty() {
+        "Import CSV"
+    } else {
+        source
+    };
+    let mut inserted_net = 0.0;
+
+    for row in transactions {
+        let key = row.key.trim();
+        if key.is_empty() {
+            bail!("Clé d’import manquante.");
+        }
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(
+               SELECT 1 FROM transactions WHERE account_id = ?1 AND import_key = ?2
+             )",
+            params![account_id, key],
+            |row| row.get(0),
+        )?;
+        if exists {
+            continue;
+        }
+        let amount = round2(row.amount);
+        if !amount.is_finite() || amount == 0.0 {
+            bail!("Le montant importé doit être différent de zéro.");
+        }
+        let (kind, category_id) = if amount < 0.0 {
+            ("expense", expense_category_id)
+        } else {
+            ("income", income_category_id)
+        };
+        let label = row.label.trim();
+        let transaction_input = TransactionInput {
+            id: None,
+            date: row.date.clone(),
+            label: label.to_string(),
+            amount: amount.abs(),
+            kind: kind.to_string(),
+            category_id: Some(category_id),
+            account_id,
+            to_account_id: None,
+            to_envelope_id: None,
+            credit_id: None,
+            note: String::new(),
+            recurring: false,
+        };
+        validate_transaction(&tx, &transaction_input)?;
+        let mut transaction = transaction_from_input(0, &transaction_input);
+        transaction.import_source = Some(source.to_string());
+        transaction.import_key = Some(key.to_string());
+        let id = insert_transaction(&tx, &transaction)?;
+        transaction.id = id;
+        apply_side_effects(&tx, &transaction, 1.0)?;
+        inserted_net += amount;
+    }
+
+    if keep_balance && inserted_net != 0.0 {
+        tx.execute(
+            "UPDATE accounts
+             SET initial_balance = ROUND(initial_balance - ?1, 2),
+                 balance = ROUND(balance - ?1, 2)
+             WHERE id = ?2",
+            params![round2(inserted_net), account_id],
+        )?;
+    }
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn validate_recurrence(conn: &Connection, input: &RecurrenceInput) -> Result<()> {
+    if !["weekly", "monthly", "quarterly", "yearly"].contains(&input.frequency.as_str()) {
+        bail!("Fréquence de récurrence inconnue.");
+    }
+    validate_date(&input.next_date)?;
+    if let Some(end_date) = input
+        .end_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        validate_date(end_date)?;
+        if end_date < input.next_date.as_str() {
+            bail!("La date de fin doit être postérieure ou égale à la prochaine échéance.");
+        }
+    }
+    validate_transaction(
+        conn,
+        &TransactionInput {
+            id: None,
+            date: input.next_date.clone(),
+            label: input.label.clone(),
+            amount: input.amount,
+            kind: input.kind.clone(),
+            category_id: input.category_id,
+            account_id: input.account_id,
+            to_account_id: input.to_account_id,
+            to_envelope_id: input.to_envelope_id,
+            credit_id: input.credit_id,
+            note: input.note.clone(),
+            recurring: true,
+        },
+    )
+}
+
+pub fn save_recurrence(conn: &mut Connection, input: RecurrenceInput) -> Result<()> {
+    let tx = conn.transaction()?;
+    validate_recurrence(&tx, &input)?;
+    let kind = input.kind.as_str();
+    let category_id = if kind == "transfer" {
+        None
+    } else {
+        input.category_id
+    };
+    let to_account_id = if kind == "transfer" {
+        input.to_account_id
+    } else {
+        None
+    };
+    let to_envelope_id = if kind == "transfer" {
+        input.to_envelope_id
+    } else {
+        None
+    };
+    let credit_id = if kind == "expense" {
+        input.credit_id
+    } else {
+        None
+    };
+    let end_date = input
+        .end_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let label = input.label.trim();
+    let note = input.note.trim();
+
+    if let Some(id) = input.id {
+        fetch_recurrence(&tx, id)?;
+        tx.execute(
+            "UPDATE recurrences
+             SET label = ?1, amount = ?2, kind = ?3, category_id = ?4, account_id = ?5,
+                 to_account_id = ?6, to_envelope_id = ?7, credit_id = ?8, note = ?9,
+                 frequency = ?10, next_date = ?11, end_date = ?12, active = ?13
+             WHERE id = ?14",
+            params![
+                label,
+                round2(input.amount),
+                kind,
+                category_id,
+                input.account_id,
+                to_account_id,
+                to_envelope_id,
+                credit_id,
+                note,
+                input.frequency,
+                input.next_date,
+                end_date,
+                if input.active { 1 } else { 0 },
+                id
+            ],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO recurrences(label, amount, kind, category_id, account_id, to_account_id, to_envelope_id, credit_id, note, frequency, next_date, end_date, active)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                label,
+                round2(input.amount),
+                kind,
+                category_id,
+                input.account_id,
+                to_account_id,
+                to_envelope_id,
+                credit_id,
+                note,
+                input.frequency,
+                input.next_date,
+                end_date,
+                if input.active { 1 } else { 0 }
+            ],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete_recurrence(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    fetch_recurrence(&tx, id)?;
+    tx.execute("DELETE FROM recurrences WHERE id = ?1", params![id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn set_recurrence_active(conn: &mut Connection, id: i64, active: bool) -> Result<()> {
+    let tx = conn.transaction()?;
+    let recurrence = fetch_recurrence(&tx, id)?;
+    if active {
+        if let Some(end_date) = recurrence.end_date.as_deref() {
+            if recurrence.next_date.as_str() > end_date {
+                bail!("Cette récurrence est terminée. Modifiez sa date de fin pour la reprendre.");
+            }
+        }
+    }
+    tx.execute(
+        "UPDATE recurrences SET active = ?1 WHERE id = ?2",
+        params![if active { 1 } else { 0 }, id],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn next_recurrence_state(recurrence: &Recurrence) -> Result<(String, bool)> {
+    let next_date = advance_recurrence_date(&recurrence.next_date, &recurrence.frequency)?;
+    let active = match recurrence.end_date.as_deref() {
+        Some(end_date) => next_date.as_str() <= end_date,
+        None => true,
+    };
+    Ok((next_date, active))
+}
+
+fn post_next_occurrence(conn: &Connection, recurrence: &Recurrence) -> Result<Recurrence> {
+    if !recurrence.active {
+        bail!("La récurrence « {} » est en pause.", recurrence.label);
+    }
+    if let Some(end_date) = recurrence.end_date.as_deref() {
+        if recurrence.next_date.as_str() > end_date {
+            bail!("La récurrence « {} » est terminée.", recurrence.label);
+        }
+    }
+    let input = TransactionInput {
+        id: None,
+        date: recurrence.next_date.clone(),
+        label: recurrence.label.clone(),
+        amount: recurrence.amount,
+        kind: recurrence.kind.clone(),
+        category_id: recurrence.category_id,
+        account_id: recurrence.account_id,
+        to_account_id: recurrence.to_account_id,
+        to_envelope_id: recurrence.to_envelope_id,
+        credit_id: recurrence.credit_id,
+        note: recurrence.note.clone(),
+        recurring: true,
+    };
+    validate_transaction(conn, &input)?;
+    let mut transaction = transaction_from_input(0, &input);
+    transaction.recurrence_id = Some(recurrence.id);
+    if transaction.kind == "expense" {
+        transaction.credit_principal =
+            compute_credit_principal(conn, transaction.credit_id, transaction.amount)?;
+    }
+    insert_transaction(conn, &transaction)?;
+    apply_side_effects(conn, &transaction, 1.0)?;
+
+    let (next_date, active) = next_recurrence_state(recurrence)?;
+    conn.execute(
+        "UPDATE recurrences SET next_date = ?1, active = ?2 WHERE id = ?3",
+        params![next_date, if active { 1 } else { 0 }, recurrence.id],
+    )?;
+    let mut updated = recurrence.clone();
+    updated.next_date = next_date;
+    updated.active = active;
+    Ok(updated)
+}
+
+pub fn post_recurrence(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let recurrence = fetch_recurrence(&tx, id)?;
+    post_next_occurrence(&tx, &recurrence)?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn skip_recurrence(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let recurrence = fetch_recurrence(&tx, id)?;
+    if !recurrence.active {
+        bail!("La récurrence « {} » est en pause.", recurrence.label);
+    }
+    let (next_date, active) = next_recurrence_state(&recurrence)?;
+    tx.execute(
+        "UPDATE recurrences SET next_date = ?1, active = ?2 WHERE id = ?3",
+        params![next_date, if active { 1 } else { 0 }, id],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn post_due_recurrences(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    let today = Local::now().format("%Y-%m-%d").to_string();
+    let mut recurrences = query_recurrences(&tx)?;
+    for recurrence in recurrences.iter_mut() {
+        let mut guard = 0;
+        while recurrence.active && recurrence.next_date.as_str() <= today.as_str() && guard < 600 {
+            *recurrence = post_next_occurrence(&tx, recurrence)?;
+            guard += 1;
+        }
+    }
     refresh_current_snapshot(&tx)?;
     tx.commit()?;
     Ok(())
@@ -2239,6 +2781,36 @@ mod tests {
             credit_id,
             note: String::new(),
             recurring: false,
+        }
+    }
+
+    fn recurrence_input(label: &str, next_date: &str) -> RecurrenceInput {
+        RecurrenceInput {
+            id: None,
+            label: label.to_string(),
+            amount: 100.0,
+            kind: "expense".to_string(),
+            category_id: Some(1),
+            account_id: 1,
+            to_account_id: None,
+            to_envelope_id: None,
+            credit_id: None,
+            note: String::new(),
+            frequency: "monthly".to_string(),
+            next_date: next_date.to_string(),
+            end_date: None,
+            active: true,
+        }
+    }
+
+    fn import_input(transactions: Vec<ImportTransactionInput>, keep_balance: bool) -> ImportInput {
+        ImportInput {
+            account_id: 1,
+            expense_category_id: 9,
+            income_category_id: 14,
+            source: "Société Générale (CSV)".to_string(),
+            keep_balance,
+            transactions,
         }
     }
 
@@ -2460,6 +3032,132 @@ mod tests {
             3240.0
         );
         assert_eq!(compute_net_worth(&conn).unwrap(), before);
+    }
+
+    #[test]
+    fn import_transactions_updates_balance_categories_and_deduplicates() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let balance_before = before
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .balance;
+        let input = import_input(
+            vec![
+                ImportTransactionInput {
+                    date: "2026-10-05".to_string(),
+                    label: "Salaire".to_string(),
+                    amount: 1200.0,
+                    key: "csv-1|salaire".to_string(),
+                },
+                ImportTransactionInput {
+                    date: "2026-10-06".to_string(),
+                    label: "Boulangerie".to_string(),
+                    amount: -8.1,
+                    key: "csv-1|boulangerie".to_string(),
+                },
+            ],
+            false,
+        );
+
+        import_transactions(&mut conn, input.clone()).unwrap();
+        let after = state_of(&conn);
+        let account_after = after
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap();
+        assert!((account_after.balance - (balance_before + 1200.0 - 8.1)).abs() < 0.005);
+        let imported: Vec<&Transaction> = after
+            .transactions
+            .iter()
+            .filter(|transaction| {
+                transaction.import_source.as_deref() == Some("Société Générale (CSV)")
+            })
+            .collect();
+        assert_eq!(imported.len(), 2);
+        let salary = imported
+            .iter()
+            .find(|transaction| transaction.label == "Salaire")
+            .unwrap();
+        assert_eq!(salary.kind, "income");
+        assert_eq!(salary.category_id, Some(14));
+        assert_eq!(salary.amount, 1200.0);
+        assert_eq!(salary.import_key.as_deref(), Some("csv-1|salaire"));
+        let bread = imported
+            .iter()
+            .find(|transaction| transaction.label == "Boulangerie")
+            .unwrap();
+        assert_eq!(bread.kind, "expense");
+        assert_eq!(bread.category_id, Some(9));
+        assert_eq!(bread.amount, 8.1);
+
+        import_transactions(&mut conn, input).unwrap();
+        let after_again = state_of(&conn);
+        assert_eq!(after_again.transactions.len(), after.transactions.len());
+        assert_eq!(
+            after_again
+                .accounts
+                .iter()
+                .find(|account| account.id == 1)
+                .unwrap()
+                .balance,
+            account_after.balance
+        );
+    }
+
+    #[test]
+    fn importing_can_preserve_the_current_balance() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let account_before = before
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .clone();
+
+        import_transactions(
+            &mut conn,
+            import_input(
+                vec![ImportTransactionInput {
+                    date: "2026-10-07".to_string(),
+                    label: "Prime".to_string(),
+                    amount: 250.0,
+                    key: "csv-1|prime".to_string(),
+                }],
+                true,
+            ),
+        )
+        .unwrap();
+
+        let after = state_of(&conn);
+        let account_after = after
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap();
+        assert!((account_after.balance - account_before.balance).abs() < 0.005);
+        assert!(
+            (account_after.initial_balance - (account_before.initial_balance - 250.0)).abs()
+                < 0.005
+        );
+    }
+
+    #[test]
+    fn import_rejects_a_category_of_the_wrong_kind() {
+        let mut conn = seeded_connection();
+        let input = ImportInput {
+            account_id: 1,
+            expense_category_id: 14,
+            income_category_id: 9,
+            source: "Import CSV".to_string(),
+            keep_balance: false,
+            transactions: Vec::new(),
+        };
+        assert!(import_transactions(&mut conn, input).is_err());
     }
 
     #[test]
@@ -2712,5 +3410,187 @@ mod tests {
             .unwrap();
         assert_eq!(count, 14);
         let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn posting_a_recurrence_records_the_operation_and_advances_the_date() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let checking_before = before
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .balance;
+        save_recurrence(&mut conn, recurrence_input("Loyer test", "2026-12-28")).unwrap();
+        let recurrence = state_of(&conn)
+            .recurrences
+            .into_iter()
+            .find(|recurrence| recurrence.label == "Loyer test")
+            .unwrap();
+
+        post_recurrence(&mut conn, recurrence.id).unwrap();
+        let after = state_of(&conn);
+        let checking_after = after
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .balance;
+        assert_eq!(checking_after, checking_before - 100.0);
+        assert_eq!(after.transactions.len(), before.transactions.len() + 1);
+        let generated = after
+            .transactions
+            .iter()
+            .find(|transaction| transaction.recurrence_id == Some(recurrence.id))
+            .unwrap();
+        assert_eq!(generated.date, "2026-12-28");
+        assert_eq!(generated.amount, 100.0);
+        assert!(generated.recurring);
+        let advanced = after
+            .recurrences
+            .iter()
+            .find(|item| item.id == recurrence.id)
+            .unwrap();
+        assert_eq!(advanced.next_date, "2027-01-28");
+        assert!(advanced.active);
+    }
+
+    #[test]
+    fn posting_due_recurrences_skips_paused_ones() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let today = Local::now().date_naive();
+        let due_date = (today - Duration::days(2)).format("%Y-%m-%d").to_string();
+
+        save_recurrence(&mut conn, recurrence_input("Échéance due", &due_date)).unwrap();
+        let mut paused = recurrence_input("Échéance en pause", &due_date);
+        paused.active = false;
+        save_recurrence(&mut conn, paused).unwrap();
+
+        post_due_recurrences(&mut conn).unwrap();
+        let after = state_of(&conn);
+        assert_eq!(after.transactions.len(), before.transactions.len() + 1);
+        assert!(after
+            .transactions
+            .iter()
+            .any(|transaction| transaction.label == "Échéance due"));
+        assert!(!after
+            .transactions
+            .iter()
+            .any(|transaction| transaction.label == "Échéance en pause"));
+        let paused_after = after
+            .recurrences
+            .iter()
+            .find(|recurrence| recurrence.label == "Échéance en pause")
+            .unwrap();
+        assert_eq!(paused_after.next_date, due_date);
+        let due_after = after
+            .recurrences
+            .iter()
+            .find(|recurrence| recurrence.label == "Échéance due")
+            .unwrap();
+        assert!(due_after.next_date > today.format("%Y-%m-%d").to_string());
+    }
+
+    #[test]
+    fn a_paused_recurrence_cannot_be_posted() {
+        let mut conn = seeded_connection();
+        let mut input = recurrence_input("En pause", "2026-12-28");
+        input.active = false;
+        save_recurrence(&mut conn, input).unwrap();
+        let recurrence = state_of(&conn)
+            .recurrences
+            .into_iter()
+            .find(|recurrence| recurrence.label == "En pause")
+            .unwrap();
+        let error = post_recurrence(&mut conn, recurrence.id)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("pause"));
+    }
+
+    #[test]
+    fn deleting_a_recurrence_keeps_its_operations() {
+        let mut conn = seeded_connection();
+        save_recurrence(&mut conn, recurrence_input("À supprimer", "2026-12-28")).unwrap();
+        let recurrence = state_of(&conn)
+            .recurrences
+            .into_iter()
+            .find(|recurrence| recurrence.label == "À supprimer")
+            .unwrap();
+        post_recurrence(&mut conn, recurrence.id).unwrap();
+        let count_before = state_of(&conn).transactions.len();
+
+        delete_recurrence(&mut conn, recurrence.id).unwrap();
+        let after = state_of(&conn);
+        assert_eq!(after.transactions.len(), count_before);
+        let operation = after
+            .transactions
+            .iter()
+            .find(|transaction| transaction.label == "À supprimer")
+            .unwrap();
+        assert_eq!(operation.recurrence_id, None);
+        assert!(operation.recurring);
+    }
+
+    #[test]
+    fn legacy_recurring_operations_are_migrated() {
+        let mut conn = seeded_connection();
+        conn.execute_batch(
+            "UPDATE transactions SET recurrence_id = NULL;
+             DELETE FROM recurrences;
+             DELETE FROM settings WHERE key = 'recurrences_migrated';",
+        )
+        .unwrap();
+        init_database(&mut conn).unwrap();
+        let state = state_of(&conn);
+        assert!(!state.recurrences.is_empty());
+        assert!(state
+            .transactions
+            .iter()
+            .filter(|transaction| transaction.recurring)
+            .all(|transaction| transaction.recurrence_id.is_some()));
+    }
+
+    #[test]
+    fn a_database_without_recurrences_gets_the_schema_on_open() {
+        let mut conn = seeded_connection();
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS idx_transactions_recurrence;
+             ALTER TABLE transactions DROP COLUMN recurrence_id;
+             DROP TABLE recurrences;
+             DELETE FROM settings WHERE key = 'recurrences_migrated';",
+        )
+        .unwrap();
+
+        init_database(&mut conn).unwrap();
+        let state = state_of(&conn);
+        assert!(!state.recurrences.is_empty());
+        assert!(column_exists(&conn, "transactions", "recurrence_id").unwrap());
+    }
+
+    #[test]
+    fn legacy_transactions_receive_import_columns() {
+        let mut conn = seeded_connection();
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS idx_transactions_import_key;
+             ALTER TABLE transactions DROP COLUMN import_source;
+             ALTER TABLE transactions DROP COLUMN import_key;",
+        )
+        .unwrap();
+
+        init_database(&mut conn).unwrap();
+        assert!(column_exists(&conn, "transactions", "import_source").unwrap());
+        assert!(column_exists(&conn, "transactions", "import_key").unwrap());
+        let index_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_transactions_import_key'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(index_count, 1);
     }
 }

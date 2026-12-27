@@ -1,7 +1,7 @@
 # Sillage — cadrage du projet
 
 > Finances personnelles sous Linux, sans connexion bancaire.
-> **État : la v1 est implémentée (v0.1.4).** Voir [`README.md`](README.md) pour la lancer,
+> **État : la v1 est implémentée (v0.2.0).** Voir [`README.md`](README.md) pour la lancer,
 > la tester et construire les paquets. Les captures de l’application réalisée sont dans
 > [`captures/`](captures/).
 > La maquette interactive se trouve dans [`maquette/index.html`](maquette/index.html).
@@ -37,10 +37,14 @@ financière. Il peut être changé avant le développement.
 
 - Dépenses, revenus et transferts internes.
 - Champs : date, libellé, montant, catégorie, compte, note, caractère récurrent.
+- Récurrences : rythme hebdomadaire, mensuel, trimestriel ou annuel, prochaine échéance et date
+  de fin facultative. Les échéances sont confirmées avant d’être inscrites dans le journal ; une
+  récurrence se met en pause ou s’arrête sans supprimer les opérations passées.
 - Recherche et filtres par compte, catégorie et type.
 - Ajout, modification et suppression ; les transferts ne comptent ni dans les dépenses
   ni dans les revenus.
-- Saisie manuelle en v1. L’import CSV et les règles automatiques viendront après.
+- Saisie manuelle et import CSV des relevés Société Générale (aperçu, dédoublonnage,
+  catégories par défaut). Les règles automatiques et les autres formats d’import viendront après.
 
 ### Catégories
 
@@ -105,7 +109,7 @@ financière. Il peut être changé avant le développement.
 - Synchronisation cloud, application mobile, multi-utilisateur.
 - Cours de bourse en temps réel, passage d’ordres, fiscalité et déclaration.
 - Objectifs d’épargne dédiés (la projection et les budgets couvrent le besoin immédiat).
-- Règles d’auto-catégorisation, import CSV, budgets annuels à reports complexes.
+- Règles d’auto-catégorisation, import d’autres formats bancaires, budgets annuels à reports complexes.
 - Report automatique des montants non dépensés d’un mois sur l’autre : les budgets v1 restent mensuels et simples.
 
 Ces éléments peuvent devenir des versions suivantes sans changer le modèle de données de base.

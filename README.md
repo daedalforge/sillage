@@ -12,7 +12,13 @@ bancaire et aucune synchronisation ne sont nécessaires.
 
 - **Vue d’ensemble** : budget du mois, patrimoine net, dernières opérations et échéances à venir.
 - **Opérations** : dépenses, revenus et transferts internes, avec recherche et filtres par compte,
-  catégorie et type. Ajout, modification et suppression.
+  catégorie et type. Ajout, modification et suppression. Import CSV des relevés Société Générale
+  avec aperçu, dédoublonnage et catégories par défaut.
+- **Récurrences** : loyer, abonnements, salaire ou versements réguliers, avec un rythme
+  hebdomadaire, mensuel, trimestriel ou annuel, une prochaine échéance et une date de fin
+  facultative. Les échéances sont confirmées dans la vue avant d’être inscrites dans le journal ;
+  une récurrence peut être mise en pause, modifiée ou supprimée sans toucher aux opérations déjà
+  enregistrées.
 - **Budgets** : montants prévus par catégorie, dépenses, reste à dépenser, dépassements,
   préparation du mois suivant, reprise du mois précédent.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
@@ -108,6 +114,25 @@ publication sur l’AUR. Le format RPM peut être demandé de la même manière 
 En attendant la publication AUR, le paquet Arch est distribué dans les releases GitHub. Il
 s’installe sans AUR avec `sudo pacman -U`.
 
+## Importer un relevé Société Générale
+
+Dans l’espace client SG, ouvrez le compte, puis utilisez « Télécharger » / « Exporter mes
+opérations » au format CSV (l’export porte généralement sur les six derniers mois). Dans
+Sillage, ouvrez **Opérations**, cliquez sur **Importer un relevé**, puis choisissez le fichier.
+
+L’import lit le fichier localement, affiche un aperçu et ignore les opérations déjà importées.
+Les opérations qui ont la même date et le même montant qu’une opération saisie à la main sont
+signalées comme « Similaires » et désélectionnées par défaut. Les dépenses et revenus reçoivent
+la catégorie choisie dans la fenêtre ; les montants positifs deviennent des revenus et les
+montants négatifs des dépenses. Les virements internes restent à convertir manuellement.
+L’option **Conserver le solde actuel du compte** ajuste le solde initial pour que le solde
+affiché ne bouge pas. Rien n’est envoyé sur Internet : le CSV est lu par l’application.
+
+Le lecteur reconnaît le CSV Société Générale actuel (`Date de l’opération`, `Libellé`,
+`Détail de l’écriture`, `Montant de l’opération`, `Devise`) et, de façon plus générale, les CSV
+qui contiennent une date, un libellé et un montant (ou des colonnes Débit/Crédit). Les formats
+OFX et QIF ne sont pas encore pris en charge.
+
 ## Données et confidentialité
 
 - Base SQLite : répertoire de données standard de l’application, nommé `sillage.db`. Le chemin
@@ -118,8 +143,14 @@ s’installe sans AUR avec `sudo pacman -U`.
   (et à la demande dans les réglages) pour savoir si une mise à jour est disponible ; aucune
   donnée financière n’est envoyée. Les valeurs des placements et des biens sont saisies
   manuellement.
+- L’import d’un relevé lit le fichier CSV sur l’ordinateur ; aucune donnée n’est envoyée sur
+  Internet.
 - Les opérations modifient les soldes et, lorsque nécessaire, le capital restant dû d’un crédit.
   Les transferts internes ne comptent ni dans les dépenses ni dans les revenus.
+- Une récurrence décrit une opération qui revient. Ses échéances arrivent dans **Récurrences**
+  pour confirmation : rien n’est inscrit automatiquement, les soldes et le budget ne bougent
+  qu’au moment où vous enregistrez l’échéance. Les anciennes opérations marquées comme
+  récurrentes sont reprises en récurrences mensuelles à la première ouverture de la base.
 - Un compte bancaire conserve son solde initial ; son solde actuel est ce montant augmenté de
   ses opérations. Le solde initial reste modifiable dans la fiche du compte.
 - Lors de la première ouverture d’une base existante, le solde initial de chaque compte est
@@ -135,9 +166,10 @@ cargo test
 ```
 
 Les tests frontend couvrent le formatage, la lecture des montants, les budgets, les flux, les
-échéanciers de crédit et les scénarios de projection. Les tests Rust couvrent le jeu de
-démonstration, les soldes initiaux, les crédits, les transferts vers une enveloppe, les budgets,
-la réaffectation de catégorie et la sauvegarde.
+échéanciers de crédit, les récurrences, les scénarios de projection et l’import des relevés
+bancaires. Les tests Rust couvrent le jeu de démonstration, les soldes initiaux, les crédits,
+les transferts vers une enveloppe, les budgets, les récurrences, l’import, la réaffectation de
+catégorie et la sauvegarde.
 
 `svelte-check` ne remonte aucune erreur. Svelte 5 signale encore des avertissements de
 dépréciation sur les directives `class:` et `{@const}`, ainsi que des avertissements
@@ -152,10 +184,11 @@ src/
   app.css                    styles de l’application
   lib/
     api.ts                   appels Tauri
+    bankImport.ts            lecture des relevés bancaires
     domain.ts                calculs et formatage
     store.svelte.ts          état global
     components/              barre latérale, barre haute, modales, graphique, toast
-    views/                   dix vues de l’application
+    views/                   onze vues de l’application
 src-tauri/
   src/db.rs                  schéma, données de démonstration et mutations SQLite
   src/models.rs              types d’entrée et de sortie
@@ -169,6 +202,7 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 ## Captures complémentaires
 
 - [Opérations et filtres](captures/operations.png)
+- [Récurrences et échéances à confirmer](captures/recurrences.png)
 - [Comptes et soldes initiaux](captures/accounts.png)
 - [Fiche d’un compte](captures/account-modal.png)
 - [Éditeur de budget](captures/budget-modal.png)
@@ -176,9 +210,12 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 
 ## Limites connues et suites
 
-- L’import CSV, les règles automatiques et les objectifs d’épargne dédiés sont prévus pour une
+- L’import CSV prend en charge le relevé Société Générale et les CSV simples ; les formats OFX
+  et QIF, les règles automatiques et les objectifs d’épargne dédiés sont prévus pour une
   version ultérieure.
 - Aucune connexion bancaire ni récupération de cours en temps réel.
+- Les échéances récurrentes sont confirmées manuellement ; aucune opération n’est inscrite sans
+  votre validation.
 - Un compte, un crédit ou une enveloppe encore utilisé par des opérations ne peut pas être
   supprimé. Les catégories, elles, peuvent être supprimées en réaffectant leurs opérations.
 - Les budgets sont mensuels ; les reports automatiques entre mois ne sont pas gérés.

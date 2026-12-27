@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeftRight, ChevronDown, Landmark, Pencil, Plus, Repeat2, Search, Tags } from "@lucide/svelte";
+  import { ArrowLeftRight, ChevronDown, FileUp, Landmark, Pencil, Plus, Repeat2, Search, Tags } from "@lucide/svelte";
   import {
     cashAccounts,
     cashFlow,
@@ -156,6 +156,9 @@
         <h2 class="section-title">Journal de {monthName.toLowerCase()}</h2>
         <p class="section-sub">Tous les mouvements du mois, du plus récent au plus ancien.</p>
       </div>
+      <button class="btn btn--outline btn--sm" type="button" onclick={() => openModal({ type: "import" })}>
+        <FileUp size={15} strokeWidth={1.75} aria-hidden="true" />Importer un relevé
+      </button>
     </header>
 
     {#if filtered.length === 0}

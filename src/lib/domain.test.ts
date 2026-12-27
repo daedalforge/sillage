@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  advanceRecurrenceDate,
   addMonthsIso,
   assetsAndLiabilities,
   budgetSummary,
   cashFlow,
   creditSchedule,
+  dueRecurrenceCount,
   formatMoney,
   formatPercent,
   formatSignedMoney,
@@ -15,10 +17,13 @@ import {
   normalizeText,
   parseAmount,
   provisionEnvelopes,
+  pendingRecurrences,
+  recurrenceStatus,
   transactionAccountLabel,
   transactionDisplayAmount,
+  upcomingRecurring,
 } from "./domain";
-import type { AppState, Credit, Transaction } from "./types";
+import type { AppState, Credit, Recurrence, Transaction } from "./types";
 
 function transaction(overrides: Partial<Transaction>): Transaction {
   return {
@@ -35,6 +40,29 @@ function transaction(overrides: Partial<Transaction>): Transaction {
     creditPrincipal: null,
     note: "",
     recurring: false,
+    recurrenceId: null,
+    importSource: null,
+    importKey: null,
+    ...overrides,
+  };
+}
+
+function recurrence(overrides: Partial<Recurrence>): Recurrence {
+  return {
+    id: 1,
+    label: "Loyer",
+    amount: 840,
+    kind: "expense",
+    categoryId: 1,
+    accountId: 1,
+    toAccountId: null,
+    toEnvelopeId: null,
+    creditId: null,
+    note: "",
+    frequency: "monthly",
+    nextDate: "2026-12-15",
+    endDate: null,
+    active: true,
     ...overrides,
   };
 }
@@ -78,6 +106,7 @@ function demoState(): AppState {
         toEnvelopeId: 1,
       }),
     ],
+    recurrences: [],
     budgets: [
       { month: "2026-12", categoryId: 1, amount: 300 },
       { month: "2026-12", categoryId: 2, amount: 50 },
@@ -181,6 +210,25 @@ describe("budgets et flux", () => {
     });
   });
 
+  it("ne compte que les intérêts d’un remboursement de crédit dans le budget", () => {
+    const state = demoState();
+    state.transactions.push(
+      transaction({
+        id: 5,
+        date: "2026-12-15",
+        label: "Échéance crédit",
+        amount: 651.24,
+        categoryId: 1,
+        creditId: 1,
+        creditPrincipal: 455.61,
+      })
+    );
+
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.totalSpent).toBe(355.63);
+    expect(summary.rows.find((row) => row.category.id === 1)?.spent).toBe(295.63);
+  });
+
   it("calcule le patrimoine net", () => {
     expect(netWorth(demoState())).toBe(1400);
   });
@@ -247,5 +295,50 @@ describe("projection", () => {
     expect(realiste.series).toHaveLength(13);
     expect(realiste.months).toHaveLength(13);
     expect(realiste.start).toBe(1400);
+  });
+});
+
+describe("récurrences", () => {
+  it("avance une échéance selon son rythme", () => {
+    expect(advanceRecurrenceDate("2026-12-05", "weekly")).toBe("2026-12-12");
+    expect(advanceRecurrenceDate("2026-01-31", "monthly")).toBe("2026-02-28");
+    expect(advanceRecurrenceDate("2026-12-05", "quarterly")).toBe("2027-03-05");
+    expect(advanceRecurrenceDate("2026-12-05", "yearly")).toBe("2027-12-05");
+  });
+
+  it("liste les échéances échues à confirmer", () => {
+    const state = demoState();
+    state.recurrences = [
+      recurrence({ id: 1, label: "Loyer", nextDate: "2026-12-01" }),
+      recurrence({ id: 2, label: "Abonnement", nextDate: "2026-11-20" }),
+      recurrence({ id: 3, label: "En pause", nextDate: "2026-12-01", active: false }),
+      recurrence({ id: 4, label: "Terminée", nextDate: "2026-12-01", endDate: "2026-11-30" }),
+    ];
+    const pending = pendingRecurrences(state);
+    expect(pending.map((item) => item.recurrence.id)).toEqual([2, 1]);
+    expect(pending.find((item) => item.recurrence.id === 2)?.dates).toEqual([
+      "2026-11-20",
+      "2026-12-20",
+    ]);
+    expect(dueRecurrenceCount(state)).toBe(3);
+  });
+
+  it("distingue les états d’une récurrence", () => {
+    expect(recurrenceStatus(recurrence({}))).toBe("active");
+    expect(recurrenceStatus(recurrence({ active: false }))).toBe("paused");
+    expect(
+      recurrenceStatus(recurrence({ active: false, endDate: "2026-11-30" }))
+    ).toBe("finished");
+  });
+
+  it("n’affiche dans les prochaines échéances que les dates futures actives", () => {
+    const state = demoState();
+    state.recurrences = [
+      recurrence({ id: 1, label: "Assurance", nextDate: "2026-12-22" }),
+      recurrence({ id: 2, label: "Loyer", nextDate: "2026-12-01" }),
+      recurrence({ id: 3, label: "Pause", nextDate: "2026-12-22", active: false }),
+      recurrence({ id: 4, label: "Lointaine", nextDate: "2027-02-01" }),
+    ];
+    expect(upcomingRecurring(state, 14).map((item) => item.label)).toEqual(["Assurance"]);
   });
 });

@@ -14,6 +14,7 @@
     assetsAndLiabilities,
     budgetSummary,
     currentNetWorthChange,
+    dueRecurrenceCount,
     formatDateChip,
     formatDateLong,
     formatMoney,
@@ -84,6 +85,7 @@
   const recentOperations = $derived(monthTransactions(data, app.month).slice(0, 6));
   const movableCount = $derived(monthTransactions(data, app.month).length);
   const upcoming = $derived(upcomingRecurring(data, 14).slice(0, 4));
+  const dueCount = $derived(dueRecurrenceCount(data));
   const monthLabelLower = $derived(formatMonthLong(app.month).toLowerCase());
 </script>
 
@@ -281,8 +283,14 @@
       {#if upcoming.length === 0}
         <div class="upcoming-empty">
           <span class="empty-icon"><Repeat2 size={17} strokeWidth={1.75} aria-hidden="true" /></span>
-          <strong>Aucune échéance récurrente</strong>
-          <span>Les opérations marquées comme récurrentes apparaîtront ici.</span>
+          <strong>Aucune échéance dans les 14 prochains jours</strong>
+          <span>
+            {#if dueCount > 0}
+              Des échéances sont en attente de confirmation.
+            {:else}
+              Les récurrences actives apparaîtront ici.
+            {/if}
+          </span>
         </div>
       {:else}
         <div class="upcoming-list">
@@ -300,7 +308,16 @@
       {/if}
       <div class="upcoming-note">
         <Repeat2 size={14} strokeWidth={1.75} aria-hidden="true" />
-        <span>Les échéances récurrentes sont estimées à partir des opérations marquées comme récurrentes.</span>
+        <span>
+          {#if dueCount > 0}
+            {dueCount} {plural(dueCount, "échéance est à enregistrer", "échéances sont à enregistrer")}.
+          {:else}
+            Les échéances viennent des récurrences actives.
+          {/if}
+        </span>
+        <button class="link-button" type="button" onclick={() => navigate("recurrences")}>
+          Gérer les récurrences
+        </button>
       </div>
     </div>
   </div>

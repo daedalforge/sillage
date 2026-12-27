@@ -9,7 +9,7 @@
     formatNumber,
     parseAmount,
   } from "../domain";
-  import { app, closeModal, handleMutation, showToast } from "../store.svelte";
+  import { app, closeModal, handleMutation, navigate, showToast } from "../store.svelte";
   import type {
     Transaction,
     TransactionInput,
@@ -55,7 +55,6 @@
   );
   let creditId = $state(transaction?.creditId ? String(transaction.creditId) : preset?.creditId ? String(preset.creditId) : "");
   let note = $state(transaction?.note ?? "");
-  let recurring = $state(transaction?.recurring ?? false);
   let error = $state("");
 
   const categories = $derived(kind === "income" ? categoriesOf(data, "income") : categoriesOf(data, "expense"));
@@ -126,7 +125,7 @@
       toEnvelopeId: kind === "transfer" && destinationType === "envelope" ? Number(destinationId) : null,
       creditId: kind === "expense" && creditId ? Number(creditId) : null,
       note: note.trim(),
-      recurring,
+      recurring: transaction?.recurring ?? false,
     };
   }
 
@@ -242,10 +241,16 @@
       <textarea rows="2" placeholder="Un détail à retenir plus tard…" bind:value={note}></textarea>
     </label>
 
-    <label class="check-field">
-      <input type="checkbox" bind:checked={recurring} />
-      <span>Cette opération est récurrente</span>
-    </label>
+    {#if transaction?.recurrenceId}
+      <p class="form-help">
+        Cette opération a été enregistrée par une récurrence. Modifiez la récurrence pour changer les prochaines échéances.
+      </p>
+    {:else}
+      <p class="form-help">Une opération qui revient ? Elle se gère dans les récurrences.</p>
+    {/if}
+    <button class="link-button" type="button" onclick={() => navigate("recurrences")}>
+      Ouvrir les récurrences
+    </button>
 
     {#if error}
       <p class="form-error">{error}</p>

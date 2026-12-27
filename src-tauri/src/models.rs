@@ -74,6 +74,49 @@ pub struct Transaction {
     pub credit_principal: Option<f64>,
     pub note: String,
     pub recurring: bool,
+    pub recurrence_id: Option<i64>,
+    pub import_source: Option<String>,
+    pub import_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportTransactionInput {
+    pub date: String,
+    pub label: String,
+    pub amount: f64,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportInput {
+    pub account_id: i64,
+    pub expense_category_id: i64,
+    pub income_category_id: i64,
+    pub source: String,
+    #[serde(default)]
+    pub keep_balance: bool,
+    pub transactions: Vec<ImportTransactionInput>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recurrence {
+    pub id: i64,
+    pub label: String,
+    pub amount: f64,
+    pub kind: String,
+    pub category_id: Option<i64>,
+    pub account_id: i64,
+    pub to_account_id: Option<i64>,
+    pub to_envelope_id: Option<i64>,
+    pub credit_id: Option<i64>,
+    pub note: String,
+    pub frequency: String,
+    pub next_date: String,
+    pub end_date: Option<String>,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,6 +154,7 @@ pub struct AppState {
     pub categories: Vec<Category>,
     pub accounts: Vec<Account>,
     pub transactions: Vec<Transaction>,
+    pub recurrences: Vec<Recurrence>,
     pub budgets: Vec<BudgetRow>,
     pub month_plans: Vec<MonthPlan>,
     pub credits: Vec<Credit>,
@@ -220,6 +264,25 @@ pub struct TransactionInput {
     pub credit_id: Option<i64>,
     pub note: String,
     pub recurring: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecurrenceInput {
+    pub id: Option<i64>,
+    pub label: String,
+    pub amount: f64,
+    pub kind: String,
+    pub category_id: Option<i64>,
+    pub account_id: i64,
+    pub to_account_id: Option<i64>,
+    pub to_envelope_id: Option<i64>,
+    pub credit_id: Option<i64>,
+    pub note: String,
+    pub frequency: String,
+    pub next_date: String,
+    pub end_date: Option<String>,
+    pub active: bool,
 }
 
 #[derive(Debug, Deserialize)]

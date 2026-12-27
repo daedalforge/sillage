@@ -9,6 +9,8 @@
   import CreditModal from "./lib/components/CreditModal.svelte";
   import CreditScheduleModal from "./lib/components/CreditScheduleModal.svelte";
   import EnvelopeModal from "./lib/components/EnvelopeModal.svelte";
+  import ImportModal from "./lib/components/ImportModal.svelte";
+  import RecurrenceModal from "./lib/components/RecurrenceModal.svelte";
   import TransactionModal from "./lib/components/TransactionModal.svelte";
   import UpdateBanner from "./lib/components/UpdateBanner.svelte";
   import { app, loadApp, retryLoad } from "./lib/store.svelte";
@@ -21,6 +23,7 @@
   import OperationsView from "./lib/views/OperationsView.svelte";
   import PatrimoineView from "./lib/views/PatrimoineView.svelte";
   import ProjectionView from "./lib/views/ProjectionView.svelte";
+  import RecurrencesView from "./lib/views/RecurrencesView.svelte";
   import SettingsView from "./lib/views/SettingsView.svelte";
 
   onMount(() => {
@@ -65,6 +68,8 @@
           <DashboardView />
         {:else if app.view === "operations"}
           <OperationsView />
+        {:else if app.view === "recurrences"}
+          <RecurrencesView />
         {:else if app.view === "budgets"}
           <BudgetsView />
         {:else if app.view === "projection"}
@@ -96,10 +101,14 @@
   </div>
   {#if app.modal?.type === "transaction"}
     <TransactionModal transaction={app.modal.transaction} preset={app.modal.preset} />
+  {:else if app.modal?.type === "recurrence"}
+    <RecurrenceModal recurrence={app.modal.recurrence} />
   {:else if app.modal?.type === "category"}
     <CategoryModal category={app.modal.category} presetKind={app.modal.presetKind} />
   {:else if app.modal?.type === "account"}
     <AccountModal account={app.modal.account} presetKind={app.modal.presetKind} />
+  {:else if app.modal?.type === "import"}
+    <ImportModal />
   {:else if app.modal?.type === "credit"}
     <CreditModal credit={app.modal.credit} />
   {:else if app.modal?.type === "credit-schedule"}

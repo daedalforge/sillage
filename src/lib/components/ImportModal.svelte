@@ -1,0 +1,405 @@
+<script lang="ts">
+  import { FileUp, X } from "@lucide/svelte";
+  import { untrack } from "svelte";
+  import { api } from "../api";
+  import {
+    buildImportRows,
+    decodeBankFile,
+    parseBankExport,
+    type ImportPreviewRow,
+    type ParsedBankExport,
+  } from "../bankImport";
+  import {
+    cashAccounts,
+    categoriesOf,
+    formatMoney,
+    formatSignedMoney,
+    normalizeText,
+    plural,
+  } from "../domain";
+  import {
+    app,
+    closeModal,
+    errorMessage,
+    handleMutation,
+    navigate,
+    showToast,
+  } from "../store.svelte";
+  import BaseModal from "./BaseModal.svelte";
+
+  const data = $derived(app.data!);
+  const accounts = $derived(cashAccounts(data));
+  const expenseCategories = $derived(categoriesOf(data, "expense"));
+  const incomeCategories = $derived(categoriesOf(data, "income"));
+
+  function preferredAccountId(): string {
+    const societeGenerale = accounts.find((account) =>
+      normalizeText(`${account.name} ${account.provider} ${account.note}`).includes("societe generale")
+    );
+    return String((societeGenerale ?? accounts[0])?.id ?? "");
+  }
+
+  function preferredCategoryId(
+    categories: Array<{ id: number; name: string }>,
+    preferredNames: string[]
+  ): string {
+    const chosen =
+      categories.find((category) => preferredNames.includes(category.name)) ?? categories[0];
+    return chosen ? String(chosen.id) : "";
+  }
+
+  let accountId = $state(untrack(() => preferredAccountId()));
+  let expenseCategoryId = $state(
+    untrack(() => preferredCategoryId(expenseCategories, ["Divers"]))
+  );
+  let incomeCategoryId = $state(
+    untrack(() => preferredCategoryId(incomeCategories, ["Autres revenus"]))
+  );
+  let fileName = $state("");
+  let parsed = $state<ParsedBankExport | null>(null);
+  let rows = $state<ImportPreviewRow[]>([]);
+  let parseError = $state("");
+  let formError = $state("");
+  let keepBalance = $state(false);
+  let fileInput = $state<HTMLInputElement | null>(null);
+
+  const selectedRows = $derived(
+    rows.filter((row) => row.selected && row.status !== "imported")
+  );
+  const selectedCount = $derived(selectedRows.length);
+  const selectedNet = $derived(
+    selectedRows.reduce((total, row) => total + row.amount, 0)
+  );
+  const currentAccount = $derived(
+    accounts.find((account) => account.id === Number(accountId))
+  );
+  const newCount = $derived(rows.filter((row) => row.status === "new").length);
+  const similarCount = $derived(rows.filter((row) => row.status === "similar").length);
+  const importedCount = $derived(
+    rows.filter((row) => row.status === "imported").length
+  );
+  const projectedBalance = $derived(
+    currentAccount ? currentAccount.balance + (keepBalance ? 0 : selectedNet) : 0
+  );
+  const canImport = $derived(
+    parsed !== null &&
+      selectedCount > 0 &&
+      Boolean(accountId) &&
+      Boolean(expenseCategoryId) &&
+      Boolean(incomeCategoryId) &&
+      !app.saving
+  );
+
+  function rebuildRows(): void {
+    const targetAccountId = Number(accountId);
+    if (!parsed || !targetAccountId) {
+      rows = [];
+      return;
+    }
+    rows = buildImportRows(parsed.transactions, targetAccountId, data.transactions);
+  }
+
+  function handleAccountChange(event: Event): void {
+    accountId = (event.currentTarget as HTMLSelectElement).value;
+    formError = "";
+    rebuildRows();
+  }
+
+  async function handleFile(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    fileName = file.name;
+    parseError = "";
+    formError = "";
+    parsed = null;
+    rows = [];
+    try {
+      const buffer = await file.arrayBuffer();
+      const next = parseBankExport(decodeBankFile(buffer), file.name);
+      parsed = next;
+      rebuildRows();
+      if (next.transactions.length === 0) {
+        parseError = "Aucune opération exploitable n’a été trouvée dans ce fichier.";
+      }
+    } catch (error) {
+      parseError = errorMessage(error);
+    } finally {
+      input.value = "";
+    }
+  }
+
+  function setSelection(selected: boolean): void {
+    rows = rows.map((row) => ({
+      ...row,
+      selected: row.status === "imported" ? false : selected,
+    }));
+  }
+
+  function statementDate(isoDate: string): string {
+    const [year, month, day] = isoDate.split("-");
+    return `${day}/${month}/${year}`;
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    formError = "";
+    if (!parsed) {
+      formError = "Choisissez d’abord un fichier CSV.";
+      return;
+    }
+    if (!accountId || !currentAccount) {
+      formError = "Choisissez le compte à importer.";
+      return;
+    }
+    if (!expenseCategoryId || !incomeCategoryId) {
+      formError = "Choisissez une catégorie pour les dépenses et pour les revenus.";
+      return;
+    }
+    if (selectedRows.length === 0) {
+      formError = "Sélectionnez au moins une opération.";
+      return;
+    }
+    const currentParsed = parsed;
+    const count = selectedRows.length;
+    const ok = await handleMutation(() =>
+      api.importTransactions({
+        accountId: Number(accountId),
+        expenseCategoryId: Number(expenseCategoryId),
+        incomeCategoryId: Number(incomeCategoryId),
+        source: currentParsed.format === "sg-csv" ? "Société Générale (CSV)" : "Import CSV",
+        keepBalance,
+        transactions: selectedRows.map((row) => ({
+          date: row.date,
+          label: row.label,
+          amount: row.amount,
+          key: row.key,
+        })),
+      })
+    );
+    if (!ok) return;
+    showToast(`${count} ${plural(count, "opération importée", "opérations importées")}.`);
+    closeModal();
+  }
+</script>
+
+<BaseModal labelId="import-modal-title" wide>
+  <form class="modal-form" onsubmit={submit}>
+    <header class="dialog-head">
+      <div>
+        <p class="eyebrow">Relevé bancaire</p>
+        <h2 id="import-modal-title">Importer un relevé Société Générale</h2>
+      </div>
+      <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
+        <X size={17} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </header>
+
+    {#if accounts.length === 0}
+      <div class="empty-state empty-state--import">
+        <strong>Aucun compte courant ou livret</strong>
+        <span>Créez d’abord un compte dans Comptes, puis revenez importer votre relevé.</span>
+        <button class="btn btn--soft btn--sm" type="button" onclick={() => navigate("comptes")}>
+          Ouvrir les comptes
+        </button>
+      </div>
+    {:else if expenseCategories.length === 0 || incomeCategories.length === 0}
+      <div class="empty-state empty-state--import">
+        <strong>Il manque une catégorie</strong>
+        <span>Un import a besoin d’une catégorie de dépense et d’une catégorie de revenu.</span>
+        <button class="btn btn--soft btn--sm" type="button" onclick={() => navigate("categories")}>
+          Ouvrir les catégories
+        </button>
+      </div>
+    {:else}
+      <p class="section-sub">
+        Dans l’espace client Société Générale, ouvrez le compte, puis utilisez
+        « Télécharger » / « Exporter mes opérations » au format CSV, et choisissez le fichier
+        ci-dessous.
+      </p>
+
+      <div class="import-file">
+        <button class="btn btn--outline" type="button" onclick={() => fileInput?.click()}>
+          <FileUp size={16} strokeWidth={1.8} aria-hidden="true" />Choisir un fichier CSV
+        </button>
+        <input
+          bind:this={fileInput}
+          class="sr-only"
+          type="file"
+          accept=".csv,.CSV,.txt,text/csv,text/plain"
+          aria-label="Fichier CSV du relevé Société Générale"
+          tabindex="-1"
+          onchange={handleFile}
+        />
+        <span class="import-file-name">{fileName || "Aucun fichier choisi"}</span>
+      </div>
+      {#if parseError}
+        <p class="form-error">{parseError}</p>
+      {/if}
+
+      <label class="field">
+        <span>Compte cible</span>
+        <select value={accountId} onchange={handleAccountChange}>
+          {#each accounts as account (account.id)}
+            <option value={String(account.id)}>
+              {account.name}{account.provider ? ` (${account.provider})` : ""} ·
+              {formatMoney(account.balance, 2)}
+            </option>
+          {/each}
+        </select>
+      </label>
+
+      <div class="form-grid">
+        <label class="field">
+          <span>Catégorie des dépenses</span>
+          <select bind:value={expenseCategoryId}>
+            {#each expenseCategories as category (category.id)}
+              <option value={String(category.id)}>{category.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          <span>Catégorie des revenus</span>
+          <select bind:value={incomeCategoryId}>
+            {#each incomeCategories as category (category.id)}
+              <option value={String(category.id)}>{category.name}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+
+      <label class="check-field">
+        <input type="checkbox" bind:checked={keepBalance} />
+        <span>Conserver le solde actuel du compte</span>
+      </label>
+      <p class="form-help">
+        Le solde initial est ajusté pour que le solde affiché ne change pas. Activez cette
+        option si le solde du compte est déjà à jour.
+      </p>
+
+      {#if parsed && rows.length > 0}
+        <div class="import-meta">
+          <span>
+            {rows.length} {plural(rows.length, "opération détectée", "opérations détectées")}
+          </span>
+          {#if parsed.accountNumber}
+            <span>Compte du relevé : {parsed.accountNumber}</span>
+          {/if}
+          {#if parsed.periodStart && parsed.periodEnd}
+            <span>
+              Du {statementDate(parsed.periodStart)} au {statementDate(parsed.periodEnd)}
+            </span>
+          {/if}
+        </div>
+        {#if parsed.skipped > 0}
+          <p class="form-help">
+            {parsed.skipped} {plural(parsed.skipped, "ligne ignorée", "lignes ignorées")}
+            (montant illisible ou devise autre que l’euro).
+          </p>
+        {/if}
+
+        <div class="import-preview-head">
+          <div>
+            <strong>Vérifier avant d’importer</strong>
+            <span>
+              {newCount} {plural(newCount, "nouvelle", "nouvelles")} · {similarCount}
+              {plural(similarCount, "similaire", "similaires")} · {importedCount}
+              {plural(importedCount, "déjà importée", "déjà importées")}
+            </span>
+          </div>
+          <div class="import-selection-actions">
+            <button class="btn btn--outline btn--sm" type="button" onclick={() => setSelection(true)}>
+              Tout sélectionner
+            </button>
+            <button class="btn btn--outline btn--sm" type="button" onclick={() => setSelection(false)}>
+              Tout désélectionner
+            </button>
+          </div>
+        </div>
+
+        <div class="import-preview">
+          <div class="table-wrap">
+            <table class="ledger import-table">
+              <thead>
+                <tr>
+                  <th scope="col"><span class="sr-only">Sélection</span></th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Libellé</th>
+                  <th scope="col" class="num">Montant</th>
+                  <th scope="col">État</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each rows as row (row.key)}
+                  <tr class={row.status === "imported" ? "import-row--ignored" : undefined}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        bind:checked={row.selected}
+                        disabled={row.status === "imported"}
+                        aria-label={`Importer ${row.label}`}
+                      />
+                    </td>
+                    <td class="op-date">{statementDate(row.date)}</td>
+                    <td class="import-label">{row.label}</td>
+                    <td class="num">
+                      <span class={`amount${row.amount > 0 ? " amount--income" : ""}`}>
+                        {formatSignedMoney(row.amount, 2)}
+                      </span>
+                    </td>
+                    <td class="import-status-cell">
+                      {#if row.status === "new"}
+                        <span class="status status--good">Nouvelle</span>
+                      {:else if row.status === "similar"}
+                        <span class="status status--warn">Similaire</span>
+                        {#if row.similarLabel}
+                          <span class="import-status-note">Comme « {row.similarLabel} »</span>
+                        {/if}
+                      {:else}
+                        <span class="status">Déjà importée</span>
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <p class="form-help">
+          Les catégories choisies s’appliquent à tout le fichier ; vous pourrez les modifier
+          opération par opération. Les virements internes sont importés comme dépenses ou
+          revenus et restent à convertir en transfert depuis la fiche de l’opération. Les
+          opérations déjà importées sont reconnues et ignorées.
+        </p>
+      {/if}
+
+      {#if parsed && rows.length > 0 && currentAccount}
+        <div class="import-balance">
+          <div>
+            <span>
+              {selectedCount} {plural(selectedCount, "opération sélectionnée", "opérations sélectionnées")}
+            </span>
+            <small>
+              Solde de {currentAccount.name} après import :
+              <strong>{formatMoney(projectedBalance, 2)}</strong>
+              {#if keepBalance && selectedCount > 0} (inchangé){/if}
+            </small>
+          </div>
+        </div>
+      {/if}
+
+      {#if formError}
+        <p class="form-error">{formError}</p>
+      {/if}
+
+      <div class="dialog-actions">
+        <button class="btn btn--outline" type="button" onclick={closeModal}>Annuler</button>
+        <button class="btn btn--primary" type="submit" disabled={!canImport}>
+          <FileUp size={16} strokeWidth={1.8} aria-hidden="true" />Importer
+          {selectedCount > 0 ? ` ${selectedCount}` : ""}
+        </button>
+      </div>
+    {/if}
+  </form>
+</BaseModal>
