@@ -176,6 +176,25 @@ dépréciation sur les directives `class:` et `{@const}`, ainsi que des avertiss
 d’initialisation locale dans les modales ; ils n’affectent pas le fonctionnement de
 l’application.
 
+## Intégration continue et releases
+
+La CI GitHub Actions s’exécute sur chaque push sur `main`, sur les pull requests et à la demande.
+Elle lance les vérifications frontend et Rust : formatage, lints, tests et build.
+
+Quand la CI réussit sur `main`, le workflow **Auto release** examine les commits depuis le
+dernier tag :
+
+- un commit préfixé `feat:` ou `feat(scope):` déclenche une version **mineure** ;
+- un commit préfixé `fix:` ou `fix(scope):` déclenche une version **patch** ;
+- les autres commits (documentation, CI, tâches diverses) ne déclenchent pas de release.
+
+Le workflow met à jour la version dans les manifests et les locks, crée le commit
+`chore(release): vX.Y.Z` et le tag `vX.Y.Z`, puis déclenche le workflow de release qui construit
+et publie la version. Un tag `v*` poussé manuellement déclenche aussi ce workflow de release.
+
+Pour déclencher une release automatique, les commits doivent donc commencer par `feat:` ou
+`fix:`.
+
 ## Organisation du projet
 
 ```text
@@ -193,6 +212,9 @@ src-tauri/
   src/db.rs                  schéma, données de démonstration et mutations SQLite
   src/models.rs              types d’entrée et de sortie
   src/lib.rs                 commandes Tauri et cycle de vie
+scripts/
+  bump-version.mjs           mise à jour automatique des versions
+.github/workflows/           CI, release et publication automatique
 maquette/                    maquette HTML validée avec ses captures
 captures/                    captures de l’application réalisée
 ```
