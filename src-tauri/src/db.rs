@@ -471,6 +471,7 @@ fn insert_default_categories(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::type_complexity)]
 fn insert_demo(conn: &Connection) -> Result<()> {
     insert_default_categories(conn)?;
     set_setting(conn, "demo_mode", "1")?;

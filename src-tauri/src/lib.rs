@@ -170,7 +170,7 @@ fn skip_recurrence(id: i64, db: State<'_, DbState>) -> Result<AppState, String> 
 
 #[tauri::command]
 fn post_due_recurrences(db: State<'_, DbState>) -> Result<AppState, String> {
-    run_mutation(&db, |conn| db::post_due_recurrences(conn))
+    run_mutation(&db, db::post_due_recurrences)
 }
 
 #[tauri::command]
