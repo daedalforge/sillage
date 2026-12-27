@@ -35,8 +35,7 @@ depuis les réglages.
 
 Les versions publiées sont disponibles sur les
 [releases GitHub](https://github.com/daedalforge/sillage/releases). Pour Linux x86_64 :
-AppImage, paquet Debian, paquet Arch (`sillage-bin`) et archive binaire. Windows et macOS ne sont
-pas encore publiés.
+AppImage, paquet Debian, paquet Arch (`sillage-bin`) et archive binaire.
 
 ## Stack
 
@@ -104,15 +103,6 @@ publication sur l’AUR. Le format RPM peut être demandé de la même manière 
 
 En attendant la publication AUR, le paquet Arch est distribué dans les releases GitHub. Il
 s’installe sans AUR avec `sudo pacman -U`.
-
-## Distribuer sur d’autres plateformes
-
-Le code est un projet Tauri et ne contient pas de dépendance Linux dans la couche applicative.
-Les paquets Windows et macOS peuvent être produits avec une CI GitHub Actions
-(`tauri-apps/tauri-action`) sur des runners Ubuntu, Windows et macOS. Il faudra prévoir un
-installeur MSI/NSIS pour Windows et un DMG pour macOS, ainsi qu’une signature de code
-(certificat Windows, signature et notarisation Apple) pour une distribution sans avertissement.
-Les données restent dans le dossier de données propre à chaque système.
 
 ## Données et confidentialité
 
