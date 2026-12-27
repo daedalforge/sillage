@@ -1,9 +1,16 @@
 import { api } from "./api";
 import { VIEW_META } from "./navigation";
-import { fetchLatestRelease, isNewerVersion, type ReleaseInfo } from "./updates";
 import type { AppState, ModalState, ViewId } from "./types";
+import { check, type Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 
 export type UpdateStatus = "idle" | "checking" | "available" | "up-to-date" | "error";
+
+export interface AvailableUpdate {
+  version: string;
+  title: string;
+  url: string;
+}
 
 export interface AppStore {
   data: AppState | null;
@@ -15,10 +22,14 @@ export interface AppStore {
   toast: string;
   saving: boolean;
   version: string;
-  update: ReleaseInfo | null;
+  canSelfUpdate: boolean;
+  update: AvailableUpdate | null;
   updateStatus: UpdateStatus;
   updateError: string | null;
   updateDismissedVersion: string | null;
+  updateInstalling: boolean;
+  updateDownloaded: number;
+  updateTotal: number;
 }
 
 const DISMISSED_UPDATE_KEY = "sillage.dismissedUpdateVersion";
@@ -33,11 +44,17 @@ export const app = $state<AppStore>({
   toast: "",
   saving: false,
   version: "",
+  canSelfUpdate: false,
   update: null,
   updateStatus: "idle",
   updateError: null,
   updateDismissedVersion: null,
+  updateInstalling: false,
+  updateDownloaded: 0,
+  updateTotal: 0,
 });
+
+let pendingUpdate: Update | null = null;
 
 let toastTimer: number | undefined;
 
@@ -85,6 +102,11 @@ export async function loadApp(): Promise<void> {
       app.version = "";
     }
     try {
+      app.canSelfUpdate = await api.canSelfUpdate();
+    } catch {
+      app.canSelfUpdate = false;
+    }
+    try {
       app.updateDismissedVersion = window.localStorage.getItem(DISMISSED_UPDATE_KEY);
     } catch {
       app.updateDismissedVersion = null;
@@ -103,25 +125,22 @@ export async function retryLoad(): Promise<void> {
 
 export async function checkForUpdates(silent = true): Promise<void> {
   if (app.updateStatus === "checking") return;
-  if (!app.version) {
-    try {
-      app.version = await api.appVersion();
-    } catch {
-      app.version = "";
-    }
-  }
-  if (!app.version) {
-    app.updateStatus = "error";
-    app.updateError = "Version de l’application indisponible.";
-    if (!silent) showError(app.updateError);
-    return;
-  }
   app.updateStatus = "checking";
   app.updateError = null;
   try {
-    const release = await fetchLatestRelease();
-    if (isNewerVersion(release.version, app.version)) {
-      app.update = release;
+    const update = await check({ timeout: 10_000 });
+    const previous = pendingUpdate;
+    pendingUpdate = update;
+    if (previous && previous !== update) {
+      void previous.close().catch(() => {});
+    }
+    if (update) {
+      const version = update.version.replace(/^v/i, "");
+      app.update = {
+        version,
+        title: `Sillage ${version}`,
+        url: `https://github.com/daedalforge/sillage/releases/tag/v${version}`,
+      };
       app.updateStatus = "available";
     } else {
       app.update = null;
@@ -134,8 +153,33 @@ export async function checkForUpdates(silent = true): Promise<void> {
   }
 }
 
+export async function installUpdate(): Promise<void> {
+  if (!pendingUpdate || app.updateInstalling || !app.canSelfUpdate) return;
+  app.updateInstalling = true;
+  app.updateError = null;
+  app.updateDownloaded = 0;
+  app.updateTotal = 0;
+  try {
+    await pendingUpdate.downloadAndInstall((event) => {
+      if (event.event === "Started") {
+        app.updateTotal = event.data.contentLength ?? 0;
+        app.updateDownloaded = 0;
+      } else if (event.event === "Progress") {
+        app.updateDownloaded += event.data.chunkLength;
+      } else if (event.event === "Finished") {
+        if (app.updateTotal > 0) app.updateDownloaded = app.updateTotal;
+      }
+    });
+    await relaunch();
+  } catch (error) {
+    app.updateInstalling = false;
+    app.updateError = errorMessage(error);
+    showError("Impossible d’installer la mise à jour.");
+  }
+}
+
 export function dismissUpdate(): void {
-  if (!app.update) return;
+  if (!app.update || app.updateInstalling) return;
   app.updateDismissedVersion = app.update.version;
   try {
     window.localStorage.setItem(DISMISSED_UPDATE_KEY, app.update.version);

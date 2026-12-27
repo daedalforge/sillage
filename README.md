@@ -27,8 +27,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   peut être supprimée en réaffectant ses opérations et ses budgets.
 - **Réglages** : nom du profil, chemins locaux, export de sauvegarde, rechargement de la
   démonstration ou remise à zéro.
-- **Mises à jour** : Sillage vérifie les nouvelles versions sur GitHub Releases et affiche une
-  alerte avec un bouton de téléchargement.
+- **Mises à jour** : Sillage vérifie les nouvelles versions sur GitHub Releases. Si une mise à
+  jour est disponible, un bandeau propose de l’installer directement pour l’AppImage ou d’ouvrir
+  la release GitHub pour les paquets système. Une section **Mises à jour** dans les réglages
+  permet aussi une vérification manuelle.
 
 Une démonstration est chargée au premier lancement. Elle peut être remplacée par un espace vierge
 depuis les réglages.

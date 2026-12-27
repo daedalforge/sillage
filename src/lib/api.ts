@@ -17,6 +17,7 @@ export const api = {
   loadState: (): Promise<AppState> => invoke("load_state"),
   appVersion: (): Promise<string> => invoke("app_version"),
   openReleaseUrl: (url: string): Promise<void> => invoke("open_release_url", { url }),
+  canSelfUpdate: (): Promise<boolean> => invoke("can_self_update"),
   saveCategory: (input: CategoryInput): Promise<AppState> => invoke("save_category", { input }),
   deleteCategory: (input: CategoryDeleteInput): Promise<AppState> => invoke("delete_category", { input }),
   saveAccount: (input: AccountInput): Promise<AppState> => invoke("save_account", { input }),

@@ -61,6 +61,11 @@ fn open_release_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn can_self_update() -> bool {
+    std::env::var_os("APPIMAGE").is_some()
+}
+
+#[tauri::command]
 fn save_category(input: CategoryInput, db: State<'_, DbState>) -> Result<AppState, String> {
     run_mutation(&db, |conn| db::save_category(conn, input))
 }
@@ -152,6 +157,8 @@ fn export_backup(db: State<'_, DbState>) -> Result<String, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             fs::create_dir_all(&data_dir)?;
@@ -174,6 +181,7 @@ pub fn run() {
             load_state,
             app_version,
             open_release_url,
+            can_self_update,
             save_category,
             delete_category,
             save_account,

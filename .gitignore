@@ -8,6 +8,7 @@ src-tauri/gen/
 .venv/
 .dev-xdg/
 .preview-tools/
+.tauri/
 __pycache__/
 *.pyc
 coverage/

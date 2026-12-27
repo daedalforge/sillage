@@ -5,6 +5,7 @@
     app,
     checkForUpdates,
     handleMutation,
+    installUpdate,
     openUpdateRelease,
     showError,
     showToast,
@@ -13,6 +14,11 @@
   const data = $derived(app.data!);
   let profileName = $state(data.settings.profileName);
   let lastBackup = $state("");
+  const updatePercent = $derived(
+    app.updateTotal > 0
+      ? Math.min(100, Math.round((app.updateDownloaded / app.updateTotal) * 100))
+      : null
+  );
 
   async function saveProfile(): Promise<void> {
     if (!profileName.trim()) {
@@ -124,7 +130,7 @@
           <button
             class="btn btn--outline btn--sm"
             type="button"
-            disabled={app.updateStatus === "checking"}
+            disabled={app.updateStatus === "checking" || app.updateInstalling}
             onclick={() => void checkForUpdates(false)}
           >
             <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />Vérifier
@@ -135,7 +141,9 @@
             <strong>Version installée</strong>
             <span>{app.version || "Version inconnue"}</span>
           </div>
-          {#if app.updateStatus === "checking"}
+          {#if app.updateInstalling}
+            <span class="status">Installation…</span>
+          {:else if app.updateStatus === "checking"}
             <span class="status">Recherche…</span>
           {:else if app.updateStatus === "available" && app.update}
             <span class="status status--warn">Mise à jour disponible</span>
@@ -149,17 +157,37 @@
           <div class="settings-row">
             <div class="settings-row-copy">
               <strong>{app.update.title}</strong>
-              <span>La nouvelle version est disponible sur GitHub Releases.</span>
+              <span>
+                {app.canSelfUpdate
+                  ? "L’application peut installer cette mise à jour automatiquement."
+                  : "La nouvelle version est disponible sur GitHub Releases."}
+              </span>
             </div>
-            <button class="btn btn--dark btn--sm" type="button" onclick={() => void openUpdateRelease()}>
-              <Download size={15} strokeWidth={1.75} aria-hidden="true" />Télécharger
-            </button>
+            {#if app.updateInstalling}
+              <div class="update-settings-progress">
+                <span>Installation en cours… {updatePercent !== null ? `${updatePercent}\u00A0%` : ""}</span>
+                {#if updatePercent !== null}
+                  <div class="meter meter--thin"><span style={`width: ${updatePercent}%`}></span></div>
+                {/if}
+              </div>
+            {:else}
+              <button
+                class="btn btn--dark btn--sm"
+                type="button"
+                onclick={() => void (app.canSelfUpdate ? installUpdate() : openUpdateRelease())}
+              >
+                <Download size={15} strokeWidth={1.75} aria-hidden="true" />
+                {app.canSelfUpdate ? "Installer" : "Télécharger"}
+              </button>
+            {/if}
           </div>
         {:else if app.updateStatus === "error" && app.updateError}
           <p class="form-error">{app.updateError}</p>
         {/if}
         <p class="settings-note">
-          La vérification contacte GitHub Releases ; aucune donnée financière n’est envoyée.
+          L’installation automatique est disponible pour l’AppImage ; les paquets système se
+          mettent à jour via leur gestionnaire. La vérification contacte GitHub Releases ;
+          aucune donnée financière n’est envoyée.
         </p>
       </article>
     </div>

@@ -3795,6 +3795,11 @@ svg {
     flex-basis: 100%;
   }
 
+  .update-banner-progress {
+    flex-basis: 100%;
+    text-align: left;
+  }
+
   .topbar h1 {
     font-size: 32px;
   }
@@ -4520,6 +4525,25 @@ svg {
 .update-banner .btn,
 .update-banner .icon-button {
   flex: 0 0 auto;
+}
+
+.update-banner-progress,
+.update-settings-progress {
+  flex: 0 1 210px;
+  min-width: 160px;
+  text-align: right;
+}
+
+.update-banner-progress > span,
+.update-settings-progress > span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.update-banner-progress .meter,
+.update-settings-progress .meter {
+  margin-top: 6px;
 }
 
 .settings-hero {
