@@ -20,7 +20,7 @@
   const shopping = $derived(data.shopping);
   const day = $derived(weekDaysFor(weekStart)[dayIndex]);
   const current = $derived(menuSlotFor(shopping, weekStart, dayIndex, meal));
-  const mealLabel = $derived(meal === "lunch" ? "Midi" : "Soir");
+  const mealLabel = $derived(meal === "breakfast" ? "Matin" : meal === "lunch" ? "Midi" : "Soir");
 
   async function assign(recipeId: number): Promise<void> {
     const ok = await updateShopping(

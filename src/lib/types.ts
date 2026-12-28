@@ -5,7 +5,7 @@ export type EnvelopeKind = "pea" | "av" | "cto" | "other" | "provision";
 export type RecurrenceFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
 export type ShoppingCategory = "food" | "hygiene" | "home";
 export type RecipeKind = "plat" | "dessert";
-export type MenuMeal = "lunch" | "dinner";
+export type MenuMeal = "breakfast" | "lunch" | "dinner";
 
 export type ViewId =
   | "dashboard"

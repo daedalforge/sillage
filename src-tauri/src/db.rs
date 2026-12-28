@@ -1718,7 +1718,7 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if !(0..=6).contains(&slot.day_index) {
             bail!("Jour de menu invalide.");
         }
-        if !matches!(slot.meal.as_str(), "lunch" | "dinner") {
+        if !matches!(slot.meal.as_str(), "breakfast" | "lunch" | "dinner") {
             bail!("Repas de menu inconnu.");
         }
         if !recipe_ids.contains(&slot.recipe_id) {
@@ -4350,6 +4350,36 @@ mod tests {
             recipe_id: 1,
         });
         assert!(save_shopping(&mut conn, duplicate_slot).is_err());
+    }
+
+    #[test]
+    fn shopping_menu_accepts_breakfast_and_rejects_unknown_meal() {
+        let mut conn = seeded_connection();
+        let mut shopping = state_of(&conn).shopping;
+        shopping.menu_slots.push(MenuSlot {
+            week_start: current_week_start(),
+            day_index: 0,
+            meal: "breakfast".to_string(),
+            recipe_id: 1,
+        });
+        save_shopping(&mut conn, shopping.clone()).unwrap();
+        assert_eq!(
+            state_of(&conn)
+                .shopping
+                .menu_slots
+                .iter()
+                .filter(|slot| slot.meal == "breakfast")
+                .count(),
+            1
+        );
+
+        shopping.menu_slots.push(MenuSlot {
+            week_start: current_week_start(),
+            day_index: 0,
+            meal: "brunch".to_string(),
+            recipe_id: 1,
+        });
+        assert!(save_shopping(&mut conn, shopping).is_err());
     }
 
     #[test]

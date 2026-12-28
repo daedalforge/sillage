@@ -51,7 +51,7 @@
 
   function dayCost(dayIndex: number): number {
     let total = 0;
-    for (const meal of ["lunch", "dinner"] as const) {
+    for (const meal of ["breakfast", "lunch", "dinner"] as const) {
       const slot = menuSlotFor(shopping, weekStart, dayIndex, meal);
       if (!slot) continue;
       const recipe = shopping.recipes.find((item) => item.id === slot.recipeId);
@@ -152,6 +152,7 @@
           <thead>
             <tr>
               <th scope="col">Jour</th>
+              <th scope="col">Matin</th>
               <th scope="col">Midi</th>
               <th scope="col">Soir</th>
               <th scope="col" class="num">Coût</th>
@@ -159,8 +160,10 @@
           </thead>
           <tbody>
             {#each days as day (day.iso)}
+              {@const breakfast = menuSlotFor(shopping, weekStart, day.index, "breakfast")}
               {@const lunch = menuSlotFor(shopping, weekStart, day.index, "lunch")}
               {@const dinner = menuSlotFor(shopping, weekStart, day.index, "dinner")}
+              {@const breakfastRecipe = breakfast ? shopping.recipes.find((item) => item.id === breakfast.recipeId) : undefined}
               {@const lunchRecipe = lunch ? shopping.recipes.find((item) => item.id === lunch.recipeId) : undefined}
               {@const dinnerRecipe = dinner ? shopping.recipes.find((item) => item.id === dinner.recipeId) : undefined}
               <tr>
@@ -170,13 +173,13 @@
                     <span>{day.shortDate}</span>
                   </div>
                 </td>
-                {#each [{ meal: "lunch", recipe: lunchRecipe }, { meal: "dinner", recipe: dinnerRecipe }] as { meal, recipe } (meal)}
+                {#each [{ meal: "breakfast", recipe: breakfastRecipe }, { meal: "lunch", recipe: lunchRecipe }, { meal: "dinner", recipe: dinnerRecipe }] as { meal, recipe } (meal)}
                   <td>
                     {#if recipe}
                       <button
                         class="shop-menu-slot"
                         type="button"
-                        aria-label={`Modifier le repas du ${day.label.toLowerCase()} ${meal === "lunch" ? "midi" : "soir"} : ${recipe.name}`}
+                        aria-label={`Modifier le repas du ${day.label.toLowerCase()} ${meal === "breakfast" ? "matin" : meal === "lunch" ? "midi" : "soir"} : ${recipe.name}`}
                         onclick={() =>
                           openModal({
                             type: "shopping-slot",
@@ -192,7 +195,7 @@
                       <button
                         class="shop-menu-slot is-empty"
                         type="button"
-                        aria-label={`Choisir une recette pour le ${day.label.toLowerCase()} ${meal === "lunch" ? "midi" : "soir"}`}
+                        aria-label={`Choisir une recette pour le ${day.label.toLowerCase()} ${meal === "breakfast" ? "matin" : meal === "lunch" ? "midi" : "soir"}`}
                         onclick={() =>
                           openModal({
                             type: "shopping-slot",
