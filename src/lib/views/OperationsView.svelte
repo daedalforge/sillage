@@ -3,6 +3,7 @@
   import {
     cashAccounts,
     cashFlow,
+    cashFlowOf,
     categoriesOf,
     formatDateShort,
     formatMoney,
@@ -33,6 +34,7 @@
   const transferCount = $derived(transactions.filter((transaction) => transaction.kind === "transfer").length);
   const monthName = $derived(formatMonthLong(month));
   const limit = 12;
+  const filtersActive = $derived(Boolean(search.trim() || accountFilter || categoryFilter || typeFilter));
 
   const filtered = $derived.by(() => {
     const needle = normalizeText(search.trim());
@@ -56,6 +58,7 @@
       return haystack.includes(needle);
     });
   });
+  const filteredFlow = $derived(cashFlowOf(filtered));
   const visible = $derived(showAll ? filtered : filtered.slice(0, limit));
 
   $effect(() => {
@@ -94,6 +97,20 @@
       <strong class:is-positive={summary.balance >= 0}>{formatMoney(summary.balance)}</strong>
       <small>revenus − dépenses</small>
     </div>
+    {#if filtersActive}
+      <div class="stat-filter" role="group" aria-label="Totaux des opérations filtrées">
+        <span class="stat-filter-label">Filtré</span>
+        <span>Dépenses <strong>{formatMoney(filteredFlow.expenses)}</strong></span>
+        <span>Revenus <strong class="is-positive">{formatMoney(filteredFlow.income)}</strong></span>
+        <span>Transferts <strong>{formatMoney(filteredFlow.transfers)}</strong></span>
+        <span>
+          Solde
+          <strong class={filteredFlow.balance >= 0 ? "is-positive" : ""}>
+            {formatMoney(filteredFlow.balance)}
+          </strong>
+        </span>
+      </div>
+    {/if}
   </div>
 
   <div class="toolbar">

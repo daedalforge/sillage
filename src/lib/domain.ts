@@ -342,6 +342,54 @@ export function normalizeText(value: string): string {
     .replace(/[\u0300-\u036f]/g, "");
 }
 
+export interface LabelSuggestion {
+  label: string;
+  categoryId: number | null;
+  creditId: number | null;
+  note: string;
+}
+
+/**
+ * Libellés déjà utilisés pour un type d’opération, triés alphabétiquement.
+ * Un même libellé n’apparaît qu’une fois ; ses champs associés viennent de
+ * l’opération la plus récente qui le porte.
+ */
+export function labelSuggestions(
+  state: AppState,
+  kind: TransactionKind,
+  query: string
+): LabelSuggestion[] {
+  const needle = normalizeText(query.trim());
+  if (!needle) return [];
+
+  const latestByLabel = new Map<string, Transaction>();
+  for (const transaction of state.transactions) {
+    if (transaction.kind !== kind) continue;
+    const label = transaction.label.trim();
+    if (!label) continue;
+    const key = normalizeText(label);
+    const previous = latestByLabel.get(key);
+    if (
+      !previous ||
+      transaction.date > previous.date ||
+      (transaction.date === previous.date && transaction.id > previous.id)
+    ) {
+      latestByLabel.set(key, transaction);
+    }
+  }
+
+  return [...latestByLabel.entries()]
+    .filter(([key]) => key.startsWith(needle))
+    .map(([, transaction]) => transaction)
+    .sort((a, b) => a.label.trim().localeCompare(b.label.trim(), "fr", { sensitivity: "base" }))
+    .map((transaction) => ({
+      label: transaction.label.trim(),
+      categoryId: transaction.categoryId,
+      creditId: transaction.creditId,
+      note: transaction.note,
+    }));
+}
+
 export function monthTransactions(state: AppState, month: string): Transaction[] {
   return state.transactions
     .filter((transaction) => transaction.date.slice(0, 7) === month)
@@ -746,13 +794,14 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
   };
 }
 
-export function cashFlow(state: AppState, month: string): {
+export interface FlowSummary {
   expenses: number;
   income: number;
   transfers: number;
   balance: number;
-} {
-  const transactions = monthTransactions(state, month);
+}
+
+export function cashFlowOf(transactions: Transaction[]): FlowSummary {
   let expenses = 0;
   let income = 0;
   let transfers = 0;
@@ -767,6 +816,10 @@ export function cashFlow(state: AppState, month: string): {
     transfers: round2(transfers),
     balance: round2(income - expenses),
   };
+}
+
+export function cashFlow(state: AppState, month: string): FlowSummary {
+  return cashFlowOf(monthTransactions(state, month));
 }
 
 function transferDestinationAccount(

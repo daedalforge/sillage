@@ -10,6 +10,7 @@ import {
   budgetForecast,
   budgetSummary,
   cashFlow,
+  cashFlowOf,
   creditSchedule,
   dueRecurrenceCount,
   formatMoney,
@@ -17,6 +18,7 @@ import {
   formatSignedMoney,
   getProjection,
   investmentEnvelopes,
+  labelSuggestions,
   monthShift,
   netWorth,
   normalizeText,
@@ -195,6 +197,60 @@ describe("opérations", () => {
   });
 });
 
+describe("suggestions de libellés", () => {
+  it("propose les libellés du même type qui commencent par la saisie", () => {
+    const state = demoState();
+    state.transactions = [
+      transaction({ id: 1, label: "Carrefour Market", date: "2026-12-05", categoryId: 1 }),
+      transaction({ id: 2, label: "Carburant", date: "2026-12-01", categoryId: 2 }),
+      transaction({
+        id: 3,
+        label: "Carrefour",
+        date: "2026-12-12",
+        kind: "income",
+        categoryId: 3,
+      }),
+      transaction({ id: 4, label: "Loyer", date: "2026-12-02", categoryId: 2 }),
+    ];
+
+    expect(labelSuggestions(state, "expense", "car").map((item) => item.label)).toEqual([
+      "Carburant",
+      "Carrefour Market",
+    ]);
+    expect(labelSuggestions(state, "expense", "")).toEqual([]);
+    expect(labelSuggestions(state, "expense", "market")).toEqual([]);
+  });
+
+  it("regroupe les variantes d’un libellé et reprend les champs de la plus récente", () => {
+    const state = demoState();
+    state.transactions = [
+      transaction({
+        id: 1,
+        label: "Épargne",
+        date: "2026-12-05",
+        categoryId: 1,
+        note: "ancienne note",
+      }),
+      transaction({
+        id: 2,
+        label: "epargne",
+        date: "2026-12-10",
+        categoryId: 2,
+        note: "note récente",
+      }),
+    ];
+
+    expect(labelSuggestions(state, "expense", "EPARGNE")).toEqual([
+      {
+        label: "epargne",
+        categoryId: 2,
+        creditId: null,
+        note: "note récente",
+      },
+    ]);
+  });
+});
+
 describe("budgets et flux", () => {
   it("calcule le suivi budgétaire d’un mois", () => {
     const summary = budgetSummary(demoState(), "2026-12");
@@ -221,6 +277,19 @@ describe("budgets et flux", () => {
       income: 1000,
       transfers: 200,
       balance: 840,
+    });
+  });
+
+  it("calcule le même résumé sur une sélection d’opérations", () => {
+    const state = demoState();
+    const selection = state.transactions.filter(
+      (transaction) => transaction.categoryId === 2
+    );
+    expect(cashFlowOf(selection)).toEqual({
+      expenses: 60,
+      income: 0,
+      transfers: 0,
+      balance: -60,
     });
   });
 

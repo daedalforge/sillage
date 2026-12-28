@@ -7,8 +7,10 @@
     envelopeKindLabel,
     formatMoney,
     formatNumber,
+    labelSuggestions,
     parseAmount,
   } from "../domain";
+  import type { LabelSuggestion } from "../domain";
   import { app, closeModal, handleMutation, navigate, showToast } from "../store.svelte";
   import type {
     Transaction,
@@ -56,8 +58,14 @@
   let creditId = $state(transaction?.creditId ? String(transaction.creditId) : preset?.creditId ? String(preset.creditId) : "");
   let note = $state(transaction?.note ?? "");
   let error = $state("");
+  let labelMatchesOpen = $state(false);
+  let activeSuggestion = $state(-1);
+  let labelSuggestRoot: HTMLDivElement;
+  let labelList = $state<HTMLUListElement>();
 
   const categories = $derived(kind === "income" ? categoriesOf(data, "income") : categoriesOf(data, "expense"));
+  const labelMatches = $derived(labelSuggestions(data, kind, label));
+  const showLabelMatches = $derived(labelMatchesOpen && label.trim().length > 0);
   const destinationOptions = $derived.by(() => {
     const options: Array<{ value: string; label: string }> = [];
     const sourceId = Number(accountId);
@@ -82,11 +90,85 @@
     return data.envelopes.find((envelope) => envelope.id === envelopeId)?.kind === "provision";
   });
 
+  $effect(() => {
+    if (!showLabelMatches || activeSuggestion < 0) return;
+    labelList?.querySelectorAll<HTMLElement>('[role="option"]')[activeSuggestion]?.scrollIntoView({
+      block: "nearest",
+    });
+  });
+
+  function closeLabelMatches(): void {
+    labelMatchesOpen = false;
+    activeSuggestion = -1;
+  }
+
+  function handleLabelInput(event: Event & { currentTarget: HTMLInputElement }): void {
+    label = event.currentTarget.value;
+    activeSuggestion = -1;
+    labelMatchesOpen = label.trim().length > 0;
+  }
+
+  function handleLabelKeydown(event: KeyboardEvent): void {
+    if (!showLabelMatches) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeLabelMatches();
+      return;
+    }
+    if (event.key === "Tab") {
+      closeLabelMatches();
+      return;
+    }
+    if (labelMatches.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      activeSuggestion = activeSuggestion < labelMatches.length - 1 ? activeSuggestion + 1 : 0;
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      activeSuggestion = activeSuggestion > 0 ? activeSuggestion - 1 : labelMatches.length - 1;
+    } else if (event.key === "Enter" && activeSuggestion >= 0) {
+      event.preventDefault();
+      const suggestion = labelMatches[activeSuggestion];
+      if (suggestion) applyLabelSuggestion(suggestion);
+    }
+  }
+
+  function handleLabelBlur(event: FocusEvent): void {
+    const next = event.relatedTarget as Node | null;
+    if (next && labelSuggestRoot && !labelSuggestRoot.contains(next)) closeLabelMatches();
+  }
+
+  function handleWindowPointerDown(event: PointerEvent): void {
+    if (!showLabelMatches) return;
+    const target = event.target as Node | null;
+    if (target && labelSuggestRoot && !labelSuggestRoot.contains(target)) closeLabelMatches();
+  }
+
+  function applyLabelSuggestion(suggestion: LabelSuggestion): void {
+    label = suggestion.label;
+    if (
+      suggestion.categoryId !== null &&
+      categories.some((category) => category.id === suggestion.categoryId)
+    ) {
+      categoryId = String(suggestion.categoryId);
+    }
+    if (kind === "expense") {
+      creditId =
+        suggestion.creditId !== null && data.credits.some((credit) => credit.id === suggestion.creditId)
+          ? String(suggestion.creditId)
+          : "";
+    }
+    note = suggestion.note;
+    closeLabelMatches();
+  }
+
   function selectKind(next: TransactionKind): void {
     if (kind === next) return;
     kind = next;
     categoryId = "";
     creditId = "";
+    closeLabelMatches();
     if (next !== "transfer") destination = "";
   }
 
@@ -155,6 +237,8 @@
   }
 </script>
 
+<svelte:window onpointerdown={handleWindowPointerDown} />
+
 <BaseModal labelId="transaction-modal-title">
   <form class="modal-form" onsubmit={submit}>
     <header class="dialog-head">
@@ -201,10 +285,66 @@
       </label>
     </div>
 
-    <label class="field">
-      <span>Libellé</span>
-      <input type="text" required placeholder={kind === "transfer" ? "Ex. Virement vers Livret A" : "Ex. Carrefour Market"} bind:value={label} />
-    </label>
+    <div class="field">
+      <label for="transaction-label">Libellé</label>
+      <div class="label-suggest" bind:this={labelSuggestRoot}>
+        <input
+          id="transaction-label"
+          type="text"
+          required
+          placeholder={kind === "transfer" ? "Ex. Virement vers Livret A" : "Ex. Carrefour Market"}
+          autocomplete="off"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showLabelMatches}
+          aria-controls={showLabelMatches && labelMatches.length > 0
+            ? "transaction-label-options"
+            : undefined}
+          aria-activedescendant={showLabelMatches && activeSuggestion >= 0
+            ? `transaction-label-option-${activeSuggestion}`
+            : undefined}
+          value={label}
+          oninput={handleLabelInput}
+          onkeydown={handleLabelKeydown}
+          onblur={handleLabelBlur}
+        />
+        {#if showLabelMatches}
+          {#if labelMatches.length > 0}
+            <ul
+              id="transaction-label-options"
+              class="label-suggest-list"
+              role="listbox"
+              aria-label="Libellés existants"
+              bind:this={labelList}
+            >
+              {#each labelMatches as suggestion, index (suggestion.label)}
+                <li
+                  id={`transaction-label-option-${index}`}
+                  class={`label-suggest-option${index === activeSuggestion ? " is-active" : ""}`}
+                  role="option"
+                  aria-selected={index === activeSuggestion}
+                  onmousedown={(event) => event.preventDefault()}
+                  onclick={() => applyLabelSuggestion(suggestion)}
+                  onkeydown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      applyLabelSuggestion(suggestion);
+                    }
+                  }}
+                >
+                  {suggestion.label}
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="label-suggest-empty">
+              Aucun libellé existant ne commence par « {label.trim()} ». Ce nouveau libellé sera
+              créé avec l’opération.
+            </p>
+          {/if}
+        {/if}
+      </div>
+    </div>
 
     {#if kind === "transfer"}
       <label class="field">
