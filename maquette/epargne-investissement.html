@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Maquette Sillage : recommandation d’épargne et d’investissement sans modifier le budget variable.">
+  <title>Sillage — maquette épargne et investissement</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <style>
+    @font-face {
+      font-family: "Newsreader";
+      src: url("assets/fonts/Newsreader-400.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Newsreader";
+      src: url("assets/fonts/Newsreader-500.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "IBM Plex Sans";
+      src: url("assets/fonts/IBMPlexSans-400.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "IBM Plex Sans";
+      src: url("assets/fonts/IBMPlexSans-500.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "IBM Plex Sans";
+      src: url("assets/fonts/IBMPlexSans-600.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      src: url("assets/fonts/IBMPlexMono-400.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+    }
+
+    :root {
+      --paper: #ecf0ea;
+      --paper-dot: rgba(23, 60, 44, 0.055);
+      --surface: #fafcf8;
+      --surface-raised: #ffffff;
+      --surface-muted: #f1f5ef;
+      --ink: #15251d;
+      --ink-soft: #34483d;
+      --muted: #5f7065;
+      --line: #d8e0d5;
+      --line-soft: #e5ebe3;
+      --forest: #173d2e;
+      --forest-2: #214a39;
+      --lime: #d7ec7e;
+      --lime-soft: #eff6d2;
+      --negative: #a5452f;
+      --negative-soft: #fbebe6;
+      --positive: #2a684a;
+      --font-display: "Newsreader", Georgia, "Times New Roman", serif;
+      --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      background: var(--paper);
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      background-color: var(--paper);
+      background-image: radial-gradient(var(--paper-dot) 0.7px, transparent 0.85px);
+      background-size: 14px 14px;
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    .page {
+      width: min(1220px, 100%);
+      margin: 0 auto;
+      padding: 26px 32px 46px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 34px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--forest);
+      text-decoration: none;
+    }
+
+    .brand-mark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      color: var(--forest);
+      background: var(--lime);
+      border-radius: 10px;
+    }
+
+    .brand-name {
+      font-family: var(--font-display);
+      font-size: 25px;
+      font-weight: 500;
+      letter-spacing: -0.03em;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      color: var(--forest);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: var(--lime-soft);
+      border: 1px solid #dbe8b8;
+      border-radius: 999px;
+    }
+
+    .hero {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 30px;
+      margin-bottom: 24px;
+    }
+
+    .eyebrow {
+      margin: 0 0 7px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin-top: 0;
+    }
+
+    h1 {
+      margin-bottom: 10px;
+      font-family: var(--font-display);
+      font-size: clamp(38px, 5vw, 58px);
+      font-weight: 500;
+      line-height: 0.98;
+      letter-spacing: -0.04em;
+    }
+
+    h2 {
+      margin-bottom: 10px;
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 500;
+      line-height: 1.05;
+      letter-spacing: -0.03em;
+    }
+
+    .sub {
+      max-width: 700px;
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .priorities {
+      flex: 0 0 auto;
+      padding: 12px 14px;
+      color: var(--ink-soft);
+      font-size: 11px;
+      line-height: 1.65;
+      background: rgba(250, 252, 248, 0.8);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+
+    .priorities strong {
+      color: var(--forest);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 22px;
+      align-items: start;
+    }
+
+    .panel {
+      padding: 26px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      box-shadow:
+        0 1px 0 rgba(21, 37, 29, 0.04),
+        0 24px 48px -34px rgba(21, 37, 29, 0.45);
+    }
+
+    .locked-amount {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 12px;
+      margin: 16px 0 6px;
+    }
+
+    .locked-amount strong {
+      font-family: var(--font-display);
+      font-size: 50px;
+      font-weight: 500;
+      line-height: 0.95;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .lock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      color: var(--forest);
+      font-size: 10.5px;
+      font-weight: 600;
+      background: var(--lime-soft);
+      border: 1px solid #dbe8b8;
+      border-radius: 999px;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .note {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+
+    .breakdown {
+      margin-top: 22px;
+      border-top: 1px solid var(--line);
+    }
+
+    .breakdown-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line-soft);
+      color: var(--ink-soft);
+      font-size: 12px;
+    }
+
+    .breakdown-row strong {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .breakdown-row.is-budget {
+      padding: 12px;
+      margin: 4px -12px;
+      color: var(--forest);
+      font-weight: 600;
+      background: var(--lime-soft);
+      border-bottom: 0;
+      border-radius: 11px;
+    }
+
+    .breakdown-total {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding-top: 16px;
+      margin-top: 8px;
+      border-top: 2px solid var(--ink);
+    }
+
+    .breakdown-total span {
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .breakdown-total strong {
+      color: var(--negative);
+      font-family: var(--font-display);
+      font-size: 29px;
+      font-weight: 500;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .alert {
+      display: flex;
+      gap: 10px;
+      margin-top: 18px;
+      padding: 13px 14px;
+      color: #7d2f20;
+      font-size: 12px;
+      line-height: 1.5;
+      background: var(--negative-soft);
+      border: 1px solid #efc8bd;
+      border-radius: 14px;
+    }
+
+    .alert svg {
+      flex: none;
+      margin-top: 1px;
+    }
+
+    .goal-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    .goal-amount {
+      padding: 15px;
+      background: var(--surface-raised);
+      border: 1px solid var(--line);
+      border-radius: 15px;
+    }
+
+    .goal-amount span {
+      display: block;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .goal-amount strong {
+      display: block;
+      margin-top: 5px;
+      font-family: var(--font-display);
+      font-size: 34px;
+      font-weight: 500;
+      line-height: 1;
+      letter-spacing: -0.04em;
+    }
+
+    .goal-amount small {
+      display: block;
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 10.5px;
+      line-height: 1.35;
+    }
+
+    .why {
+      margin: 16px 0 0;
+      padding-top: 14px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+      border-top: 1px solid var(--line);
+    }
+
+    .why strong {
+      color: var(--ink);
+    }
+
+    .adjust {
+      margin-top: 18px;
+    }
+
+    .adjust h3 {
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 10.5px;
+    }
+
+    .input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 11px;
+      background: var(--surface-raised);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+
+    .input-wrap:focus-within {
+      outline: 2px solid var(--lime);
+      outline-offset: 1px;
+    }
+
+    .input-wrap input {
+      width: 100%;
+      padding: 10px 0;
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      background: transparent;
+      border: 0;
+      outline: 0;
+    }
+
+    .input-wrap span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 9px;
+      margin-top: 12px;
+    }
+
+    .btn {
+      padding: 10px 14px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      color: #f7fbf1;
+      background: var(--forest);
+      border: 1px solid var(--forest);
+    }
+
+    .btn-primary:hover {
+      background: var(--forest-2);
+    }
+
+    .btn-quiet {
+      color: var(--forest);
+      background: transparent;
+      border: 1px solid var(--line);
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--lime);
+      outline-offset: 2px;
+    }
+
+    .impact {
+      margin-top: 16px;
+      padding: 14px;
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      border-radius: 15px;
+    }
+
+    .impact-line {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 3px 0;
+      font-size: 11.5px;
+    }
+
+    .impact-line span {
+      color: var(--muted);
+    }
+
+    .impact-line strong {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .impact-total {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 14px;
+      padding-top: 10px;
+      margin-top: 9px;
+      border-top: 1px solid var(--line);
+    }
+
+    .impact-total span {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .impact-total strong {
+      color: var(--negative);
+      font-family: var(--font-display);
+      font-size: 23px;
+      font-weight: 500;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .impact-total.is-covered strong {
+      color: var(--positive);
+    }
+
+    .rules {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 22px;
+    }
+
+    .rule {
+      padding: 16px;
+      background: rgba(250, 252, 248, 0.78);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+    }
+
+    .rule-number {
+      display: inline-flex;
+      padding: 2px 7px;
+      color: var(--forest);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      background: var(--lime);
+      border-radius: 999px;
+    }
+
+    .rule h3 {
+      margin: 10px 0 5px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .rule p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+
+    .example {
+      margin-top: 16px;
+      padding: 15px 17px;
+      color: var(--ink-soft);
+      font-size: 12px;
+      line-height: 1.55;
+      background: #f4f8e8;
+      border: 1px solid #dbe8b8;
+      border-radius: 16px;
+    }
+
+    .example strong {
+      color: var(--forest);
+    }
+
+    .footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: 10.5px;
+      line-height: 1.45;
+    }
+
+    @media (max-width: 920px) {
+      .page {
+        padding: 20px 18px 36px;
+      }
+
+      .hero {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+      }
+
+      .layout,
+      .rules {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .field-row,
+      .goal-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .panel {
+        padding: 20px;
+      }
+
+      .locked-amount strong {
+        font-size: 40px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="#contenu" aria-label="Sillage, maquette">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M5.5 22.5c4.3-.7 7.3-3.3 9.4-7.9 1.8-3.9 4.7-6.3 8.6-7.1"/>
+            <path d="M8.5 26.2c5.8-.8 9.8-4.4 12.3-10.3 1.6-3.7 4-5.8 7-6.4" opacity=".55"/>
+            <circle cx="24.2" cy="6.8" r="1.6" fill="currentColor" stroke="none"/>
+          </svg>
+        </span>
+        <span class="brand-name">sillage</span>
+      </a>
+      <span class="badge">Maquette · à valider</span>
+    </header>
+
+    <main id="contenu">
+      <div class="hero">
+        <div>
+          <p class="eyebrow">Budget · janvier 2027 · panneau « Ajuster »</p>
+          <h1>Épargne et investissement</h1>
+          <p class="sub">
+            Ton budget variable reste exactement celui que tu as fixé. L’application ne recommande
+            que des montants d’épargne et d’investissement, et te laisse les ajuster toi-même.
+          </p>
+        </div>
+        <div class="priorities" aria-label="Ordre de priorité">
+          <strong>Priorités</strong><br>
+          1. Budget variable<br>
+          2. Épargne de précaution<br>
+          3. Investissement
+        </div>
+      </div>
+
+      <div class="layout">
+        <section class="panel" aria-labelledby="budget-title">
+          <p class="eyebrow">Ton budget variable</p>
+          <h2 id="budget-title">Ce que tu as fixé</h2>
+          <div class="locked-amount">
+            <strong>1 159,70 €</strong>
+            <span class="lock-pill">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <rect x="5" y="10" width="14" height="10" rx="2"/>
+                <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+              </svg>
+              Fixé par toi
+            </span>
+          </div>
+          <p class="note">L’application ne modifie jamais ce montant. C’est ton budget pour vivre.</p>
+
+          <div class="breakdown" aria-label="Détail du calcul">
+            <div class="breakdown-row"><span>Revenus nets</span><strong>4 676,24 €</strong></div>
+            <div class="breakdown-row"><span>Charges fixes</span><strong>−1 886,93 €</strong></div>
+            <div class="breakdown-row"><span>Dépenses variables récurrentes</span><strong>−90,00 €</strong></div>
+            <div class="breakdown-row"><span>Découvert bancaire début de mois</span><strong>−1 220,74 €</strong></div>
+            <div class="breakdown-row"><span>Provisions</span><strong>−830,78 €</strong></div>
+            <div class="breakdown-row is-budget"><span>Budget variable (fixé)</span><strong>−1 159,70 €</strong></div>
+            <div class="breakdown-total">
+              <span>Disponible pour épargne et investissement</span>
+              <strong>−511,91 €</strong>
+            </div>
+          </div>
+
+          <div class="alert" role="status">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3 2.8 20h18.4L12 3Z"/>
+              <path d="M12 9v5"/>
+              <circle cx="12" cy="17" r=".7" fill="currentColor" stroke="none"/>
+            </svg>
+            <div>
+              <strong>Budget non couvert de 511,91 €.</strong> L’application ne propose pas de baisser
+              ton budget : elle met l’épargne et l’investissement à 0 € ce mois-ci.
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="goals-title">
+          <p class="eyebrow">Recommandation de l’application</p>
+          <h2 id="goals-title">Épargne et investissement</h2>
+
+          <div class="goal-grid">
+            <div class="goal-amount">
+              <span>Épargne recommandée</span>
+              <strong>0,00 €</strong>
+              <small>Repère : 10 % des revenus nets, soit 467,62 € au maximum.</small>
+            </div>
+            <div class="goal-amount">
+              <span>Investissement recommandé</span>
+              <strong>0,00 €</strong>
+              <small>Repère : 5 % des revenus nets, soit 233,81 € au maximum.</small>
+            </div>
+          </div>
+
+          <p class="why">
+            <strong>Pourquoi 0 € ?</strong> Ton budget variable passe avant l’épargne et
+            l’investissement. Comme il n’est pas entièrement couvert, la recommandation ne réserve
+            rien pour ces deux postes. Si ton budget était couvert, l’épargne de précaution
+            passerait en premier, puis l’investissement.
+          </p>
+
+          <div class="adjust">
+            <h3>Ajuster à la main</h3>
+            <div class="field-row">
+              <label class="field">
+                Épargne du mois
+                <span class="input-wrap">
+                  <input id="savings" type="text" inputmode="decimal" value="0,00" aria-label="Épargne du mois">
+                  <span>€</span>
+                </span>
+              </label>
+              <label class="field">
+                Investissement du mois
+                <span class="input-wrap">
+                  <input id="investment" type="text" inputmode="decimal" value="0,00" aria-label="Investissement du mois">
+                  <span>€</span>
+                </span>
+              </label>
+            </div>
+
+            <div class="actions">
+              <button class="btn btn-primary" id="apply" type="button">Appliquer la recommandation : 0 €</button>
+            </div>
+
+            <div class="impact" aria-live="polite">
+              <div class="impact-line"><span>Budget variable (inchangé)</span><strong>1 159,70 €</strong></div>
+              <div class="impact-line"><span>Épargne saisie</span><strong id="savings-out">0,00 €</strong></div>
+              <div class="impact-line"><span>Investissement saisi</span><strong id="investment-out">0,00 €</strong></div>
+              <div class="impact-total" id="impact-total">
+                <span id="impact-label">Budget non couvert de</span>
+                <strong id="impact-value">511,91 €</strong>
+              </div>
+            </div>
+
+            <p class="note">
+              Tes montants d’épargne et d’investissement ne modifient jamais le budget variable.
+              Ils s’ajoutent à ce qu’il manque pour le couvrir.
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <section class="rules" aria-label="Règles de la recommandation">
+        <article class="rule">
+          <span class="rule-number">1</span>
+          <h3>Ton budget est un plancher</h3>
+          <p>Le budget variable que tu as réglé n’est jamais recalculé ni réduit par l’application.</p>
+        </article>
+        <article class="rule">
+          <span class="rule-number">2</span>
+          <h3>On regarde ce qui reste après</h3>
+          <p>Charges fixes, dépenses variables récurrentes, découvert bancaire, provisions et budget variable sont déduits avant de calculer la recommandation.</p>
+        </article>
+        <article class="rule">
+          <span class="rule-number">3</span>
+          <h3>Épargne, puis investissement</h3>
+          <p>S’il reste de l’argent, l’épargne de précaution passe en premier, puis l’investissement. Tu peux toujours ajuster les deux montants à la main.</p>
+        </article>
+      </section>
+
+      <div class="example">
+        <strong>Pour comprendre :</strong> s’il restait <strong>600 €</strong> après ton budget,
+        l’application recommanderait <strong>467,62 € d’épargne</strong> (dans la limite de 10 %
+        des revenus nets), puis <strong>132,38 € d’investissement</strong>. Ton budget resterait
+        intact.
+      </div>
+
+      <footer class="footer">
+        <span>Maquette à valider — aucune modification de l’application n’est incluse dans cette page.</span>
+        <span>Montants basés sur janvier 2027 et ton budget variable actuel.</span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    const availableAfterBudget = -511.91;
+    const savingsInput = document.getElementById("savings");
+    const investmentInput = document.getElementById("investment");
+    const savingsOut = document.getElementById("savings-out");
+    const investmentOut = document.getElementById("investment-out");
+    const impactTotal = document.getElementById("impact-total");
+    const impactLabel = document.getElementById("impact-label");
+    const impactValue = document.getElementById("impact-value");
+
+    function formatEuro(value) {
+      return new Intl.NumberFormat("fr-FR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(value) + " €";
+    }
+
+    function parseAmount(input) {
+      const value = Number(input.value.replace(/\s/g, "").replace(",", "."));
+      return Number.isFinite(value) && value >= 0 ? value : 0;
+    }
+
+    function update() {
+      const savings = parseAmount(savingsInput);
+      const investment = parseAmount(investmentInput);
+      savingsOut.textContent = formatEuro(savings);
+      investmentOut.textContent = formatEuro(investment);
+
+      const remaining = availableAfterBudget - savings - investment;
+      const covered = remaining >= 0;
+      impactTotal.classList.toggle("is-covered", covered);
+      impactLabel.textContent = covered
+        ? "Reste après épargne et investissement"
+        : "Budget non couvert de";
+      impactValue.textContent = formatEuro(Math.abs(remaining));
+    }
+
+    savingsInput.addEventListener("input", update);
+    investmentInput.addEventListener("input", update);
+    document.getElementById("apply").addEventListener("click", () => {
+      savingsInput.value = "0,00";
+      investmentInput.value = "0,00";
+      update();
+    });
+
+    update();
+  </script>
+</body>
+</html>

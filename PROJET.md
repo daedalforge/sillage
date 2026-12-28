@@ -162,6 +162,8 @@ Ces éléments peuvent devenir des versions suivantes sans changer le modèle de
 | Catégories | Les catégories de dépenses et de revenus, leurs budgets et leur usage. |
 
 Les captures de la maquette sont dans [`maquette/captures/`](maquette/captures/).
+Maquette de validation du panneau Épargne et investissement (budget fixé, recommandation sur les
+seuls objectifs) : [`maquette/epargne-investissement.html`](maquette/epargne-investissement.html).
 
 ## 5. Direction technique recommandée
 
