@@ -55,6 +55,7 @@
       investmentRate: investment,
       netIncome: currentSummary.netIncome,
       fixedTotal: currentSummary.fixedTotal,
+      variableRecurringTotal: currentSummary.variableRecurringTotal,
       provisionTotal: currentSummary.provisionTotal,
       variableBudget: currentSummary.totalBudget,
       emergencyBalance: currentSummary.goals.emergencyBalance,
@@ -174,7 +175,8 @@
           <div>
             <h2 class="section-title">Objectifs d’épargne et d’investissement</h2>
             <p class="section-sub">
-              Réservés avant le budget variable, après les charges fixes et les provisions.
+              Réservés avant le budget variable, après les charges fixes, les dépenses variables
+              récurrentes et les provisions.
             </p>
           </div>
         </header>
@@ -183,9 +185,10 @@
             <div class="settings-row-copy" id="goal-savings-help">
               <strong>Épargne de précaution</strong>
               <span>
-                Objectif en nombre de mois de charges fixes et de budget variable. La part à
-                épargner est calculée sur les revenus nets et réservée tant que la cible n’est pas
-                atteinte. Seuls les comptes de type épargne comptent.
+                Objectif en nombre de mois de charges fixes, de dépenses variables récurrentes et
+                de budget variable. La part à épargner est calculée sur les revenus nets et
+                réservée tant que la cible n’est pas atteinte. Seuls les comptes de type épargne
+                comptent.
               </span>
             </div>
             <div class="field-row goal-fields">
@@ -220,7 +223,8 @@
               <strong>Investissement</strong>
               <span>
                 Part des revenus nets à investir chaque mois, réservée après l’épargne de
-                précaution et limitée à ce qui reste après les charges fixes et les provisions.
+                précaution et limitée à ce qui reste après les charges fixes, les dépenses
+                variables récurrentes et les provisions.
               </span>
             </div>
             <div class="field-row goal-fields">
@@ -269,7 +273,8 @@
         </form>
         <p class="settings-note">
           Les pourcentages à 0 désactivent l’alimentation correspondante. La cible en mois se
-          calcule sur les charges fixes et le budget variable du mois courant.
+          calcule sur les charges fixes, les dépenses variables récurrentes et le budget variable
+          du mois courant.
         </p>
       </article>
 

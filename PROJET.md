@@ -55,11 +55,12 @@ financière. Il peut être changé avant le développement.
 
 ### Budgets
 
-- Budget variable mensuel par catégorie de dépense. Les charges fixes récurrentes, les crédits
-  et les virements récurrents vers l’épargne sont pré-calculés à part.
-- Vue du mois : revenus de référence, charges fixes, épargne, investissement et provisions,
-  reste à vivre, budget variable, marge non affectée, dépenses variables, restant et
-  dépassements.
+- Budget variable mensuel par catégorie de dépense. Les charges fixes récurrentes, les dépenses
+  variables récurrentes, les crédits et les virements récurrents vers l’épargne sont
+  pré-calculés à part.
+- Vue du mois : revenus de référence, charges fixes, dépenses variables récurrentes, épargne,
+  investissement et provisions, reste à vivre, budget variable, marge non affectée, dépenses
+  variables, restant et dépassements.
 - Les prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des
   revenus bruts avant le reste à vivre : ils ne sont ni des charges fixes ni des dépenses
   variables.
@@ -69,8 +70,11 @@ financière. Il peut être changé avant le développement.
 - Reprise du budget du mois précédent ou d’un modèle.
 - Préparation du mois suivant.
 - Les récurrences de dépense peuvent être marquées comme charges fixes ou dépenses variables.
-- Les budgets existants sont convertis à l’affichage : les charges fixes sont déduites des
-  anciens montants, puis le prochain enregistrement fige le budget variable.
+  Dans les deux cas, elles sont déduites du reste à vivre avant le budget variable ; seules
+  les dépenses variables non récurrentes ou déjà enregistrées restent à budgéter par catégorie.
+- Les budgets existants sont convertis à l’affichage : les charges fixes et les dépenses
+  variables récurrentes sont déduites des anciens montants, puis le prochain enregistrement
+  fige le budget variable.
 - Les transferts vers l’épargne et les remboursements de crédit sont traités explicitement
   pour ne pas fausser le reste à dépenser.
 - Objectifs réglables : cible d’épargne de précaution en mois de dépenses, part mensuelle des

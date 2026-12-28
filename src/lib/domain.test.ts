@@ -723,7 +723,7 @@ describe("pré-calcul et budget variable", () => {
     expect(preview.investmentTotal).toBe(200);
     expect(preview.provisionTotal).toBe(100);
     expect(preview.variableTotal).toBe(200);
-    expect(preview.disposable).toBe(750);
+    expect(preview.disposable).toBe(550);
   });
 
   it("reprend le revenu prévu au plan quand aucun revenu n’est récurrent", () => {
@@ -741,7 +741,7 @@ describe("pré-calcul et budget variable", () => {
     const preview = budgetForecast(state, "2026-12");
     expect(preview.incomeSource).toBe("plan");
     expect(preview.referenceIncome).toBe(2500);
-    expect(preview.disposable).toBe(1250);
+    expect(preview.disposable).toBe(1050);
   });
 
   it("reprend les revenus reçus en dernier recours", () => {
@@ -822,11 +822,12 @@ describe("pré-calcul et budget variable", () => {
     expect(summary.legacyBudget).toBe(true);
     expect(summary.legacyAdjusted).toBe(true);
     expect(summary.fixedTotal).toBe(950);
-    expect(summary.rows.find((row) => row.category.id === 1)?.budget).toBe(250);
+    expect(summary.variableRecurringTotal).toBe(200);
+    expect(summary.rows.find((row) => row.category.id === 1)?.budget).toBe(50);
     expect(summary.rows.find((row) => row.category.id === 2)?.budget).toBe(100);
-    expect(summary.totalBudget).toBe(350);
+    expect(summary.totalBudget).toBe(150);
     expect(summary.totalSpent).toBe(0);
-    expect(summary.disposable).toBe(1250);
+    expect(summary.disposable).toBe(1050);
     expect(summary.margin).toBe(900);
   });
 
@@ -835,7 +836,7 @@ describe("pré-calcul et budget variable", () => {
     expect(summary.legacyBudget).toBe(false);
     expect(summary.legacyAdjusted).toBe(false);
     expect(summary.totalBudget).toBe(1300);
-    expect(summary.margin).toBe(-50);
+    expect(summary.margin).toBe(-250);
   });
 
   it("ne considère pas comme défini un budget absorbé par les charges fixes", () => {
@@ -888,6 +889,31 @@ describe("pré-calcul et budget variable", () => {
     expect(summary.fixedTotal).toBe(950);
     expect(summary.totalSpent).toBe(40);
     expect(summary.rows.find((row) => row.category.id === 2)?.spent).toBe(40);
+  });
+
+  it("déduit les dépenses variables récurrentes en amont du budget variable", () => {
+    const state = previewState();
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2000, fixedIncluded: false }];
+    state.recurrences = state.recurrences.map((item) =>
+      item.id === 3 ? { ...item, nextDate: "2027-01-06" } : item
+    );
+    state.transactions = [
+      transaction({
+        id: 20,
+        date: "2026-12-06",
+        label: "Courses",
+        amount: 50,
+        categoryId: 1,
+        recurrenceId: 3,
+      }),
+    ];
+
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.variableRecurringTotal).toBe(50);
+    expect(summary.totalSpent).toBe(0);
+    expect(summary.rows.find((row) => row.category.id === 1)?.spent).toBe(0);
+    expect(summary.disposable).toBe(700);
+    expect(summary.margin).toBe(700);
   });
 
   it("retire du budget variable une catégorie réservée aux remboursements de crédit", () => {
@@ -1033,7 +1059,7 @@ describe("pré-calcul et budget variable", () => {
     const forecast = budgetForecast(state, "2026-12");
     expect(forecast.withholdingTotal).toBe(300);
     expect(forecast.netIncome).toBe(1700);
-    expect(forecast.disposable).toBe(450);
+    expect(forecast.disposable).toBe(250);
     expect(forecast.incomeLines.length).toBeGreaterThan(0);
 
     const summary = budgetSummary(state, "2026-12");
@@ -1062,7 +1088,7 @@ describe("pré-calcul et budget variable", () => {
     const forecast = budgetForecast(state, "2027-01");
     expect(forecast.withholdingTotal).toBe(250);
     expect(forecast.netIncome).toBe(1750);
-    expect(forecast.disposable).toBe(500);
+    expect(forecast.disposable).toBe(250);
   });
 
   it("répartit l’épargne puis l’investissement avant le budget variable", () => {
@@ -1072,6 +1098,7 @@ describe("pré-calcul et budget variable", () => {
       investmentRate: 20,
       netIncome: 2000,
       fixedTotal: 500,
+      variableRecurringTotal: 0,
       provisionTotal: 100,
       variableBudget: 1000,
       emergencyBalance: 1000,
@@ -1089,6 +1116,26 @@ describe("pré-calcul et budget variable", () => {
     expect(goals.disposable).toBe(800);
   });
 
+  it("déduit les dépenses variables récurrentes avant les objectifs", () => {
+    const goals = computeBudgetGoals({
+      emergencyMonths: 6,
+      savingsRate: 10,
+      investmentRate: 20,
+      netIncome: 2000,
+      fixedTotal: 500,
+      variableRecurringTotal: 200,
+      provisionTotal: 100,
+      variableBudget: 800,
+      emergencyBalance: 1000,
+      savingsPlanned: 0,
+      investmentPlanned: 0,
+    });
+    expect(goals.emergencyMonthlyExpenses).toBe(1500);
+    expect(goals.savingsReserved).toBe(200);
+    expect(goals.investmentReserved).toBe(400);
+    expect(goals.disposable).toBe(600);
+  });
+
   it("arrête l’épargne de précaution une fois la cible atteinte", () => {
     const goals = computeBudgetGoals({
       emergencyMonths: 6,
@@ -1096,6 +1143,7 @@ describe("pré-calcul et budget variable", () => {
       investmentRate: 20,
       netIncome: 2000,
       fixedTotal: 500,
+      variableRecurringTotal: 0,
       provisionTotal: 100,
       variableBudget: 1000,
       emergencyBalance: 9500,
@@ -1116,6 +1164,7 @@ describe("pré-calcul et budget variable", () => {
       investmentRate: 50,
       netIncome: 1000,
       fixedTotal: 600,
+      variableRecurringTotal: 0,
       provisionTotal: 100,
       variableBudget: 200,
       emergencyBalance: 0,
@@ -1162,18 +1211,18 @@ describe("pré-calcul et budget variable", () => {
     expect(forecast.savingsTotal).toBe(150);
     expect(forecast.investmentTotal).toBe(200);
     expect(forecast.provisionTotal).toBe(100);
-    expect(forecast.disposable).toBe(600);
+    expect(forecast.disposable).toBe(400);
 
     const summary = budgetSummary(state, "2026-12");
-    expect(summary.goals.emergencyTarget).toBe(7500);
+    expect(summary.goals.emergencyTarget).toBe(8700);
     expect(summary.goals.emergencyBalance).toBe(1000);
     expect(summary.goals.savingsMonthlyGoal).toBe(200);
     expect(summary.goals.savingsReserved).toBe(200);
     expect(summary.goals.savingsTopUp).toBe(50);
     expect(summary.goals.investmentReserved).toBe(400);
     expect(summary.goals.investmentTopUp).toBe(200);
-    expect(summary.disposable).toBe(350);
-    expect(summary.margin).toBe(50);
+    expect(summary.disposable).toBe(150);
+    expect(summary.margin).toBe(-150);
   });
 
   it("mesure l’épargne de précaution sur les comptes d’épargne disponibles", () => {

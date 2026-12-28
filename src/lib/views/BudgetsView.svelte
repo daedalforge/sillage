@@ -247,8 +247,9 @@
           </div>
           {#if summary.legacyAdjusted}
             <p class="budget-preview-note">
-              Les charges fixes ont été retirées de vos anciens montants. Ajustez puis enregistrez
-              le budget pour conserver cette répartition.
+              Les charges fixes et les dépenses variables récurrentes ont été retirées de vos
+              anciens montants. Ajustez puis enregistrez le budget pour conserver cette
+              répartition.
             </p>
           {/if}
         {:else}
@@ -275,8 +276,8 @@
             </div>
             {#if summary.legacyAdjusted}
               <span>
-                Les charges fixes ont été retirées de vos anciens montants ; il ne restait aucun
-                budget variable.
+                Les charges fixes et les dépenses variables récurrentes ont été retirées de vos
+                anciens montants ; il ne restait aucun budget variable.
               </span>
             {/if}
           </div>
@@ -297,12 +298,12 @@
               </h2>
               <p class="section-sub">
                 {#if forecast.withholdingTotal > 0}
-                  Revenus bruts, prélèvements, charges fixes, épargne, investissement et
-                  provisions : le détail de ce qui reste à vivre.
+                  Revenus bruts, prélèvements, charges fixes, dépenses variables récurrentes,
+                  épargne, investissement et provisions : le détail de ce qui reste à vivre.
                 {:else}
-                  Charges fixes, épargne, investissement et provisions calculés depuis vos
-                  récurrences, vos crédits et vos objectifs. Le budget variable se répartit à
-                  partir de ce reste à vivre.
+                  Charges fixes, dépenses variables récurrentes, épargne, investissement et
+                  provisions calculés depuis vos récurrences, vos crédits et vos objectifs. Le
+                  budget variable se répartit à partir de ce reste à vivre.
                 {/if}
               </p>
             </div>
@@ -351,6 +352,14 @@
                   : formatMoney(0)}
               </strong>
             </div>
+            <div class="budget-waterfall-row">
+              <span>Dépenses variables récurrentes</span>
+              <strong>
+                {forecast.variableTotal > 0
+                  ? `−${formatMoney(forecast.variableTotal)}`
+                  : formatMoney(0)}
+              </strong>
+            </div>
             <div class="budget-waterfall-row budget-waterfall-row--total">
               <span>Reste à vivre</span>
               <strong class:text-danger={summary.disposable < 0}>
@@ -390,8 +399,8 @@
           {/if}
           {#if forecast.variableTotal > 0}
             <p class="budget-preview-note">
-              {formatMoney(forecast.variableTotal)} de dépenses variables récurrentes sont déjà prévues
-              ce mois-ci.
+              {formatMoney(forecast.variableTotal)} de dépenses variables récurrentes sont déduites
+              du reste à vivre avant le budget variable.
             </p>
           {/if}
 
@@ -523,7 +532,8 @@
           </div>
           <p class="goal-meta">
             {formatNumber(summary.goals.emergencyMonths, 0)} mois de
-            {formatMoney(summary.goals.emergencyMonthlyExpenses)} (charges fixes + budget variable).
+            {formatMoney(summary.goals.emergencyMonthlyExpenses)} (charges fixes + dépenses
+            variables récurrentes + budget variable).
             {#if summary.goals.emergencyReached}
               Objectif atteint.
             {:else}

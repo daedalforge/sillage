@@ -432,6 +432,7 @@ export interface BudgetGoalInput {
   investmentRate: number;
   netIncome: number;
   fixedTotal: number;
+  variableRecurringTotal: number;
   provisionTotal: number;
   variableBudget: number;
   emergencyBalance: number;
@@ -474,6 +475,7 @@ export interface BudgetSummary {
   withholdingTotal: number;
   withholdingRows: BudgetWithholdingRow[];
   fixedTotal: number;
+  variableRecurringTotal: number;
   savingsTotal: number;
   investmentTotal: number;
   provisionTotal: number;
@@ -494,7 +496,9 @@ export interface BudgetSummary {
 }
 
 export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
-  const emergencyMonthlyExpenses = round2(input.fixedTotal + input.variableBudget);
+  const emergencyMonthlyExpenses = round2(
+    input.fixedTotal + input.variableRecurringTotal + input.variableBudget
+  );
   const emergencyTarget = round2(input.emergencyMonths * emergencyMonthlyExpenses);
   const emergencyBalance = round2(input.emergencyBalance);
   const emergencyRemaining = round2(Math.max(0, emergencyTarget - emergencyBalance));
@@ -507,7 +511,13 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
   const emergencyReached =
     emergencyTarget <= 0 || emergencyBalance >= emergencyTarget - 0.005;
   const availableBeforeSavings = round2(
-    Math.max(0, input.netIncome - input.fixedTotal - input.provisionTotal)
+    Math.max(
+      0,
+      input.netIncome -
+        input.fixedTotal -
+        input.variableRecurringTotal -
+        input.provisionTotal
+    )
   );
   const savingsMonthlyGoal = round2(
     input.savingsRate > 0 && !emergencyReached
@@ -523,7 +533,11 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
   const investmentAvailable = round2(
     Math.max(
       0,
-      input.netIncome - input.fixedTotal - input.provisionTotal - savingsReserved
+      input.netIncome -
+        input.fixedTotal -
+        input.variableRecurringTotal -
+        input.provisionTotal -
+        savingsReserved
     )
   );
   const investmentMonthlyGoal = round2((input.investmentRate / 100) * input.netIncome);
@@ -542,6 +556,7 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
   const disposable = round2(
     input.netIncome -
       input.fixedTotal -
+      input.variableRecurringTotal -
       input.provisionTotal -
       savingsReserved -
       investmentReserved
@@ -617,13 +632,13 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
   const monthPlan = state.monthPlans.find((plan) => plan.month === month);
   const legacyBudget = monthPlan?.fixedIncluded ?? true;
 
-  const fixedByCategory = new Map<number, number>();
+  const legacyDeductions = new Map<number, number>();
   if (legacyBudget) {
-    for (const line of forecast.fixedLines) {
+    for (const line of [...forecast.fixedLines, ...forecast.variableLines]) {
       if (line.categoryId == null) continue;
-      fixedByCategory.set(
+      legacyDeductions.set(
         line.categoryId,
-        round2((fixedByCategory.get(line.categoryId) || 0) + line.amount)
+        round2((legacyDeductions.get(line.categoryId) || 0) + line.amount)
       );
     }
   }
@@ -650,11 +665,7 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     ) {
       continue;
     }
-    if (
-      recurrence &&
-      recurrence.kind === "expense" &&
-      (recurrence.fixed || recurrence.creditId != null)
-    ) {
+    if (recurrence && recurrence.kind === "expense") {
       continue;
     }
     totalSpent += transaction.amount;
@@ -671,10 +682,10 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
   );
   const rows: BudgetCategoryRow[] = expenseCategories.map((category) => {
     const rawBudget = round2(rawBudgetMap.get(category.id) || 0);
-    const fixedForCategory = legacyBudget
-      ? round2(fixedByCategory.get(category.id) || 0)
+    const legacyDeduction = legacyBudget
+      ? round2(legacyDeductions.get(category.id) || 0)
       : 0;
-    const budget = round2(Math.max(0, rawBudget - fixedForCategory));
+    const budget = round2(Math.max(0, rawBudget - legacyDeduction));
     const spent = round2(spentMap.get(category.id) || 0);
     const remaining = round2(budget - spent);
     const percent = budget > 0 ? (spent / budget) * 100 : spent > 0 ? 100 : 0;
@@ -693,7 +704,7 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
   const overCategories = rows.filter((row) => row.over);
   const legacyAdjusted =
     legacyBudget &&
-    Array.from(fixedByCategory).some(
+    Array.from(legacyDeductions).some(
       ([categoryId, fixed]) => fixed > 0 && (rawBudgetMap.get(categoryId) || 0) > 0
     );
   const percent =
@@ -715,6 +726,7 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     investmentRate: state.settings.investmentRate,
     netIncome,
     fixedTotal: forecast.fixedTotal,
+    variableRecurringTotal: forecast.variableTotal,
     provisionTotal: forecast.provisionTotal,
     variableBudget: totalBudget,
     emergencyBalance: emergencySavingsBalance(state),
@@ -733,6 +745,7 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     withholdingTotal: forecast.withholdingTotal,
     withholdingRows,
     fixedTotal: forecast.fixedTotal,
+    variableRecurringTotal: forecast.variableTotal,
     savingsTotal: forecast.savingsTotal,
     investmentTotal: forecast.investmentTotal,
     provisionTotal: forecast.provisionTotal,
@@ -1097,7 +1110,12 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     variableLines,
     variableTotal,
     disposable: round2(
-      netIncome - fixedTotal - savingsTotal - investmentTotal - provisionTotal
+      netIncome -
+        fixedTotal -
+        variableTotal -
+        savingsTotal -
+        investmentTotal -
+        provisionTotal
     ),
     hasData,
   };

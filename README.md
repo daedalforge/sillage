@@ -19,22 +19,26 @@ bancaire et aucune synchronisation ne sont nécessaires.
   hebdomadaire, mensuel, trimestriel ou annuel, une prochaine échéance et une date de fin
   facultative. Les échéances sont confirmées dans la vue avant d’être inscrites dans le journal ;
   une récurrence peut être mise en pause, modifiée ou supprimée sans toucher aux opérations déjà
-  enregistrées. Une dépense récurrente peut être marquée comme charge fixe ou dépense variable
-  pour le calcul du reste à vivre et la séparation du budget variable. Une récurrence peut
-  aussi être créée directement depuis une opération déjà saisie : ses champs sont repris et
+  enregistrées. Une dépense récurrente peut être marquée comme charge fixe ou dépense variable ;
+  dans les deux cas elle est pré-calculée avant le budget variable. Une récurrence peut aussi
+  être créée directement depuis une opération déjà saisie : ses champs sont repris et
   l’opération d’origine y est rattachée sans être dupliquée. De même, une opération déjà
   enregistrée à la date d’une échéance est rattachée automatiquement à sa récurrence : elle
-  n’est ni proposée une seconde fois ni comptée dans les dépenses variables si la récurrence
-  est une charge fixe.
+  n’est ni proposée une seconde fois ni comptée dans le budget variable, quel que soit le type
+  de la récurrence.
 - **Budgets** : budget variable par catégorie, dépenses variables, reste à dépenser,
   dépassements, préparation du mois suivant, reprise du mois précédent. Les charges fixes
-  récurrentes, les crédits, l’épargne automatique et les provisions sont pré-calculés à partir
-  des récurrences et des crédits pour donner le reste à vivre et la marge non affectée. Les
-  prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des revenus
-  bruts avant ce calcul : ils ne sont ni des charges fixes ni des dépenses variables. Une
-  catégorie utilisée uniquement par des remboursements de crédit est une charge fixe : elle ne
-  porte pas de budget variable. Les anciens budgets, qui mélangeaient charges fixes et dépenses
-  variables, sont convertis à l’affichage ; un enregistrement fige la nouvelle répartition.
+  récurrentes, les dépenses variables récurrentes, les crédits, l’épargne automatique et les
+  provisions sont pré-calculés à partir des récurrences et des crédits pour donner le reste à
+  vivre et la marge non affectée. Les dépenses variables récurrentes sont donc déduites avant
+  le budget variable et ne sont plus comptées dans les dépenses par catégorie : le budget
+  variable ne garde que les dépenses que l’on peut encore ajuster. Les prélèvements sur revenu
+  (cotisations sociales, retenue à la source) sont déduits des revenus bruts avant ce calcul :
+  ils ne sont ni des charges fixes ni des dépenses variables. Une catégorie utilisée uniquement
+  par des remboursements de crédit est une charge fixe : elle ne porte pas de budget variable.
+  Les anciens budgets, qui mélangeaient charges fixes, dépenses variables récurrentes et
+  dépenses variables, sont convertis à l’affichage ; un enregistrement fige la nouvelle
+  répartition.
 - **Objectifs** : dans les réglages, une cible d’épargne de précaution en mois de dépenses et
   une part des revenus nets à épargner chaque mois, ainsi qu’un objectif d’investissement en
   pourcentage des revenus nets. L’épargne de précaution est réservée avant l’investissement,

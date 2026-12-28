@@ -66,6 +66,7 @@
       investmentRate: data.settings.investmentRate,
       netIncome: round2(localReference - plannedWithholding),
       fixedTotal: summary.fixedTotal,
+      variableRecurringTotal: summary.variableRecurringTotal,
       provisionTotal: summary.provisionTotal,
       variableBudget: round2(plannedTotal),
       emergencyBalance: summary.goals.emergencyBalance,
@@ -126,8 +127,8 @@
 
     {#if summary.legacyAdjusted}
       <p class="form-help">
-        Les charges fixes ont été retirées de vos anciens montants pour afficher le budget
-        variable. Enregistrez pour conserver cette répartition.
+        Les charges fixes et les dépenses variables récurrentes ont été retirées de vos anciens
+        montants pour afficher le budget variable. Enregistrez pour conserver cette répartition.
       </p>
     {/if}
 
@@ -148,6 +149,10 @@
         <div><span>Prélèvements sur revenu</span><strong>{plannedWithholding > 0 ? `−${formatMoney(plannedWithholding)}` : formatMoney(0)}</strong></div>
       {/if}
       <div><span>Charges fixes</span><strong>{formatMoney(summary.fixedTotal)}</strong></div>
+      <div>
+        <span>Dépenses variables récurrentes</span>
+        <strong>{formatMoney(summary.variableRecurringTotal)}</strong>
+      </div>
       <div><span>Épargne de précaution</span><strong>{formatMoney(localGoals.savingsReserved)}</strong></div>
       <div><span>Investissement</span><strong>{formatMoney(localGoals.investmentReserved)}</strong></div>
       <div><span>Provisions</span><strong>{formatMoney(summary.provisionTotal)}</strong></div>
@@ -181,8 +186,9 @@
     <section class="form-section">
       <h3>Dépenses variables prévues</h3>
       <p class="section-sub">
-        Les charges fixes, crédits compris, sont calculées à partir des récurrences et des crédits.
-        Un montant à zéro retire la catégorie du suivi budgétaire.
+        Les charges fixes, crédits compris, et les dépenses variables récurrentes sont calculées à
+        partir des récurrences et des crédits, puis déduites du reste à vivre. Un montant à zéro
+        retire la catégorie du suivi budgétaire.
       </p>
       <div class="budget-form-list">
         {#each rows as row (row.categoryId)}
