@@ -1781,7 +1781,7 @@ fn current_week_start() -> String {
 
 fn demo_shopping_state() -> ShoppingState {
     let week_start = current_week_start();
-    let products = vec![
+    let mut products = vec![
         ShoppingProduct {
             id: 1,
             name: "Café en grains 500 g".to_string(),
@@ -1945,6 +1945,10 @@ fn demo_shopping_state() -> ShoppingState {
             safety: 1.0,
         },
     ];
+    // Le seuil de sécurité dérive de la consommation mensuelle (10 %).
+    for product in &mut products {
+        product.safety = product.consumption / 10.0;
+    }
     let lots = vec![
         (
             1,

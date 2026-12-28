@@ -148,6 +148,7 @@ export interface ShoppingProduct {
   unit: string;
   unitPlural: string;
   consumption: number;
+  /** Seuil dérivé de la consommation mensuelle ; conservé pour le stockage. */
   safety: number;
 }
 

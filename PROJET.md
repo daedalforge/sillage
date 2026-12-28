@@ -125,8 +125,10 @@ financière. Il peut être changé avant le développement.
 - Produits du quotidien en trois familles : alimentation, hygiène et maison.
 - Lots par enseigne : chaque lot porte une quantité, un prix unitaire et une date d’achat.
   Le stock, la valeur du stock et le prix moyen d’un produit sont calculés à partir des lots.
-- Consommation prévue et seuil de sécurité par produit. Le besoin du mois additionne les deux,
-  retire le stock et arrondit à l’unité supérieure.
+- Consommation prévue par produit ; le seuil de sécurité est calculé automatiquement à 10 % de
+  cette consommation. Le besoin du mois additionne les deux, retire le stock et arrondit à
+  l’unité supérieure. Le statut d’un produit est « rupture » à stock nul, « sous le seuil »
+  quand le stock est inférieur au seuil, et « stock suffisant » sinon.
 - Plan d’achats mensuel : meilleur prix unitaire connu par enseigne, budget courses, lignes
   incluses ou exclues et quantités ajustables. Les achats sont regroupés par enseigne.
 - Recettes maison avec ingrédients, portions et coût par portion. Les menus se planifient par

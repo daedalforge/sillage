@@ -17,7 +17,7 @@ export interface StorePrice {
 }
 
 export interface ShoppingStatus {
-  key: "rupture" | "low" | "need" | "ok";
+  key: "rupture" | "low" | "ok";
   label: string;
 }
 
@@ -193,16 +193,19 @@ export function averageUnitPrice(state: ShoppingState, productId: number): numbe
   return stockValueOf(state, productId) / stock;
 }
 
+export function safetyThreshold(product: Pick<ShoppingProduct, "consumption">): number {
+  return product.consumption / 10;
+}
+
 export function needOf(state: ShoppingState, product: ShoppingProduct): number {
-  const raw = product.consumption + product.safety - stockOf(state, product.id);
+  const raw = product.consumption + safetyThreshold(product) - stockOf(state, product.id);
   return Math.max(0, Math.ceil(raw - 1e-9));
 }
 
 export function statusOf(state: ShoppingState, product: ShoppingProduct): ShoppingStatus {
   const stock = stockOf(state, product.id);
   if (stock <= 0) return { key: "rupture", label: "Rupture" };
-  if (stock < product.safety) return { key: "low", label: "Sous le seuil" };
-  if (needOf(state, product) > 0) return { key: "need", label: "À acheter" };
+  if (stock < safetyThreshold(product)) return { key: "low", label: "Sous le seuil" };
   return { key: "ok", label: "Stock suffisant" };
 }
 
@@ -507,7 +510,7 @@ export function shoppingStats(state: ShoppingState): ShoppingStats {
     const stock = stockOf(state, product.id);
     stockValue += stockValueOf(state, product.id);
     if (stock <= 0) ruptureCount += 1;
-    else if (stock < product.safety) lowCount += 1;
+    else if (stock < safetyThreshold(product)) lowCount += 1;
     if (needOf(state, product) > 0) toBuyCount += 1;
   }
   return {

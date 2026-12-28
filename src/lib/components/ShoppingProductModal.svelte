@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Trash, X } from "@lucide/svelte";
   import { formatNumber, parseAmount } from "../domain";
-  import { pluralizeUnitName } from "../shopping";
+  import { formatQuantity, pluralizeUnitName } from "../shopping";
   import { app, closeModal, showToast, updateShopping } from "../store.svelte";
   import type { ShoppingCategory } from "../types";
   import BaseModal from "./BaseModal.svelte";
@@ -26,10 +26,10 @@
   let category = $state<ShoppingCategory>(product?.category ?? "food");
   let unit = $state(product?.unit ?? data.settings.shoppingUnits[0] ?? "");
   let consumption = $state(product ? formatNumber(product.consumption, 2) : "1");
-  let safety = $state(product ? formatNumber(product.safety, 2) : "1");
   let error = $state("");
 
   const unitPlural = $derived(pluralizeUnitName(unit));
+  const safety = $derived((parseAmount(consumption) ?? 0) / 10);
   const unitChoices = $derived.by(() => {
     const choices = [...data.settings.shoppingUnits];
     if (unit && !choices.includes(unit)) choices.push(unit);
@@ -54,13 +54,8 @@
       return;
     }
     const parsedConsumption = parseAmount(consumption);
-    const parsedSafety = parseAmount(safety);
     if (parsedConsumption === null || parsedConsumption < 0) {
       error = "La consommation doit être un nombre positif.";
-      return;
-    }
-    if (parsedSafety === null || parsedSafety < 0) {
-      error = "Le seuil doit être un nombre positif.";
       return;
     }
     if (usedByRecipes.length > 0 && category !== "food") {
@@ -75,7 +70,7 @@
         unit: trimmedUnit,
         unitPlural: pluralizeUnitName(trimmedUnit),
         consumption: parsedConsumption,
-        safety: parsedSafety,
+        safety: parsedConsumption / 10,
       };
       if (productId) {
         const target = next.products.find((item) => item.id === productId);
@@ -166,12 +161,18 @@
       <label class="field">
         <span>Seuil de sécurité</span>
         <span class="input-suffix">
-          <input type="text" inputmode="decimal" required bind:value={safety} aria-label="Seuil de sécurité" />
-          <span>unités</span>
+          <input
+            type="text"
+            readonly
+            value={formatQuantity(safety)}
+            aria-label="Seuil de sécurité calculé"
+          />
+          <span>{safety > 1 ? unitPlural : unit || "unités"}</span>
         </span>
       </label>
     </div>
     <p class="form-help">
+      Le seuil de sécurité est calculé automatiquement : 10 % de la consommation mensuelle.
       Le besoin du mois additionne la consommation et le seuil, puis retire le stock de tous les lots.
     </p>
 

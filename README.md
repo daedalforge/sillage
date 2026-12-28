@@ -53,7 +53,9 @@ bancaire et aucune synchronisation ne sont nécessaires.
   précaution, puis l’investissement avec ce qui reste. Les comptes d’épargne disponibles
   mesurent la progression, sans double compte des virements récurrents.
 - **Shopping** : stock des produits du quotidien (alimentation, hygiène, maison), lots par
-  enseigne avec quantité et prix unitaire, valeur du stock, prix moyen et seuil de sécurité.
+  enseigne avec quantité et prix unitaire, valeur du stock, prix moyen et seuil de sécurité
+  calculé à 10 % de la consommation mensuelle. Le statut signale une rupture, un stock sous
+  le seuil ou un stock suffisant.
   Le plan du mois calcule le besoin, retient le prix le plus bas connu par enseigne et le
   compare au budget courses. Les menus hebdomadaires reposent sur des recettes maison :
   l’application calcule les ingrédients manquants, indique quoi acheter et où au meilleur prix,

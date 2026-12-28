@@ -36,7 +36,7 @@
   const overBudget = $derived(summary.total > summary.budget);
   const ratio = $derived(Math.min(100, Math.max(0, summary.ratio)));
   const monthName = $derived(formatMonthLong(month));
-  const statusOrder = { rupture: 0, low: 1, need: 2, ok: 3 };
+  const statusOrder = { rupture: 0, low: 1, ok: 2 };
   const priority = $derived(
     summary.rows
       .slice()

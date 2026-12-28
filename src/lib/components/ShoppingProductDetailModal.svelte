@@ -4,9 +4,11 @@
   import {
     averageUnitPrice,
     coverageLabel,
+    formatQuantity,
     needOf,
     quantityLabel,
     recommendation,
+    safetyThreshold,
     shoppingCategoryLabel,
     statusOf,
     stockOf,
@@ -56,7 +58,7 @@
         <div class="shop-fact">
           <span>Stock actuel</span>
           <strong>{quantityLabel(product, stock)}</strong>
-          <small>{status?.label} · seuil {quantityLabel(product, product.safety)}</small>
+          <small>{status?.label} · seuil {quantityLabel(product, safetyThreshold(product))}</small>
         </div>
         <div class="shop-fact">
           <span>Consommation</span>
@@ -80,7 +82,7 @@
           <p class="eyebrow">Besoin du mois</p>
           <strong>{need > 0 ? quantityLabel(product, need) : "Stock suffisant"}</strong>
           <p>
-            {product.consumption} conso. + {product.safety} seuil − {stock} en stock
+            {formatQuantity(product.consumption)} conso. + {formatQuantity(safetyThreshold(product))} seuil − {formatQuantity(stock)} en stock
             {#if need === 0} · aucun achat nécessaire{/if}
           </p>
         </div>

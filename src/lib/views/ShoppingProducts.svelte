@@ -24,7 +24,7 @@
   import { openModal } from "../store.svelte";
   import type { ShoppingCategory, ShoppingState } from "../types";
 
-  type StatusFilter = "all" | "need" | "low" | "rupture" | "ok";
+  type StatusFilter = "all" | "low" | "rupture" | "ok";
 
   let { shopping }: { shopping: ShoppingState } = $props();
 
@@ -44,7 +44,6 @@
       const matchesCategory = categoryFilter === "all" || product.category === categoryFilter;
       const matchesStatus =
         statusFilter === "all" ||
-        (statusFilter === "need" && needOf(shopping, product) > 0) ||
         (statusFilter === "low" && status.key === "low") ||
         (statusFilter === "rupture" && status.key === "rupture") ||
         (statusFilter === "ok" && status.key === "ok");
@@ -123,7 +122,6 @@
         <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />
         <select bind:value={statusFilter}>
           <option value="all">Tous les statuts</option>
-          <option value="need">À acheter</option>
           <option value="low">Sous le seuil</option>
           <option value="rupture">Ruptures</option>
           <option value="ok">Stock suffisant</option>
@@ -160,6 +158,7 @@
               <th scope="col" class="num">Stock</th>
               <th scope="col" class="num">Couverture</th>
               <th scope="col" class="num">Prix moyen</th>
+              <th scope="col" class="num">Besoin par mois</th>
               <th scope="col" class="num">Besoin</th>
               <th scope="col">Statut</th>
               <th scope="col"><span class="sr-only">Action</span></th>
@@ -205,6 +204,13 @@
                       {formatMoney(average, 2)}
                       <small>par {product.unit}</small>
                     </span>
+                  {/if}
+                </td>
+                <td class="num">
+                  {#if average === null || need <= 0}
+                    <span class="shop-cell-muted">—</span>
+                  {:else}
+                    <span class="shop-unit-price">{formatMoney(average * need, 2)}</span>
                   {/if}
                 </td>
                 <td class="num">

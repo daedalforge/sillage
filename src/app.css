@@ -6437,11 +6437,6 @@ svg {
       background: var(--warning-soft);
     }
 
-    .shop-pill--need {
-      color: var(--forest);
-      background: #e8f0e6;
-    }
-
     .shop-pill--ok {
       color: #255d40;
       background: var(--positive-soft);
