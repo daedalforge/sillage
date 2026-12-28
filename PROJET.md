@@ -164,6 +164,8 @@ Ces éléments peuvent devenir des versions suivantes sans changer le modèle de
 Les captures de la maquette sont dans [`maquette/captures/`](maquette/captures/).
 Maquette de validation du panneau Épargne et investissement (budget fixé, recommandation sur les
 seuls objectifs) : [`maquette/epargne-investissement.html`](maquette/epargne-investissement.html).
+Maquette de validation de la section Shopping (stock, lots par enseigne et prévision des achats
+du mois) : [`maquette/shopping.html`](maquette/shopping.html).
 
 ## 5. Direction technique recommandée
 
