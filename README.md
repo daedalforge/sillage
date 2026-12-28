@@ -64,6 +64,14 @@ bancaire et aucune synchronisation ne sont nécessaires.
   hebdomadaire** calcule les besoins de consommation et de menus sur exactement 7 jours à
   partir d’une date de début (aujourd’hui par défaut, semaine glissante), puis regroupe les
   achats par enseigne dans un seul document.
+  Le stock fonctionne comme un **journal d’événements append-only** : un achat, un repas validé,
+  une consommation, une perte, un inventaire ou une mise à zéro crée un événement par produit.
+  La quantité d’un lot est toujours la somme de ses événements ; une annulation ajoute une
+  écriture inverse au lieu de supprimer l’historique. Un repas se valide avec ses portions
+  réellement consommées (par repas ou pour la journée) et déduit les ingrédients par DLC la plus
+  proche, sans jamais rendre un stock négatif. Un lot peut être jeté en totalité depuis sa ligne,
+  et le stock d’un produit peut être mis à zéro. La validation d’un bon de commande enregistre un
+  achat par ligne chiffrée.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde
@@ -310,5 +318,8 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 - Les budgets variables sont mensuels ; les reports automatiques entre mois ne sont pas gérés.
 - Les charges fixes annuelles ou trimestrielles ne sont pas encore lissées et un mois non
   enregistré suit les récurrences actuelles.
-- Le stock Shopping est saisi manuellement : aucun code-barres, aucune connexion à une enseigne
-  et aucune synchronisation des prix. Les prix retenus sont ceux des lots enregistrés.
+- Le stock Shopping n’est pas connecté à un code-barres, à une enseigne ou à une caisse : aucun
+  prix n’est synchronisé et les prix retenus sont ceux des lots enregistrés. Toute quantité
+  passe par un événement (achat, repas, consommation, perte, inventaire, mise à zéro), ce qui
+  interdit une correction silencieuse. Lorsqu’un bon de commande contient des lignes sans prix
+  connu, ces lignes ne sont pas réceptionnées tant qu’un prix n’a pas été renseigné.

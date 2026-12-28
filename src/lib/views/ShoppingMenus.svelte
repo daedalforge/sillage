@@ -1,34 +1,45 @@
 <script lang="ts">
   import {
     ChefHat,
+    Check,
     ChevronLeft,
     ChevronRight,
     CircleCheck,
     Copy,
     Plus,
+    RotateCcw,
     Scale,
     Sparkles,
     TriangleExclamationPoint,
     Users,
+    X,
   } from "@lucide/svelte";
   import { formatMoney, plural } from "../domain";
   import {
+    MENU_MEALS,
+    formatQuantity,
     getMenuCoverage,
     getMenuSummary,
     groupMenuGapsByStore,
     menuSlotFor,
+    menuSlotStatusLabel,
+    planMenuDayConsumption,
     quantityLabel,
     recipeCost,
     recipeCostPerPortion,
     recipeKindLabel,
     recipeUsageCount,
+    reopenMenuSlot,
+    skipMenuSlot,
     storeColor,
+    validateMenuDay,
     weekDaysFor,
     weekRangeLabel,
     weekShift,
+    weekStartOf,
   } from "../shopping";
-  import { openModal, showToast } from "../store.svelte";
-  import type { MenuMeal, ShoppingState } from "../types";
+  import { app, openModal, showToast, updateShopping } from "../store.svelte";
+  import type { MenuMeal, MenuSlot, ShoppingState } from "../types";
 
   let {
     shopping,
@@ -48,6 +59,31 @@
   const groups = $derived(groupMenuGapsByStore(gaps));
   const days = $derived(weekDaysFor(weekStart));
   const weekLabel = $derived(weekRangeLabel(weekStart));
+  const today = $derived(app.data!.today);
+  const currentWeek = $derived(weekStart === weekStartOf(today));
+  const todayIndex = $derived(days.find((day) => day.iso === today)?.index ?? -1);
+  const overdueCount = $derived.by(() => {
+    if (!currentWeek) return 0;
+    let count = 0;
+    for (const day of days) {
+      if (day.iso >= today) continue;
+      for (const meal of MENU_MEALS) {
+        const slot = menuSlotFor(shopping, weekStart, day.index, meal);
+        if (
+          slot &&
+          slot.status === "planned" &&
+          shopping.recipes.some((recipe) => recipe.id === slot.recipeId)
+        ) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  });
+
+  function mealName(meal: MenuMeal): string {
+    return meal === "breakfast" ? "Matin" : meal === "lunch" ? "Midi" : "Soir";
+  }
 
   function dayCost(dayIndex: number): number {
     let total = 0;
@@ -58,6 +94,98 @@
       if (recipe) total += recipeCost(shopping, recipe);
     }
     return total;
+  }
+
+  async function skipMeal(dayIndex: number, meal: MenuMeal): Promise<void> {
+    let failure = "";
+    const ok = await updateShopping((next) => {
+      if (!skipMenuSlot(next, weekStart, dayIndex, meal)) {
+        failure = "Ce repas n’est plus à venir.";
+      }
+    });
+    if (!ok) return;
+    if (failure) {
+      showToast(failure);
+      return;
+    }
+    showToast("Repas marqué comme sauté.");
+  }
+
+  async function reopenMeal(dayIndex: number, meal: MenuMeal): Promise<void> {
+    let failure = "";
+    let restored = false;
+    const ok = await updateShopping((next) => {
+      const result = reopenMenuSlot(next, weekStart, dayIndex, meal, {
+        date: app.data!.today,
+      });
+      if (!result.ok) {
+        failure = "Ce repas n’a pas pu être rouvert.";
+        return;
+      }
+      restored = result.events.length > 0;
+    });
+    if (!ok) return;
+    if (failure) {
+      showToast(failure);
+      return;
+    }
+    showToast(restored ? "Repas rouvert, stock restauré." : "Repas rouvert.");
+  }
+
+  function todaySlots(): MenuSlot[] {
+    if (!currentWeek || todayIndex < 0) return [];
+    const result: MenuSlot[] = [];
+    for (const meal of MENU_MEALS) {
+      const slot = menuSlotFor(shopping, weekStart, todayIndex, meal);
+      if (
+        slot &&
+        slot.status === "planned" &&
+        shopping.recipes.some((recipe) => recipe.id === slot.recipeId)
+      ) {
+        result.push(slot);
+      }
+    }
+    return result;
+  }
+
+  async function validateToday(): Promise<void> {
+    if (!currentWeek || todayIndex < 0) return;
+    const slots = todaySlots();
+    if (slots.length === 0) {
+      showToast("Aucun repas à valider aujourd’hui.");
+      return;
+    }
+    const shortageCount = planMenuDayConsumption(shopping, weekStart, todayIndex).shortages.length;
+    const allowMissing =
+      shortageCount > 0 &&
+      window.confirm(
+        "Certains ingrédients manquent en stock. Valider la journée en déduisant uniquement le stock disponible ?"
+      );
+    if (shortageCount > 0 && !allowMissing) return;
+
+    let failure = "";
+    let validated = 0;
+    const ok = await updateShopping((next) => {
+      const result = validateMenuDay(next, weekStart, todayIndex, {
+        date: app.data!.today,
+        allowMissing,
+      });
+      if (!result.ok) {
+        failure = result.error ?? "La journée n’a pas pu être validée.";
+        return;
+      }
+      validated = result.validated;
+    });
+    if (!ok) return;
+    if (failure) {
+      showToast(failure);
+      return;
+    }
+    showToast(
+      validated > 0
+        ? `Journée validée : ${validated} repas, stock mis à jour.`
+        : "Aucun repas à valider aujourd’hui."
+    );
   }
 
   async function copyList(): Promise<void> {
@@ -106,12 +234,14 @@
 <div class="shop-panel">
   <div class="stat-strip" aria-label="Statistiques des menus">
     <div class="stat">
-      <span>Repas planifiés</span>
+      <span>Repas au menu</span>
       <strong>{summary.plannedCount}</strong>
-      <small>sur {summary.totalSlots} créneaux</small>
+      <small>
+        {summary.doneCount} fait{plural(summary.doneCount, "", "s")} · {summary.remainingCount} à venir
+      </small>
     </div>
     <div class="stat">
-      <span>Coût de la semaine</span>
+      <span>Coût restant</span>
       <strong>{formatMoney(summary.totalCost, 2)}</strong>
       <small>au meilleur prix</small>
     </div>
@@ -142,9 +272,26 @@
               <ChevronRight size={14} strokeWidth={1.8} aria-hidden="true" />
             </button>
           </div>
-          <p class="shop-panel-sub">Choisissez un repas pour changer de recette. Le stock et les prix s’ajustent tout de suite.</p>
+          <p class="shop-panel-sub">
+            Planifier ne modifie pas le stock. Chaque repas validé crée un événement
+            par ingrédient et déduit les lots par DLC la plus proche.
+          </p>
+          {#if overdueCount > 0}
+            <p class="form-help">
+              {overdueCount} repas passé{overdueCount > 1 ? "s" : ""} {overdueCount > 1 ? "restent" : "reste"}
+              à confirmer et {overdueCount > 1 ? "sont" : "est"} encore compté{overdueCount > 1 ? "s" : ""}
+              dans les besoins.
+            </p>
+          {/if}
         </div>
-        <span class="result-count">{summary.plannedCount} repas sur {summary.totalSlots}</span>
+        <div class="shop-menu-head-actions">
+          {#if currentWeek && todayIndex >= 0}
+            <button class="btn btn--soft btn--sm" type="button" onclick={() => void validateToday()}>
+              <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />Valider la journée
+            </button>
+          {/if}
+          <span class="result-count">{summary.plannedCount} repas sur {summary.totalSlots}</span>
+        </div>
       </div>
 
       <div class="table-wrap shop-table-wrap">
@@ -160,12 +307,12 @@
           </thead>
           <tbody>
             {#each days as day (day.iso)}
-              {@const breakfast = menuSlotFor(shopping, weekStart, day.index, "breakfast")}
-              {@const lunch = menuSlotFor(shopping, weekStart, day.index, "lunch")}
-              {@const dinner = menuSlotFor(shopping, weekStart, day.index, "dinner")}
-              {@const breakfastRecipe = breakfast ? shopping.recipes.find((item) => item.id === breakfast.recipeId) : undefined}
-              {@const lunchRecipe = lunch ? shopping.recipes.find((item) => item.id === lunch.recipeId) : undefined}
-              {@const dinnerRecipe = dinner ? shopping.recipes.find((item) => item.id === dinner.recipeId) : undefined}
+              {@const breakfastSlot = menuSlotFor(shopping, weekStart, day.index, "breakfast")}
+              {@const lunchSlot = menuSlotFor(shopping, weekStart, day.index, "lunch")}
+              {@const dinnerSlot = menuSlotFor(shopping, weekStart, day.index, "dinner")}
+              {@const breakfastRecipe = breakfastSlot ? shopping.recipes.find((item) => item.id === breakfastSlot.recipeId) : undefined}
+              {@const lunchRecipe = lunchSlot ? shopping.recipes.find((item) => item.id === lunchSlot.recipeId) : undefined}
+              {@const dinnerRecipe = dinnerSlot ? shopping.recipes.find((item) => item.id === dinnerSlot.recipeId) : undefined}
               <tr>
                 <td>
                   <div class="shop-menu-day">
@@ -173,29 +320,80 @@
                     <span>{day.shortDate}</span>
                   </div>
                 </td>
-                {#each [{ meal: "breakfast", recipe: breakfastRecipe }, { meal: "lunch", recipe: lunchRecipe }, { meal: "dinner", recipe: dinnerRecipe }] as { meal, recipe } (meal)}
+                {#each [{ meal: "breakfast", slot: breakfastSlot, recipe: breakfastRecipe }, { meal: "lunch", slot: lunchSlot, recipe: lunchRecipe }, { meal: "dinner", slot: dinnerSlot, recipe: dinnerRecipe }] as { meal, slot, recipe } (meal)}
                   <td>
                     {#if recipe}
-                      <button
-                        class="shop-menu-slot"
-                        type="button"
-                        aria-label={`Modifier le repas du ${day.label.toLowerCase()} ${meal === "breakfast" ? "matin" : meal === "lunch" ? "midi" : "soir"} : ${recipe.name}`}
-                        onclick={() =>
-                          openModal({
-                            type: "shopping-slot",
-                            weekStart,
-                            dayIndex: day.index,
-                            meal: meal as MenuMeal,
-                          })}
-                      >
-                        <span class="shop-menu-slot-name">{recipe.name}</span>
-                        <span class="shop-menu-slot-meta">{recipe.servings} portion{recipe.servings > 1 ? "s" : ""}</span>
-                      </button>
+                      <div class="shop-menu-cell">
+                        <button
+                          class="shop-menu-slot"
+                          class:is-done={slot?.status === "done"}
+                          class:is-skipped={slot?.status === "skipped"}
+                          type="button"
+                          disabled={slot?.status !== "planned"}
+                          aria-label={`Modifier le repas du ${day.label.toLowerCase()} ${mealName(meal as MenuMeal)} : ${recipe.name}`}
+                          onclick={() =>
+                            openModal({
+                              type: "shopping-slot",
+                              weekStart,
+                              dayIndex: day.index,
+                              meal: meal as MenuMeal,
+                            })}
+                        >
+                          <span class="shop-menu-slot-name">{recipe.name}</span>
+                          <span class="shop-menu-slot-meta">
+                            {recipe.servings} portion{recipe.servings > 1 ? "s" : ""}
+                            {#if slot?.status === "done" && slot.portions !== null}
+                              · {formatQuantity(slot.portions)} mangée{slot.portions > 1 ? "s" : ""}
+                            {/if}
+                          </span>
+                        </button>
+                        <div class="shop-menu-actions">
+                          {#if slot?.status === "planned"}
+                            <button
+                              class="icon-button icon-button--tiny"
+                              type="button"
+                              title="Marquer ce repas comme fait"
+                              aria-label={`Marquer le repas du ${day.label.toLowerCase()} ${mealName(meal as MenuMeal)} comme fait`}
+                              onclick={() =>
+                                openModal({
+                                  type: "shopping-meal",
+                                  weekStart,
+                                  dayIndex: day.index,
+                                  meal: meal as MenuMeal,
+                                })}
+                            >
+                              <Check size={14} strokeWidth={1.9} aria-hidden="true" />
+                            </button>
+                            <button
+                              class="icon-button icon-button--tiny"
+                              type="button"
+                              title="Sauter ce repas"
+                              aria-label={`Marquer le repas du ${day.label.toLowerCase()} ${mealName(meal as MenuMeal)} comme sauté`}
+                              onclick={() => void skipMeal(day.index, meal as MenuMeal)}
+                            >
+                              <X size={14} strokeWidth={1.8} aria-hidden="true" />
+                            </button>
+                          {:else if slot}
+                            <span class={`shop-menu-state is-${slot.status}`}>
+                              {menuSlotStatusLabel(slot.status)}
+                            </span>
+                            <button
+                              class="icon-button icon-button--tiny"
+                              type="button"
+                              title="Rouvrir ce repas"
+                              aria-label={`Rouvrir le repas du ${day.label.toLowerCase()} ${mealName(meal as MenuMeal)}`}
+                              onclick={() => void reopenMeal(day.index, meal as MenuMeal)}
+                            >
+                              <RotateCcw size={13} strokeWidth={1.8} aria-hidden="true" />
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
                     {:else}
                       <button
                         class="shop-menu-slot is-empty"
                         type="button"
-                        aria-label={`Choisir une recette pour le ${day.label.toLowerCase()} ${meal === "breakfast" ? "matin" : meal === "lunch" ? "midi" : "soir"}`}
+                        aria-label={`Choisir une recette pour le ${day.label.toLowerCase()} ${mealName(meal as MenuMeal)}`}
                         onclick={() =>
                           openModal({
                             type: "shopping-slot",
@@ -240,6 +438,12 @@
           <strong>Aucun repas planifié</strong>
           <span>Choisissez une recette dans la semaine pour vérifier le stock et les prix.</span>
         </div>
+      {:else if summary.remainingCount === 0}
+        <div class="empty-state">
+          <span class="empty-icon"><CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" /></span>
+          <strong>Tous les repas sont faits ou sautés</strong>
+          <span>Le stock a déjà été déduit pour les repas validés.</span>
+        </div>
       {:else if summary.missingCount === 0}
         <div class="empty-state">
           <span class="empty-icon"><CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" /></span>
@@ -251,7 +455,7 @@
         <p class="shop-gap-figure">{formatMoney(summary.missingCost, 2)}</p>
         <p class="shop-gap-sub">
           {summary.missingCount} ingrédient{summary.missingCount > 1 ? "s" : ""} manque{summary.missingCount > 1 ? "nt" : ""}
-          pour {summary.plannedCount} repas. Le prix retenu est le plus bas connu par enseigne.
+          pour {summary.remainingCount} repas. Le prix retenu est le plus bas connu par enseigne.
         </p>
         <div class="shop-menu-coverage" class:is-warning={!coverage.covered}>
           {#if coverage.covered}

@@ -2,6 +2,7 @@ import { addDaysIso, parseDate, round2 } from "./domain";
 import type {
   MenuMeal,
   MenuSlot,
+  MenuSlotStatus,
   Recipe,
   RecipeKind,
   ShoppingCategory,
@@ -9,6 +10,9 @@ import type {
   ShoppingPlanOverride,
   ShoppingProduct,
   ShoppingState,
+  StockEvent,
+  StockEventItem,
+  StockEventKind,
 } from "./types";
 
 export interface StorePrice {
@@ -61,6 +65,9 @@ export interface MenuGap {
 
 export interface MenuSummary {
   plannedCount: number;
+  doneCount: number;
+  skippedCount: number;
+  remainingCount: number;
   totalSlots: number;
   totalCost: number;
   missingItems: MenuGap[];
@@ -69,6 +76,93 @@ export interface MenuSummary {
   savings: number;
   unpriced: number;
   usedProducts: number;
+}
+
+export interface StockShortage {
+  product: ShoppingProduct;
+  missing: number;
+}
+
+export interface StockConsumptionLine {
+  product: ShoppingProduct;
+  items: StockEventItem[];
+  shortage: number;
+}
+
+export interface StockConsumptionPlan {
+  lines: StockConsumptionLine[];
+  shortages: StockShortage[];
+}
+
+export interface MenuConsumptionPlan {
+  recipe: Recipe;
+  portions: number;
+  lines: StockConsumptionLine[];
+  shortages: StockShortage[];
+}
+
+export interface StockEventResult {
+  ok: boolean;
+  error?: string;
+  event?: StockEvent;
+}
+
+export interface MenuValidationResult {
+  ok: boolean;
+  error?: string;
+  recipe?: Recipe;
+  portions?: number;
+  events: StockEvent[];
+  shortages: StockShortage[];
+}
+
+export interface MenuDayValidationResult {
+  ok: boolean;
+  error?: string;
+  validated: number;
+  events: StockEvent[];
+  shortages: StockShortage[];
+}
+
+export interface UndoEventResult {
+  ok: boolean;
+  error?: string;
+  event?: StockEvent;
+  restoredLots: number;
+  missingLots: number;
+}
+
+export interface MenuReopenResult {
+  ok: boolean;
+  restoredLots: number;
+  missingLots: number;
+  events: StockEvent[];
+}
+
+export interface PurchaseInput {
+  productId: number;
+  store: string;
+  quantity: number;
+  unitPrice: number;
+  purchaseDate: string;
+  expiryDate: string | null;
+  label?: string;
+  orderId?: number | null;
+}
+
+export interface PurchaseOrderReceiptRow {
+  productId: number;
+  store: string | null;
+  quantity: number;
+  unitPrice: number | null;
+}
+
+export interface PurchaseOrderReceiptResult {
+  ok: boolean;
+  error?: string;
+  purchased: number;
+  skipped: number;
+  events: StockEvent[];
 }
 
 export interface MenuStoreGroup {
@@ -136,6 +230,9 @@ const knownStoreColors: Record<string, string> = {
   Biocoop: "#3c7a4d",
 };
 
+export const MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "dinner"];
+export const STOCK_EPSILON = 1e-9;
+
 export function emptyShoppingState(): ShoppingState {
   return {
     products: [],
@@ -144,6 +241,7 @@ export function emptyShoppingState(): ShoppingState {
     menuSlots: [],
     monthlyBudget: 0,
     planOverrides: [],
+    stockEvents: [],
   };
 }
 
@@ -177,6 +275,95 @@ export function menuSlotFor(
     (slot) =>
       slot.weekStart === weekStart && slot.dayIndex === dayIndex && slot.meal === meal
   );
+}
+
+export function menuSlotStatusLabel(status: MenuSlotStatus): string {
+  if (status === "done") return "Fait";
+  if (status === "skipped") return "Sauté";
+  return "À venir";
+}
+
+export function stockEventKindLabel(kind: StockEventKind): string {
+  switch (kind) {
+    case "purchase":
+      return "Achat";
+    case "menu":
+      return "Menu";
+    case "consumption":
+      return "Consommation";
+    case "waste":
+      return "Perte";
+    case "inventory":
+      return "Inventaire";
+    case "zero":
+      return "Mise à zéro";
+    case "reversal":
+      return "Annulation";
+  }
+}
+
+function stockEventById(state: ShoppingState, eventId: number): StockEvent | undefined {
+  return state.stockEvents.find((event) => event.id === eventId);
+}
+
+function quantitiesEqual(left: number, right: number): boolean {
+  return Math.abs(left - right) <= STOCK_EPSILON;
+}
+
+function cleanQuantity(value: number): number {
+  const rounded = Math.round(value * 1e9) / 1e9;
+  return Math.abs(rounded) <= STOCK_EPSILON ? 0 : rounded;
+}
+
+function menuRefMatches(
+  ref: NonNullable<StockEvent["menu"]>,
+  weekStart: string,
+  dayIndex: number,
+  meal: MenuMeal
+): boolean {
+  return ref.weekStart === weekStart && ref.dayIndex === dayIndex && ref.meal === meal;
+}
+
+function fefoLots(state: ShoppingState, productId: number): ShoppingLot[] {
+  return state.lots
+    .filter((lot) => lot.productId === productId && lot.quantity > STOCK_EPSILON)
+    .slice()
+    .sort((left, right) => {
+      const leftExpiry = left.expiryDate ?? "9999-12-31";
+      const rightExpiry = right.expiryDate ?? "9999-12-31";
+      return (
+        leftExpiry.localeCompare(rightExpiry) ||
+        left.purchaseDate.localeCompare(right.purchaseDate) ||
+        left.id - right.id
+      );
+    });
+}
+
+function applyEventItems(state: ShoppingState, items: StockEventItem[]): number {
+  let restored = 0;
+  for (const item of items) {
+    const lot = lotById(state, item.lotId);
+    if (!lot) continue;
+    lot.quantity = cleanQuantity(Math.max(0, lot.quantity + item.delta));
+    restored += 1;
+  }
+  return restored;
+}
+
+function pushStockEvent(
+  state: ShoppingState,
+  input: Omit<StockEvent, "id" | "reversed" | "reversesEventId"> & {
+    reversesEventId?: number | null;
+  }
+): StockEvent {
+  const event: StockEvent = {
+    ...input,
+    id: nextId(state.stockEvents),
+    reversesEventId: input.reversesEventId ?? null,
+    reversed: false,
+  };
+  state.stockEvents.push(event);
+  return event;
 }
 
 export function stockOf(state: ShoppingState, productId: number): number {
@@ -236,6 +423,33 @@ export function recommendation(
   productId: number
 ): StorePrice | null {
   return storePrices(state, productId)[0] ?? null;
+}
+
+export function planStockConsumption(
+  state: ShoppingState,
+  demand: ReadonlyMap<number, number>
+): StockConsumptionPlan {
+  const lines: StockConsumptionLine[] = [];
+  const shortages: StockShortage[] = [];
+  for (const [productId, rawQuantity] of demand) {
+    const product = productById(state, productId);
+    if (!product || !Number.isFinite(rawQuantity) || rawQuantity <= STOCK_EPSILON) continue;
+    let remaining = rawQuantity;
+    const items: StockEventItem[] = [];
+    for (const lot of fefoLots(state, productId)) {
+      if (remaining <= STOCK_EPSILON) break;
+      const take = Math.min(remaining, lot.quantity);
+      if (take <= STOCK_EPSILON) continue;
+      items.push({ lotId: lot.id, delta: -cleanQuantity(take) });
+      remaining = cleanQuantity(remaining - take);
+    }
+    const shortage = remaining > STOCK_EPSILON ? cleanQuantity(remaining) : 0;
+    lines.push({ product, items, shortage });
+    if (shortage > STOCK_EPSILON) {
+      shortages.push({ product, missing: shortage });
+    }
+  }
+  return { lines, shortages };
 }
 
 export function formatQuantity(value: number): string {
@@ -381,7 +595,7 @@ export function recipeUsageCount(
 export function menuDemand(state: ShoppingState, weekStart: string): Map<number, number> {
   const demand = new Map<number, number>();
   for (const slot of state.menuSlots) {
-    if (slot.weekStart !== weekStart) continue;
+    if (slot.weekStart !== weekStart || slot.status !== "planned") continue;
     const recipe = recipeById(state, slot.recipeId);
     if (!recipe) continue;
     for (const ingredient of recipe.ingredients) {
@@ -393,6 +607,58 @@ export function menuDemand(state: ShoppingState, weekStart: string): Map<number,
     }
   }
   return demand;
+}
+
+export function planMenuConsumption(
+  state: ShoppingState,
+  weekStart: string,
+  dayIndex: number,
+  meal: MenuMeal,
+  portions?: number
+): MenuConsumptionPlan | null {
+  const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+  if (!slot || slot.status !== "planned") return null;
+  const recipe = recipeById(state, slot.recipeId);
+  if (!recipe) return null;
+  const wanted = portions ?? recipe.servings;
+  if (
+    !Number.isFinite(wanted) ||
+    wanted <= STOCK_EPSILON ||
+    wanted > recipe.servings + STOCK_EPSILON
+  ) {
+    return null;
+  }
+  const demand = new Map<number, number>();
+  for (const ingredient of recipe.ingredients) {
+    demand.set(
+      ingredient.productId,
+      (demand.get(ingredient.productId) ?? 0) + (ingredient.quantity * wanted) / recipe.servings
+    );
+  }
+  const plan = planStockConsumption(state, demand);
+  return { recipe, portions: wanted, lines: plan.lines, shortages: plan.shortages };
+}
+
+export function planMenuDayConsumption(
+  state: ShoppingState,
+  weekStart: string,
+  dayIndex: number
+): StockConsumptionPlan {
+  const demand = new Map<number, number>();
+  for (const meal of MENU_MEALS) {
+    const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+    if (!slot || slot.status !== "planned") continue;
+    const recipe = recipeById(state, slot.recipeId);
+    if (!recipe) continue;
+    for (const ingredient of recipe.ingredients) {
+      if (!productById(state, ingredient.productId)) continue;
+      demand.set(
+        ingredient.productId,
+        (demand.get(ingredient.productId) ?? 0) + ingredient.quantity
+      );
+    }
+  }
+  return planStockConsumption(state, demand);
 }
 
 export function getMenuGaps(state: ShoppingState, weekStart: string): MenuGap[] {
@@ -428,9 +694,13 @@ export function getMenuGaps(state: ShoppingState, weekStart: string): MenuGap[] 
 export function getMenuSummary(state: ShoppingState, weekStart: string): MenuSummary {
   const demand = menuDemand(state, weekStart);
   const missingItems = getMenuGaps(state, weekStart);
-  const plannedCount = state.menuSlots.filter(
+  const weekSlots = state.menuSlots.filter(
     (slot) => slot.weekStart === weekStart && recipeById(state, slot.recipeId)
-  ).length;
+  );
+  const plannedCount = weekSlots.length;
+  const doneCount = weekSlots.filter((slot) => slot.status === "done").length;
+  const skippedCount = weekSlots.filter((slot) => slot.status === "skipped").length;
+  const remainingCount = weekSlots.filter((slot) => slot.status === "planned").length;
   let totalCost = 0;
   for (const [productId, need] of demand) {
     const best = recommendation(state, productId);
@@ -443,7 +713,10 @@ export function getMenuSummary(state: ShoppingState, weekStart: string): MenuSum
   );
   return {
     plannedCount,
-    totalSlots: 14,
+    doneCount,
+    skippedCount,
+    remainingCount,
+    totalSlots: MENU_MEALS.length * 7,
     totalCost: round2(totalCost),
     missingItems,
     missingCount: missingItems.length,
@@ -452,6 +725,222 @@ export function getMenuSummary(state: ShoppingState, weekStart: string): MenuSum
     unpriced: missingItems.filter((item) => !item.best).length,
     usedProducts: demand.size,
   };
+}
+
+function shortageDetail(shortages: StockShortage[]): string {
+  const totals = new Map<number, StockShortage>();
+  for (const shortage of shortages) {
+    const current = totals.get(shortage.product.id);
+    if (current) current.missing += shortage.missing;
+    else totals.set(shortage.product.id, { ...shortage });
+  }
+  return [...totals.values()]
+    .map((shortage) => `${quantityLabel(shortage.product, shortage.missing)} de ${shortage.product.name}`)
+    .join(", ");
+}
+
+function createMenuEvent(
+  state: ShoppingState,
+  label: string,
+  productId: number,
+  items: StockEventItem[],
+  menu: NonNullable<StockEvent["menu"]>,
+  date: string
+): StockEvent {
+  return pushStockEvent(state, {
+    date,
+    kind: "menu",
+    label,
+    productId,
+    items,
+    menu,
+    orderId: null,
+  });
+}
+
+export function validateMenuSlot(
+  state: ShoppingState,
+  weekStart: string,
+  dayIndex: number,
+  meal: MenuMeal,
+  options: { date: string; portions?: number; allowMissing?: boolean }
+): MenuValidationResult {
+  const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+  if (!slot) {
+    return { ok: false, error: "Aucun repas n’est planifié sur ce créneau.", events: [], shortages: [] };
+  }
+  if (slot.status === "done") {
+    return { ok: false, error: "Ce repas est déjà validé.", events: [], shortages: [] };
+  }
+  if (slot.status === "skipped") {
+    return { ok: false, error: "Ce repas est marqué comme sauté.", events: [], shortages: [] };
+  }
+  if (!options.date) {
+    return { ok: false, error: "La date du repas est obligatoire.", events: [], shortages: [] };
+  }
+  const recipe = recipeById(state, slot.recipeId);
+  if (!recipe) {
+    return { ok: false, error: "La recette de ce repas est introuvable.", events: [], shortages: [] };
+  }
+  const wanted = options.portions ?? recipe.servings;
+  if (
+    !Number.isFinite(wanted) ||
+    wanted <= STOCK_EPSILON ||
+    wanted > recipe.servings + STOCK_EPSILON
+  ) {
+    return {
+      ok: false,
+      error: `Le nombre de portions doit être compris entre 0 et ${formatQuantity(recipe.servings)}.`,
+      recipe,
+      portions: wanted,
+      events: [],
+      shortages: [],
+    };
+  }
+  const plan = planMenuConsumption(state, weekStart, dayIndex, meal, wanted);
+  if (!plan) {
+    return { ok: false, error: "Impossible de calculer les ingrédients de ce repas.", events: [], shortages: [] };
+  }
+  if (plan.shortages.length > 0 && !options.allowMissing) {
+    return {
+      ok: false,
+      error: `Stock insuffisant : ${shortageDetail(plan.shortages)}.`,
+      recipe,
+      portions: wanted,
+      events: [],
+      shortages: plan.shortages,
+    };
+  }
+  const menu = { weekStart, dayIndex, meal };
+  const events: StockEvent[] = [];
+  for (const line of plan.lines) {
+    if (line.items.length === 0) continue;
+    applyEventItems(state, line.items);
+    events.push(createMenuEvent(state, recipe.name, line.product.id, line.items, menu, options.date));
+  }
+  slot.status = "done";
+  slot.consumedAt = options.date;
+  slot.portions = wanted;
+  return {
+    ok: true,
+    recipe,
+    portions: wanted,
+    events,
+    shortages: plan.shortages,
+  };
+}
+
+export function validateMenuDay(
+  state: ShoppingState,
+  weekStart: string,
+  dayIndex: number,
+  options: { date: string; allowMissing?: boolean }
+): MenuDayValidationResult {
+  const slots = state.menuSlots.filter(
+    (slot) =>
+      slot.weekStart === weekStart &&
+      slot.dayIndex === dayIndex &&
+      slot.status === "planned" &&
+      Boolean(recipeById(state, slot.recipeId))
+  );
+  if (slots.length === 0) {
+    return { ok: true, validated: 0, events: [], shortages: [] };
+  }
+  const combined = planMenuDayConsumption(state, weekStart, dayIndex);
+  if (combined.shortages.length > 0 && !options.allowMissing) {
+    return {
+      ok: false,
+      error: `Stock insuffisant : ${shortageDetail(combined.shortages)}.`,
+      validated: 0,
+      events: [],
+      shortages: combined.shortages,
+    };
+  }
+  const events: StockEvent[] = [];
+  const shortages: StockShortage[] = [];
+  let validated = 0;
+  for (const slot of slots) {
+    const recipe = recipeById(state, slot.recipeId);
+    if (!recipe) continue;
+    const result = validateMenuSlot(state, weekStart, dayIndex, slot.meal, {
+      date: options.date,
+      portions: recipe.servings,
+      allowMissing: true,
+    });
+    if (result.ok) {
+      validated += 1;
+      events.push(...result.events);
+      shortages.push(...result.shortages);
+    }
+  }
+  return { ok: true, validated, events, shortages };
+}
+
+export function skipMenuSlot(
+  state: ShoppingState,
+  weekStart: string,
+  dayIndex: number,
+  meal: MenuMeal
+): boolean {
+  const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+  if (!slot || slot.status !== "planned") return false;
+  slot.status = "skipped";
+  slot.consumedAt = null;
+  slot.portions = null;
+  return true;
+}
+
+export function reopenMenuSlot(
+  state: ShoppingState,
+  weekStart: string,
+  dayIndex: number,
+  meal: MenuMeal,
+  options: { date: string }
+): MenuReopenResult {
+  const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+  if (!slot) {
+    return { ok: false, restoredLots: 0, missingLots: 0, events: [] };
+  }
+  if (slot.status === "planned") {
+    return { ok: false, restoredLots: 0, missingLots: 0, events: [] };
+  }
+  const events: StockEvent[] = [];
+  let restoredLots = 0;
+  let missingLots = 0;
+  if (slot.status === "done") {
+    const originals = state.stockEvents.filter(
+      (event) =>
+        event.kind === "menu" &&
+        !event.reversed &&
+        event.menu !== null &&
+        menuRefMatches(event.menu, weekStart, dayIndex, meal)
+    );
+    for (const original of originals) {
+      const inverseItems = original.items.map((item) => ({
+        lotId: item.lotId,
+        delta: -item.delta,
+      }));
+      missingLots += inverseItems.filter((item) => !lotById(state, item.lotId)).length;
+      restoredLots += applyEventItems(state, inverseItems);
+      original.reversed = true;
+      events.push(
+        pushStockEvent(state, {
+          date: options.date,
+          kind: "reversal",
+          label: "Annulation",
+          productId: original.productId,
+          items: inverseItems,
+          menu: null,
+          orderId: null,
+          reversesEventId: original.id,
+        })
+      );
+    }
+  }
+  slot.status = "planned";
+  slot.consumedAt = null;
+  slot.portions = null;
+  return { ok: true, restoredLots, missingLots, events };
 }
 
 export function getMenuCoverage(
@@ -588,6 +1077,312 @@ export function storeColor(store: string): string {
   if (known) return known;
   const hash = [...store].reduce((total, character) => total + character.charCodeAt(0), 0);
   return storePalette[hash % storePalette.length];
+}
+
+export function purchaseStock(state: ShoppingState, input: PurchaseInput): StockEventResult {
+  const product = productById(state, input.productId);
+  if (!product) return { ok: false, error: "Le produit de l’achat est introuvable." };
+  if (!input.store.trim()) return { ok: false, error: "L’enseigne de l’achat est obligatoire." };
+  if (!Number.isFinite(input.quantity) || input.quantity <= STOCK_EPSILON) {
+    return { ok: false, error: "La quantité achetée doit être positive." };
+  }
+  if (!Number.isFinite(input.unitPrice) || input.unitPrice < 0) {
+    return { ok: false, error: "Le prix unitaire doit être positif." };
+  }
+  if (!input.purchaseDate) return { ok: false, error: "La date d’achat est obligatoire." };
+  const lotId = nextId(state.lots);
+  const quantity = cleanQuantity(input.quantity);
+  const lot: ShoppingLot = {
+    id: lotId,
+    productId: product.id,
+    store: input.store.trim(),
+    quantity,
+    unitPrice: input.unitPrice,
+    purchaseDate: input.purchaseDate,
+    expiryDate: input.expiryDate || null,
+  };
+  state.lots.push(lot);
+  const event = pushStockEvent(state, {
+    date: input.purchaseDate,
+    kind: "purchase",
+    label: input.label?.trim() || "Achat",
+    productId: product.id,
+    items: [{ lotId, delta: quantity }],
+    menu: null,
+    orderId: input.orderId ?? null,
+  });
+  return { ok: true, event };
+}
+
+export function receivePurchaseOrder(
+  state: ShoppingState,
+  rows: PurchaseOrderReceiptRow[],
+  options: { date: string; label?: string; orderId?: number | null }
+): PurchaseOrderReceiptResult {
+  if (!options.date) {
+    return {
+      ok: false,
+      error: "La date de réception du bon de commande est obligatoire.",
+      purchased: 0,
+      skipped: 0,
+      events: [],
+    };
+  }
+  const valid: PurchaseOrderReceiptRow[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    if (
+      !productById(state, row.productId) ||
+      !row.store?.trim() ||
+      row.unitPrice === null ||
+      !Number.isFinite(row.unitPrice) ||
+      row.unitPrice < 0 ||
+      !Number.isFinite(row.quantity) ||
+      row.quantity <= STOCK_EPSILON
+    ) {
+      skipped += 1;
+      continue;
+    }
+    valid.push(row);
+  }
+  const events: StockEvent[] = [];
+  for (const row of valid) {
+    const result = purchaseStock(state, {
+      productId: row.productId,
+      store: row.store!.trim(),
+      quantity: row.quantity,
+      unitPrice: row.unitPrice!,
+      purchaseDate: options.date,
+      expiryDate: null,
+      label: options.label?.trim() || "Bon de commande",
+      orderId: options.orderId ?? null,
+    });
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error ?? "Un achat du bon de commande n’a pas pu être enregistré.",
+        purchased: events.length,
+        skipped,
+        events,
+      };
+    }
+    if (result.event) events.push(result.event);
+  }
+  return { ok: true, purchased: events.length, skipped, events };
+}
+
+export function consumeStock(
+  state: ShoppingState,
+  productId: number,
+  quantity: number,
+  options: { date: string; label?: string }
+): StockEventResult {
+  const product = productById(state, productId);
+  if (!product) return { ok: false, error: "Le produit est introuvable." };
+  if (!Number.isFinite(quantity) || quantity <= STOCK_EPSILON) {
+    return { ok: false, error: "La quantité à consommer doit être positive." };
+  }
+  if (!options.date) return { ok: false, error: "La date de la sortie est obligatoire." };
+  const plan = planStockConsumption(state, new Map([[productId, quantity]]));
+  if (plan.shortages.length > 0) {
+    return {
+      ok: false,
+      error: `Stock insuffisant : ${shortageDetail(plan.shortages)}.`,
+    };
+  }
+  const line = plan.lines[0];
+  if (!line || line.items.length === 0) {
+    return { ok: false, error: "Aucun lot à décrémenter pour ce produit." };
+  }
+  applyEventItems(state, line.items);
+  const event = pushStockEvent(state, {
+    date: options.date,
+    kind: "consumption",
+    label: options.label?.trim() || "Consommation",
+    productId,
+    items: line.items,
+    menu: null,
+    orderId: null,
+  });
+  return { ok: true, event };
+}
+
+export function wasteStockLot(
+  state: ShoppingState,
+  lotId: number,
+  options: { date: string }
+): StockEventResult {
+  const lot = lotById(state, lotId);
+  if (!lot) return { ok: false, error: "Le lot est introuvable." };
+  if (lot.quantity <= STOCK_EPSILON) {
+    return { ok: false, error: "Ce lot est déjà vide." };
+  }
+  if (!options.date) return { ok: false, error: "La date de la perte est obligatoire." };
+  const items = [{ lotId, delta: -cleanQuantity(lot.quantity) }];
+  applyEventItems(state, items);
+  const event = pushStockEvent(state, {
+    date: options.date,
+    kind: "waste",
+    label: "Lot jeté",
+    productId: lot.productId,
+    items,
+    menu: null,
+    orderId: null,
+  });
+  return { ok: true, event };
+}
+
+export function zeroStock(
+  state: ShoppingState,
+  productId: number,
+  options: { date: string }
+): StockEventResult {
+  const product = productById(state, productId);
+  if (!product) return { ok: false, error: "Le produit est introuvable." };
+  if (!options.date) return { ok: false, error: "La date de la mise à zéro est obligatoire." };
+  const lots = state.lots.filter(
+    (lot) => lot.productId === productId && lot.quantity > STOCK_EPSILON
+  );
+  if (lots.length === 0) return { ok: false, error: "Le stock est déjà à zéro." };
+  const items = lots.map((lot) => ({ lotId: lot.id, delta: -cleanQuantity(lot.quantity) }));
+  applyEventItems(state, items);
+  const event = pushStockEvent(state, {
+    date: options.date,
+    kind: "zero",
+    label: "Stock mis à zéro",
+    productId,
+    items,
+    menu: null,
+    orderId: null,
+  });
+  return { ok: true, event };
+}
+
+export function recordInventory(
+  state: ShoppingState,
+  productId: number,
+  target: number,
+  options: { date: string }
+): StockEventResult {
+  const product = productById(state, productId);
+  if (!product) return { ok: false, error: "Le produit est introuvable." };
+  if (!Number.isFinite(target) || target < 0) {
+    return { ok: false, error: "Le stock cible doit être un nombre positif." };
+  }
+  if (!options.date) return { ok: false, error: "La date de l’inventaire est obligatoire." };
+  const current = stockOf(state, productId);
+  const wanted = cleanQuantity(target);
+  if (quantitiesEqual(current, wanted)) return { ok: true };
+  if (wanted < current) {
+    const plan = planStockConsumption(state, new Map([[productId, current - wanted]]));
+    const line = plan.lines[0];
+    if (!line || line.items.length === 0) {
+      return { ok: false, error: "Impossible de retirer le stock manquant." };
+    }
+    applyEventItems(state, line.items);
+    const event = pushStockEvent(state, {
+      date: options.date,
+      kind: "inventory",
+      label: "Inventaire",
+      productId,
+      items: line.items,
+      menu: null,
+      orderId: null,
+    });
+    return { ok: true, event };
+  }
+  const lots = state.lots
+    .filter((lot) => lot.productId === productId)
+    .slice()
+    .sort(
+      (left, right) =>
+        right.purchaseDate.localeCompare(left.purchaseDate) || right.id - left.id
+    );
+  const targetLot = lots[0];
+  if (!targetLot) {
+    return {
+      ok: false,
+      error: "Aucun lot n’existe pour ce produit : ajoutez d’abord un achat.",
+    };
+  }
+  const items = [{ lotId: targetLot.id, delta: cleanQuantity(wanted - current) }];
+  applyEventItems(state, items);
+  const event = pushStockEvent(state, {
+    date: options.date,
+    kind: "inventory",
+    label: "Inventaire",
+    productId,
+    items,
+    menu: null,
+    orderId: null,
+  });
+  return { ok: true, event };
+}
+
+export function undoStockEvent(
+  state: ShoppingState,
+  eventId: number,
+  options: { date: string }
+): UndoEventResult {
+  const original = stockEventById(state, eventId);
+  if (!original) {
+    return { ok: false, error: "L’événement est introuvable.", restoredLots: 0, missingLots: 0 };
+  }
+  if (original.reversed) {
+    return { ok: false, error: "Cet événement est déjà annulé.", restoredLots: 0, missingLots: 0 };
+  }
+  if (original.kind === "reversal") {
+    return { ok: false, error: "Une annulation ne peut pas être annulée.", restoredLots: 0, missingLots: 0 };
+  }
+  if (original.kind === "menu") {
+    return {
+      ok: false,
+      error: "Annulez ce repas depuis le menu pour restaurer tous ses ingrédients.",
+      restoredLots: 0,
+      missingLots: 0,
+    };
+  }
+  if (!options.date) {
+    return { ok: false, error: "La date d’annulation est obligatoire.", restoredLots: 0, missingLots: 0 };
+  }
+  for (const item of original.items) {
+    const lot = lotById(state, item.lotId);
+    if (!lot) {
+      return { ok: false, error: "Un lot de cet événement a disparu.", restoredLots: 0, missingLots: 1 };
+    }
+    if (lot.quantity - item.delta < -STOCK_EPSILON) {
+      return {
+        ok: false,
+        error: "Le stock actuel ne permet pas d’annuler cet événement.",
+        restoredLots: 0,
+        missingLots: 0,
+      };
+    }
+  }
+  const inverseItems = original.items.map((item) => ({
+    lotId: item.lotId,
+    delta: -item.delta,
+  }));
+  applyEventItems(state, inverseItems);
+  original.reversed = true;
+  const event = pushStockEvent(state, {
+    date: options.date,
+    kind: "reversal",
+    label: "Annulation",
+    productId: original.productId,
+    items: inverseItems,
+    menu: null,
+    orderId: null,
+    reversesEventId: original.id,
+  });
+  return { ok: true, event, restoredLots: inverseItems.length, missingLots: 0 };
+}
+
+export function productHasStockHistory(state: ShoppingState, productId: number): boolean {
+  return (
+    state.lots.some((lot) => lot.productId === productId) ||
+    state.stockEvents.some((event) => event.productId === productId)
+  );
 }
 
 export function planOverrideFor(

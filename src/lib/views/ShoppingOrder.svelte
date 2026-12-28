@@ -14,6 +14,7 @@
     formatQuantity,
     pluralUnit,
     quantityLabel,
+    receivePurchaseOrder,
     storeColor,
     weekDaysFor,
     weekRangeLabel,
@@ -24,12 +25,13 @@
     UNASSIGNED_STORE,
     type WeeklyOrderRow,
   } from "../shoppingOrder";
-  import { showToast } from "../store.svelte";
+  import { showToast, updateShopping } from "../store.svelte";
   import type { ShoppingState } from "../types";
 
   let { shopping, today }: { shopping: ShoppingState; today: string } = $props();
 
   let startDate = $state(today);
+  let validating = $state(false);
   const order = $derived(getWeeklyOrder(shopping, startDate));
   const days = $derived(weekDaysFor(startDate));
   const rangeLabel = $derived(weekRangeLabel(startDate));
@@ -107,6 +109,59 @@
     }
     return null;
   }
+
+  async function validateOrder(): Promise<void> {
+    const pricedRows = order.rows.filter(
+      (row) => row.unitPrice !== null && row.store && row.store !== UNASSIGNED_STORE
+    );
+    if (pricedRows.length === 0) {
+      showToast("Aucune ligne chiffrée à réceptionner.");
+      return;
+    }
+    const skipped = order.rows.length - pricedRows.length;
+    const message =
+      `Valider le bon de commande du ${rangeLabel} ?\n\n` +
+      `${pricedRows.length} achat${pricedRows.length > 1 ? "s" : ""} ` +
+      `sera${pricedRows.length > 1 ? "ont" : ""} enregistré${pricedRows.length > 1 ? "s" : ""} ` +
+      `dans le stock sous forme d’événements.` +
+      (skipped > 0
+        ? `\n${skipped} ligne${skipped > 1 ? "s" : ""} sans prix connu ` +
+          `${skipped > 1 ? "ne seront pas réceptionnées" : "ne sera pas réceptionnée"}.`
+        : "");
+    if (!window.confirm(message)) return;
+    validating = true;
+    let failure = "";
+    let created = 0;
+    try {
+      const ok = await updateShopping((next) => {
+        const result = receivePurchaseOrder(
+          next,
+          order.rows.map((row) => ({
+            productId: row.product.id,
+            store: row.store,
+            quantity: row.need,
+            unitPrice: row.unitPrice,
+          })),
+          { date: today, label: `Bon de commande ${rangeLabel}` }
+        );
+        if (!result.ok) {
+          failure = result.error ?? "Un achat n’a pas pu être enregistré.";
+          return;
+        }
+        created = result.purchased;
+      });
+      if (!ok) return;
+      if (failure) {
+        showToast(failure);
+        return;
+      }
+      showToast(
+        `Bon de commande validé : ${created} achat${created > 1 ? "s" : ""} enregistré${created > 1 ? "s" : ""}.`
+      );
+    } finally {
+      validating = false;
+    }
+  }
 </script>
 
 <div class="shop-panel shop-order-panel">
@@ -138,6 +193,14 @@
         {#if order.rows.length > 0}
           <button class="btn btn--soft btn--sm" type="button" onclick={() => void copyOrder()}>
             <Copy size={14} strokeWidth={1.8} aria-hidden="true" />Copier le bon
+          </button>
+          <button
+            class="btn btn--primary btn--sm"
+            type="button"
+            disabled={validating}
+            onclick={() => void validateOrder()}
+          >
+            <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />Valider le bon
           </button>
         {/if}
       </div>

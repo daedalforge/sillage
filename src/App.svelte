@@ -13,11 +13,13 @@
   import MonthGoalsModal from "./lib/components/MonthGoalsModal.svelte";
   import RecurrenceModal from "./lib/components/RecurrenceModal.svelte";
   import ShoppingLotModal from "./lib/components/ShoppingLotModal.svelte";
+  import ShoppingMealModal from "./lib/components/ShoppingMealModal.svelte";
   import ShoppingProductDetailModal from "./lib/components/ShoppingProductDetailModal.svelte";
   import ShoppingProductModal from "./lib/components/ShoppingProductModal.svelte";
   import ShoppingRecipeDetailModal from "./lib/components/ShoppingRecipeDetailModal.svelte";
   import ShoppingRecipeModal from "./lib/components/ShoppingRecipeModal.svelte";
   import ShoppingSlotModal from "./lib/components/ShoppingSlotModal.svelte";
+  import ShoppingStockModal from "./lib/components/ShoppingStockModal.svelte";
   import TransactionModal from "./lib/components/TransactionModal.svelte";
   import UpdateBanner from "./lib/components/UpdateBanner.svelte";
   import { app, loadApp, retryLoad } from "./lib/store.svelte";
@@ -135,6 +137,14 @@
     <ShoppingProductDetailModal productId={app.modal.productId} />
   {:else if app.modal?.type === "shopping-lot"}
     <ShoppingLotModal lotId={app.modal.lotId} presetProductId={app.modal.presetProductId} />
+  {:else if app.modal?.type === "shopping-stock"}
+    <ShoppingStockModal productId={app.modal.productId} mode={app.modal.mode} />
+  {:else if app.modal?.type === "shopping-meal"}
+    <ShoppingMealModal
+      weekStart={app.modal.weekStart}
+      dayIndex={app.modal.dayIndex}
+      meal={app.modal.meal}
+    />
   {:else if app.modal?.type === "shopping-recipe"}
     <ShoppingRecipeModal recipeId={app.modal.recipeId} />
   {:else if app.modal?.type === "shopping-recipe-detail"}

@@ -6,6 +6,15 @@ export type RecurrenceFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
 export type ShoppingCategory = "food" | "hygiene" | "home";
 export type RecipeKind = "plat" | "dessert";
 export type MenuMeal = "breakfast" | "lunch" | "dinner";
+export type MenuSlotStatus = "planned" | "done" | "skipped";
+export type StockEventKind =
+  | "purchase"
+  | "menu"
+  | "consumption"
+  | "waste"
+  | "inventory"
+  | "zero"
+  | "reversal";
 
 export type ViewId =
   | "dashboard"
@@ -181,6 +190,34 @@ export interface MenuSlot {
   dayIndex: number;
   meal: MenuMeal;
   recipeId: number;
+  status: MenuSlotStatus;
+  consumedAt: string | null;
+  portions: number | null;
+}
+
+export interface MenuSlotRef {
+  weekStart: string;
+  dayIndex: number;
+  meal: MenuMeal;
+}
+
+export interface StockEventItem {
+  lotId: number;
+  /** Variation de stock : négative pour une sortie, positive pour une entrée. */
+  delta: number;
+}
+
+export interface StockEvent {
+  id: number;
+  date: string;
+  kind: StockEventKind;
+  label: string;
+  productId: number;
+  items: StockEventItem[];
+  menu: MenuSlotRef | null;
+  orderId: number | null;
+  reversed: boolean;
+  reversesEventId: number | null;
 }
 
 export interface ShoppingPlanOverride {
@@ -198,6 +235,7 @@ export interface ShoppingState {
   menuSlots: MenuSlot[];
   monthlyBudget: number;
   planOverrides: ShoppingPlanOverride[];
+  stockEvents: StockEvent[];
 }
 
 export interface AppState {
@@ -370,6 +408,8 @@ export type ModalState =
   | { type: "shopping-product"; productId?: number }
   | { type: "shopping-product-detail"; productId: number }
   | { type: "shopping-lot"; lotId?: number; presetProductId?: number }
+  | { type: "shopping-stock"; productId: number; mode: "consume" | "inventory" }
+  | { type: "shopping-meal"; weekStart: string; dayIndex: number; meal: MenuMeal }
   | { type: "shopping-recipe"; recipeId?: number }
   | { type: "shopping-recipe-detail"; recipeId: number; weekStart: string }
   | { type: "shopping-slot"; weekStart: string; dayIndex: number; meal: MenuMeal };

@@ -22,8 +22,9 @@
     shoppingCategoryLabel,
     storeColor,
     storePrices,
+    wasteStockLot,
   } from "../shopping";
-  import { openModal, showToast, updateShopping } from "../store.svelte";
+  import { app, openModal, showToast, updateShopping } from "../store.svelte";
   import type { ShoppingLot, ShoppingState } from "../types";
 
   let { shopping }: { shopping: ShoppingState } = $props();
@@ -108,19 +109,29 @@
     showEmptyLots = false;
   }
 
-  async function removeLot(lot: ShoppingLot): Promise<void> {
+  async function wasteLot(lot: ShoppingLot): Promise<void> {
     const product = lotProduct(lot);
     if (!product) return;
-    if (!window.confirm(`Supprimer le lot de ${product.name} acheté chez ${lot.store} ?`)) {
+    if (
+      !window.confirm(
+        `Jeter tout le stock restant du lot de ${product.name} acheté chez ${lot.store} ? Cette sortie sera tracée dans le journal.`
+      )
+    ) {
       return;
     }
+    let failure = "";
     const ok = await updateShopping(
       (next) => {
-        next.lots = next.lots.filter((item) => item.id !== lot.id);
-      },
-      "Lot supprimé."
+        const result = wasteStockLot(next, lot.id, { date: app.data!.today });
+        if (!result.ok) failure = result.error ?? "Le lot n’a pas pu être jeté.";
+      }
     );
-    void ok;
+    if (!ok) return;
+    if (failure) {
+      showToast(failure);
+      return;
+    }
+    showToast("Lot jeté.");
   }
 </script>
 
@@ -275,8 +286,9 @@
                       <button
                         class="icon-button icon-button--tiny"
                         type="button"
-                        aria-label={`Supprimer le lot de ${product.name} chez ${lot.store}`}
-                        onclick={() => void removeLot(lot)}
+                        aria-label={`Jeter le lot de ${product.name} chez ${lot.store}`}
+                        disabled={lot.quantity <= 0}
+                        onclick={() => void wasteLot(lot)}
                       >
                         <Trash size={14} strokeWidth={1.75} aria-hidden="true" />
                       </button>

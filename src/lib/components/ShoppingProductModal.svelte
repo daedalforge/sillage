@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Trash, X } from "@lucide/svelte";
   import { formatNumber, parseAmount } from "../domain";
-  import { formatQuantity, pluralizeUnitName } from "../shopping";
+  import { formatQuantity, pluralizeUnitName, productHasStockHistory } from "../shopping";
   import { app, closeModal, showToast, updateShopping } from "../store.svelte";
   import type { ShoppingCategory } from "../types";
   import BaseModal from "./BaseModal.svelte";
@@ -20,6 +20,9 @@
           recipe.ingredients.some((ingredient) => ingredient.productId === product.id)
         )
       : []
+  );
+  const hasStockHistory = $derived(
+    product ? productHasStockHistory(shopping, product.id) : false
   );
 
   let name = $state(product?.name ?? "");
@@ -91,14 +94,14 @@
       error = "Ce produit est utilisé dans des recettes : retirez-le des recettes avant de le supprimer.";
       return;
     }
-    const count = shopping.lots.filter((lot) => lot.productId === product.id).length;
-    const message = count
-      ? `Supprimer « ${product.name} » et ses ${count} ${count > 1 ? "lots" : "lot"} ?`
-      : `Supprimer « ${product.name} » ?`;
-    if (!window.confirm(message)) return;
+    if (hasStockHistory) {
+      error =
+        "Ce produit possède des lots ou un historique de stock : il ne peut plus être supprimé.";
+      return;
+    }
+    if (!window.confirm(`Supprimer « ${product.name} » ?`)) return;
     const ok = await updateShopping((next) => {
       next.products = next.products.filter((item) => item.id !== product.id);
-      next.lots = next.lots.filter((lot) => lot.productId !== product.id);
       next.planOverrides = next.planOverrides.filter(
         (planOverride) => planOverride.productId !== product.id
       );
@@ -182,6 +185,12 @@
         Il doit rester alimentaire et ne peut pas être supprimé pour le moment.
       </p>
     {/if}
+    {#if hasStockHistory}
+      <p class="form-help">
+        Ce produit possède des lots ou un historique de stock. Il ne peut plus être
+        supprimé afin de préserver la traçabilité des événements.
+      </p>
+    {/if}
 
     {#if error}
       <p class="form-error">{error}</p>
@@ -192,7 +201,7 @@
         <button
           class="btn btn--danger"
           type="button"
-          disabled={app.saving || usedByRecipes.length > 0}
+          disabled={app.saving || usedByRecipes.length > 0 || hasStockHistory}
           onclick={() => void remove()}
         >
           <Trash size={15} strokeWidth={1.75} aria-hidden="true" />Supprimer

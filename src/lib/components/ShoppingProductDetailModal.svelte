@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Pencil, Plus, X } from "@lucide/svelte";
+  import { Eraser, PackageMinus, Pencil, Plus, SlidersHorizontal, Trash, X } from "@lucide/svelte";
   import { formatDateLong, formatMoney } from "../domain";
   import {
     averageUnitPrice,
@@ -13,8 +13,10 @@
     statusOf,
     stockOf,
     storeColor,
+    wasteStockLot,
+    zeroStock,
   } from "../shopping";
-  import { app, closeModal, openModal } from "../store.svelte";
+  import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
 
   let { productId }: { productId: number } = $props();
@@ -37,6 +39,50 @@
   const best = $derived(product ? recommendation(shopping, product.id) : null);
   const categoryLabel = $derived(product ? shoppingCategoryLabel(product.category) : "");
   const storeCount = $derived(new Set(lots.map((lot) => lot.store)).size);
+
+  async function setZero(): Promise<void> {
+    if (!product) return;
+    if (
+      !window.confirm(
+        `Mettre tout le stock de ${product.name} à zéro ? Un événement tracé sera créé.`
+      )
+    ) {
+      return;
+    }
+    let failure = "";
+    const ok = await updateShopping((next) => {
+      const result = zeroStock(next, product.id, { date: app.data!.today });
+      if (!result.ok) failure = result.error ?? "Le stock n’a pas pu être mis à zéro.";
+    });
+    if (!ok) return;
+    if (failure) {
+      showToast(failure);
+      return;
+    }
+    showToast("Stock mis à zéro.");
+  }
+
+  async function waste(lotId: number): Promise<void> {
+    if (!product) return;
+    if (
+      !window.confirm(
+        `Jeter tout le stock restant du lot de ${product.name} ? Cette sortie sera tracée dans le journal.`
+      )
+    ) {
+      return;
+    }
+    let failure = "";
+    const ok = await updateShopping((next) => {
+      const result = wasteStockLot(next, lotId, { date: app.data!.today });
+      if (!result.ok) failure = result.error ?? "Le lot n’a pas pu être jeté.";
+    });
+    if (!ok) return;
+    if (failure) {
+      showToast(failure);
+      return;
+    }
+    showToast("Lot jeté.");
+  }
 </script>
 
 <BaseModal labelId="shopping-product-detail-title">
@@ -123,6 +169,18 @@
                 <div class="shop-detail-lot-side">
                   <strong>{formatMoney(lot.quantity * lot.unitPrice, 2)}</strong>
                   <small>{formatMoney(lot.unitPrice, 2)} / {product.unit}</small>
+                  {#if lot.quantity > 0}
+                    <span class="shop-detail-lot-actions">
+                      <button
+                        class="icon-button icon-button--tiny"
+                        type="button"
+                        aria-label={`Jeter le lot de ${product.name} chez ${lot.store}`}
+                        onclick={() => void waste(lot.id)}
+                      >
+                        <Trash size={14} strokeWidth={1.75} aria-hidden="true" />
+                      </button>
+                    </span>
+                  {/if}
                 </div>
               </div>
             {/each}
@@ -131,6 +189,28 @@
       </section>
 
       <div class="shop-drawer-actions">
+        <button
+          class="btn btn--outline btn--block"
+          type="button"
+          onclick={() => openModal({ type: "shopping-stock", productId: product.id, mode: "consume" })}
+        >
+          <PackageMinus size={15} strokeWidth={1.75} aria-hidden="true" />Consommer
+        </button>
+        <button
+          class="btn btn--outline btn--block"
+          type="button"
+          onclick={() => openModal({ type: "shopping-stock", productId: product.id, mode: "inventory" })}
+        >
+          <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />Inventaire
+        </button>
+        <button
+          class="btn btn--outline btn--block"
+          type="button"
+          disabled={app.saving || stock <= 0}
+          onclick={() => void setZero()}
+        >
+          <Eraser size={15} strokeWidth={1.75} aria-hidden="true" />Mettre le stock à zéro
+        </button>
         <button class="btn btn--outline btn--block" type="button" onclick={() => openModal({ type: "shopping-product", productId: product.id })}>
           <Pencil size={15} strokeWidth={1.75} aria-hidden="true" />Modifier le produit
         </button>

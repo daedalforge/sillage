@@ -1668,6 +1668,8 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             validate_date(expiry)?;
         }
     }
+    let lot_by_id: BTreeMap<i64, &ShoppingLot> =
+        shopping.lots.iter().map(|lot| (lot.id, lot)).collect();
 
     let mut recipe_ids = HashSet::new();
     let mut recipe_names = HashSet::new();
@@ -1707,6 +1709,11 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             }
         }
     }
+    let recipe_servings: BTreeMap<i64, f64> = shopping
+        .recipes
+        .iter()
+        .map(|recipe| (recipe.id, recipe.servings))
+        .collect();
 
     let mut menu_keys = HashSet::new();
     for slot in &shopping.menu_slots {
@@ -1724,10 +1731,39 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if !recipe_ids.contains(&slot.recipe_id) {
             bail!("Un menu référence une recette inconnue.");
         }
+        if !matches!(slot.status.as_str(), "planned" | "done" | "skipped") {
+            bail!("Statut de menu inconnu.");
+        }
+        match slot.status.as_str() {
+            "done" => {
+                let Some(consumed_at) = &slot.consumed_at else {
+                    bail!("Un repas validé doit porter une date de consommation.");
+                };
+                validate_date(consumed_at)?;
+                let Some(portions) = slot.portions else {
+                    bail!("Un repas validé doit préciser ses portions.");
+                };
+                if !portions.is_finite() || portions <= 0.0 {
+                    bail!("Le nombre de portions d’un repas validé doit être positif.");
+                }
+                if let Some(servings) = recipe_servings.get(&slot.recipe_id) {
+                    if portions > servings + 1e-9 {
+                        bail!("Un repas ne peut pas dépasser les portions de sa recette.");
+                    }
+                }
+            }
+            _ => {
+                if slot.consumed_at.is_some() || slot.portions.is_some() {
+                    bail!("Un repas non validé ne doit pas porter de consommation.");
+                }
+            }
+        }
         if !menu_keys.insert((slot.week_start.clone(), slot.day_index, slot.meal.clone())) {
             bail!("Un menu contient deux plats sur le même créneau.");
         }
     }
+
+    validate_stock_events(shopping, &product_by_id, &lot_by_id)?;
 
     validate_finite_non_negative(shopping.monthly_budget, "Le budget courses")?;
     let mut override_keys = HashSet::new();
@@ -1747,6 +1783,146 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if !override_keys.insert((plan_override.month.clone(), plan_override.product_id)) {
             bail!("Un produit est adapté deux fois pour le même mois.");
         }
+    }
+    Ok(())
+}
+
+fn validate_stock_events(
+    shopping: &ShoppingState,
+    product_by_id: &BTreeMap<i64, &ShoppingProduct>,
+    lot_by_id: &BTreeMap<i64, &ShoppingLot>,
+) -> Result<()> {
+    let mut event_ids = HashSet::new();
+    for event in &shopping.stock_events {
+        if event.id <= 0 || !event_ids.insert(event.id) {
+            bail!("Un identifiant d’événement de stock est invalide ou en double.");
+        }
+        if !matches!(
+            event.kind.as_str(),
+            "purchase" | "menu" | "consumption" | "waste" | "inventory" | "zero" | "reversal"
+        ) {
+            bail!("Type d’événement de stock inconnu.");
+        }
+        validate_date(&event.date)?;
+        if event.label.trim().is_empty() {
+            bail!("Le libellé d’un événement de stock est obligatoire.");
+        }
+        if !product_by_id.contains_key(&event.product_id) {
+            bail!("Un événement de stock référence un produit inconnu.");
+        }
+        if event.items.is_empty() {
+            bail!("Un événement de stock doit contenir au moins une ligne.");
+        }
+        if let Some(order_id) = event.order_id {
+            if order_id <= 0 {
+                bail!("Un bon de commande référencé par un événement est invalide.");
+            }
+        }
+        for item in &event.items {
+            let Some(lot) = lot_by_id.get(&item.lot_id) else {
+                bail!("Un événement de stock référence un lot inconnu.");
+            };
+            if lot.product_id != event.product_id {
+                bail!("Un événement de stock mélange plusieurs produits.");
+            }
+            if !item.delta.is_finite() || item.delta.abs() <= 1e-12 {
+                bail!("La variation d’un événement de stock doit être non nulle.");
+            }
+        }
+        if event.kind == "menu" {
+            let Some(menu) = &event.menu else {
+                bail!("Un événement de menu doit référencer un créneau.");
+            };
+            validate_menu_reference(menu)?;
+        } else if event.menu.is_some() {
+            bail!("Seul un événement de menu peut référencer un créneau.");
+        }
+    }
+
+    let event_by_id: BTreeMap<i64, &StockEvent> = shopping
+        .stock_events
+        .iter()
+        .map(|event| (event.id, event))
+        .collect();
+    let mut reversed_ids = HashSet::new();
+    for event in &shopping.stock_events {
+        if event.kind == "reversal" {
+            if event.reversed {
+                bail!("Une annulation ne peut pas être annulée.");
+            }
+            let Some(target_id) = event.reverses_event_id else {
+                bail!("Une annulation doit référencer l’événement annulé.");
+            };
+            let Some(target) = event_by_id.get(&target_id) else {
+                bail!("Une annulation référence un événement inconnu.");
+            };
+            if target.kind == "reversal" {
+                bail!("Une annulation ne peut pas annuler une annulation.");
+            }
+            if target.product_id != event.product_id {
+                bail!("Une annulation doit porter sur le même produit.");
+            }
+            if !target.reversed {
+                bail!("L’événement annulé doit être marqué comme annulé.");
+            }
+            if !reversed_ids.insert(target_id) {
+                bail!("Un événement de stock est annulé deux fois.");
+            }
+            if event.items.len() != target.items.len() {
+                bail!("Une annulation doit reprendre exactement les lignes de l’événement annulé.");
+            }
+            for item in &event.items {
+                let Some(original) = target.items.iter().find(|line| line.lot_id == item.lot_id)
+                else {
+                    bail!("Une annulation référence un lot absent de l’événement annulé.");
+                };
+                if (original.delta + item.delta).abs() > 1e-9 {
+                    bail!("Une annulation doit inverser exactement les variations annulées.");
+                }
+            }
+        }
+    }
+    for event in &shopping.stock_events {
+        if event.kind == "reversal" {
+            continue;
+        }
+        if event.reverses_event_id.is_some() {
+            bail!("Seule une annulation peut référencer un événement annulé.");
+        }
+        if event.reversed != reversed_ids.contains(&event.id) {
+            bail!("L’état d’annulation d’un événement de stock est incohérent.");
+        }
+    }
+
+    let mut deltas_by_lot: BTreeMap<i64, f64> = BTreeMap::new();
+    for event in &shopping.stock_events {
+        for item in &event.items {
+            *deltas_by_lot.entry(item.lot_id).or_insert(0.0) += item.delta;
+        }
+    }
+    for lot in &shopping.lots {
+        let total = deltas_by_lot.get(&lot.id).copied().unwrap_or(0.0);
+        if (total - lot.quantity).abs() > 1e-6 {
+            bail!(
+                "Le stock du lot {} ne correspond pas à l’historique de ses événements.",
+                lot.id
+            );
+        }
+    }
+    Ok(())
+}
+
+fn validate_menu_reference(menu: &MenuSlotRef) -> Result<()> {
+    let week_start = NaiveDate::parse_from_str(&menu.week_start, "%Y-%m-%d")
+        .map_err(|_| anyhow::anyhow!("Date de semaine invalide : {}", menu.week_start))?;
+    if week_start.weekday() != Weekday::Mon {
+        bail!("Un événement de menu doit référencer une semaine commençant un lundi.");
+    }
+    if !(0..=6).contains(&menu.day_index) {
+        bail!("Jour de menu invalide.");
+    }
+    if !matches!(menu.meal.as_str(), "breakfast" | "lunch" | "dinner") {
+        bail!("Repas de menu inconnu.");
     }
     Ok(())
 }
@@ -2314,6 +2490,9 @@ fn demo_shopping_state() -> ShoppingState {
                 day_index,
                 meal: "lunch".to_string(),
                 recipe_id,
+                status: "planned".to_string(),
+                consumed_at: None,
+                portions: None,
             });
         }
         if let Some(recipe_id) = dinner {
@@ -2322,17 +2501,61 @@ fn demo_shopping_state() -> ShoppingState {
                 day_index,
                 meal: "dinner".to_string(),
                 recipe_id,
+                status: "planned".to_string(),
+                consumed_at: None,
+                portions: None,
             });
         }
     }
-    ShoppingState {
+    let mut shopping = ShoppingState {
         products,
         lots,
         recipes,
         menu_slots,
         monthly_budget: 180.0,
         plan_overrides: Vec::new(),
+        stock_events: Vec::new(),
+    };
+    seed_initial_stock_events(&mut shopping);
+    shopping
+}
+
+fn seed_initial_stock_events(shopping: &mut ShoppingState) -> usize {
+    let referenced: HashSet<i64> = shopping
+        .stock_events
+        .iter()
+        .flat_map(|event| event.items.iter().map(|item| item.lot_id))
+        .collect();
+    let mut next_event_id = shopping
+        .stock_events
+        .iter()
+        .map(|event| event.id)
+        .max()
+        .unwrap_or(0);
+    let mut created = 0;
+    for lot in &shopping.lots {
+        if lot.quantity <= 1e-9 || referenced.contains(&lot.id) {
+            continue;
+        }
+        next_event_id += 1;
+        shopping.stock_events.push(StockEvent {
+            id: next_event_id,
+            date: lot.purchase_date.clone(),
+            kind: "purchase".to_string(),
+            label: "Achat".to_string(),
+            product_id: lot.product_id,
+            items: vec![StockEventItem {
+                lot_id: lot.id,
+                delta: lot.quantity,
+            }],
+            menu: None,
+            order_id: None,
+            reversed: false,
+            reverses_event_id: None,
+        });
+        created += 1;
     }
+    created
 }
 
 fn shopping_state_exists(conn: &Connection) -> Result<bool> {
@@ -2343,17 +2566,29 @@ fn shopping_state_exists(conn: &Connection) -> Result<bool> {
 }
 
 fn ensure_shopping_state(conn: &mut Connection) -> Result<()> {
-    if shopping_state_exists(conn)? {
+    if !shopping_state_exists(conn)? {
+        let state = if load_settings(conn)?.demo {
+            demo_shopping_state()
+        } else {
+            ShoppingState::default()
+        };
+        validate_shopping(&state)?;
+        let tx = conn.transaction()?;
+        write_shopping(&tx, &state)?;
+        tx.commit()?;
+    }
+    migrate_shopping_stock_events(conn)?;
+    Ok(())
+}
+
+fn migrate_shopping_stock_events(conn: &mut Connection) -> Result<()> {
+    let mut shopping = query_shopping(conn)?;
+    if seed_initial_stock_events(&mut shopping) == 0 {
         return Ok(());
     }
-    let state = if load_settings(conn)?.demo {
-        demo_shopping_state()
-    } else {
-        ShoppingState::default()
-    };
-    validate_shopping(&state)?;
+    validate_shopping(&shopping)?;
     let tx = conn.transaction()?;
-    write_shopping(&tx, &state)?;
+    write_shopping(&tx, &shopping)?;
     tx.commit()?;
     Ok(())
 }
@@ -4298,6 +4533,11 @@ mod tests {
         assert_eq!(shopping.menu_slots.len(), 12);
         assert_eq!(shopping.monthly_budget, 180.0);
         assert!(shopping.plan_overrides.is_empty());
+        assert!(!shopping.stock_events.is_empty());
+        assert!(shopping
+            .stock_events
+            .iter()
+            .all(|event| event.kind == "purchase" && !event.reversed));
         assert!(shopping
             .menu_slots
             .iter()
@@ -4348,6 +4588,9 @@ mod tests {
             day_index: 0,
             meal: "lunch".to_string(),
             recipe_id: 1,
+            status: "planned".to_string(),
+            consumed_at: None,
+            portions: None,
         });
         assert!(save_shopping(&mut conn, duplicate_slot).is_err());
     }
@@ -4361,6 +4604,9 @@ mod tests {
             day_index: 0,
             meal: "breakfast".to_string(),
             recipe_id: 1,
+            status: "planned".to_string(),
+            consumed_at: None,
+            portions: None,
         });
         save_shopping(&mut conn, shopping.clone()).unwrap();
         assert_eq!(
@@ -4378,8 +4624,127 @@ mod tests {
             day_index: 0,
             meal: "brunch".to_string(),
             recipe_id: 1,
+            status: "planned".to_string(),
+            consumed_at: None,
+            portions: None,
         });
         assert!(save_shopping(&mut conn, shopping).is_err());
+    }
+
+    #[test]
+    fn shopping_stock_events_guard_lot_quantity() {
+        let mut conn = seeded_connection();
+        let mut shopping = state_of(&conn).shopping;
+        assert!(!shopping.stock_events.is_empty());
+
+        let mut untracked = shopping.clone();
+        untracked.lots[0].quantity += 1.0;
+        assert!(save_shopping(&mut conn, untracked).is_err());
+
+        let next_lot_id = shopping.lots.iter().map(|lot| lot.id).max().unwrap_or(0) + 1;
+        let product_id = shopping.lots[0].product_id;
+        shopping.lots.push(ShoppingLot {
+            id: next_lot_id,
+            product_id,
+            store: "Test".to_string(),
+            quantity: 1.0,
+            unit_price: 2.0,
+            purchase_date: "2026-12-28".to_string(),
+            expiry_date: None,
+        });
+        let next_event_id = shopping
+            .stock_events
+            .iter()
+            .map(|event| event.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        shopping.stock_events.push(StockEvent {
+            id: next_event_id,
+            date: "2026-12-28".to_string(),
+            kind: "purchase".to_string(),
+            label: "Achat".to_string(),
+            product_id,
+            items: vec![StockEventItem {
+                lot_id: next_lot_id,
+                delta: 1.0,
+            }],
+            menu: None,
+            order_id: Some(7),
+            reversed: false,
+            reverses_event_id: None,
+        });
+        save_shopping(&mut conn, shopping.clone()).unwrap();
+
+        let mut bad_reversal = shopping.clone();
+        let next_reversal_id = next_event_id + 1;
+        bad_reversal.stock_events.push(StockEvent {
+            id: next_reversal_id,
+            date: "2026-12-29".to_string(),
+            kind: "reversal".to_string(),
+            label: "Annulation".to_string(),
+            product_id,
+            items: vec![StockEventItem {
+                lot_id: next_lot_id,
+                delta: -1.0,
+            }],
+            menu: None,
+            order_id: None,
+            reversed: false,
+            reverses_event_id: Some(next_event_id),
+        });
+        assert!(save_shopping(&mut conn, bad_reversal).is_err());
+
+        shopping
+            .stock_events
+            .iter_mut()
+            .find(|event| event.id == next_event_id)
+            .unwrap()
+            .reversed = true;
+        shopping.stock_events.push(StockEvent {
+            id: next_reversal_id,
+            date: "2026-12-29".to_string(),
+            kind: "reversal".to_string(),
+            label: "Annulation".to_string(),
+            product_id,
+            items: vec![StockEventItem {
+                lot_id: next_lot_id,
+                delta: -1.0,
+            }],
+            menu: None,
+            order_id: None,
+            reversed: false,
+            reverses_event_id: Some(next_event_id),
+        });
+        shopping
+            .lots
+            .iter_mut()
+            .find(|lot| lot.id == next_lot_id)
+            .unwrap()
+            .quantity = 0.0;
+        save_shopping(&mut conn, shopping).unwrap();
+    }
+
+    #[test]
+    fn shopping_stock_events_are_seeded_for_existing_lots() {
+        let mut conn = seeded_connection();
+        let mut shopping = state_of(&conn).shopping;
+        shopping.stock_events.clear();
+        write_shopping(&conn, &shopping).unwrap();
+
+        init_database(&mut conn).unwrap();
+        let migrated = state_of(&conn).shopping;
+        let positive_lots = migrated
+            .lots
+            .iter()
+            .filter(|lot| lot.quantity > 1e-9)
+            .count();
+        assert_eq!(migrated.stock_events.len(), positive_lots);
+        assert!(migrated
+            .stock_events
+            .iter()
+            .all(|event| event.kind == "purchase"));
+        validate_shopping(&migrated).unwrap();
     }
 
     #[test]

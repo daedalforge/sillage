@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Package, Plus, Trash, X } from "@lucide/svelte";
   import { formatMoney, formatNumber, parseAmount } from "../domain";
-  import { pluralUnit } from "../shopping";
+  import { pluralUnit, purchaseStock, wasteStockLot } from "../shopping";
   import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
 
@@ -47,7 +47,7 @@
       error = "Indiquez l’enseigne du lot.";
       return;
     }
-    if (parsedQuantity === null || parsedQuantity < 0) {
+    if (!editing && (parsedQuantity === null || parsedQuantity < 0)) {
       error = "La quantité doit être un nombre positif.";
       return;
     }
@@ -64,38 +64,63 @@
       return;
     }
 
+    if (editing) {
+      const ok = await updateShopping((next) => {
+        const target = next.lots.find((item) => item.id === lotId);
+        if (target) {
+          target.store = store.trim();
+          target.unitPrice = parsedPrice;
+          target.purchaseDate = purchaseDate;
+          target.expiryDate = expiryDate || null;
+        }
+      });
+      if (!ok) return;
+      showToast("Lot modifié.");
+      closeModal();
+      return;
+    }
+
+    let failure = "";
     const ok = await updateShopping((next) => {
-      const values = {
+      const result = purchaseStock(next, {
         productId: product.id,
         store: store.trim(),
-        quantity: parsedQuantity,
+        quantity: parsedQuantity!,
         unitPrice: parsedPrice,
         purchaseDate,
         expiryDate: expiryDate || null,
-      };
-      if (lotId) {
-        const target = next.lots.find((item) => item.id === lotId);
-        if (target) Object.assign(target, values);
-      } else {
-        const id = next.lots.reduce((max, item) => Math.max(max, item.id), 0) + 1;
-        next.lots.push({ id, ...values });
-      }
+      });
+      if (!result.ok) failure = result.error ?? "L’achat n’a pas pu être enregistré.";
     });
     if (!ok) return;
-    showToast(editing ? "Lot modifié." : "Lot ajouté.");
+    if (failure) {
+      error = failure;
+      return;
+    }
+    showToast("Achat enregistré.");
     closeModal();
   }
 
-  async function remove(): Promise<void> {
+  async function waste(): Promise<void> {
     if (!lot) return;
-    if (!window.confirm(`Supprimer le lot de ${product?.name ?? "ce produit"} acheté chez ${lot.store} ?`)) {
+    if (
+      !window.confirm(
+        `Jeter tout le stock restant du lot de ${product?.name ?? "ce produit"} acheté chez ${lot.store} ? Cette sortie sera tracée dans le journal.`
+      )
+    ) {
       return;
     }
+    let failure = "";
     const ok = await updateShopping((next) => {
-      next.lots = next.lots.filter((item) => item.id !== lot.id);
+      const result = wasteStockLot(next, lot.id, { date: app.data!.today });
+      if (!result.ok) failure = result.error ?? "Le lot n’a pas pu être jeté.";
     });
     if (!ok) return;
-    showToast("Lot supprimé.");
+    if (failure) {
+      error = failure;
+      return;
+    }
+    showToast("Lot jeté.");
     closeModal();
   }
 </script>
@@ -105,7 +130,7 @@
     <header class="dialog-head">
       <div>
         <p class="eyebrow">Stock</p>
-        <h2 id="shopping-lot-modal-title">{editing ? "Modifier le lot" : "Ajouter un lot"}</h2>
+        <h2 id="shopping-lot-modal-title">{editing ? "Modifier le lot" : "Ajouter un achat"}</h2>
       </div>
       <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
         <X size={17} strokeWidth={1.75} aria-hidden="true" />
@@ -124,7 +149,7 @@
     {:else}
       <label class="field">
         <span>Produit</span>
-        <select bind:value={productId}>
+        <select bind:value={productId} disabled={editing}>
           {#each shopping.products as item (item.id)}
             <option value={item.id}>{item.name}</option>
           {/each}
@@ -163,6 +188,7 @@
               required
               bind:value={quantity}
               aria-label="Quantité du lot"
+              readonly={editing}
             />
             <span>{product ? pluralUnit(product, parsedQuantity ?? 0) : "unité"}</span>
           </span>
@@ -188,6 +214,18 @@
         <input type="date" bind:value={expiryDate} />
       </label>
 
+      {#if editing}
+        <p class="form-help">
+          La quantité ne se modifie pas ici : elle change uniquement par un événement
+          de stock (achat, repas, consommation, perte, inventaire ou mise à zéro).
+        </p>
+      {:else}
+        <p class="form-help">
+          Cet ajout crée un événement d’achat dans le journal du stock. Pour un
+          réapprovisionnement complet, validez plutôt un bon de commande.
+        </p>
+      {/if}
+
       <div class="shop-lot-total">
         <span>Total du lot</span>
         <strong>{formatMoney(total, 2)}</strong>
@@ -198,14 +236,14 @@
       {/if}
 
       <div class="dialog-actions">
-        {#if editing}
-          <button class="btn btn--danger" type="button" disabled={app.saving} onclick={() => void remove()}>
-            <Trash size={15} strokeWidth={1.75} aria-hidden="true" />Supprimer
+        {#if editing && lot && lot.quantity > 0}
+          <button class="btn btn--danger" type="button" disabled={app.saving} onclick={() => void waste()}>
+            <Trash size={15} strokeWidth={1.75} aria-hidden="true" />Jeter le lot
           </button>
         {/if}
         <button class="btn btn--outline" type="button" onclick={closeModal}>Annuler</button>
         <button class="btn btn--primary" type="submit" disabled={app.saving}>
-          {editing ? "Enregistrer" : "Ajouter le lot"}
+          {editing ? "Enregistrer" : "Ajouter l’achat"}
         </button>
       </div>
     {/if}

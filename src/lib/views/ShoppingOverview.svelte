@@ -100,7 +100,7 @@
       <div class="shop-hero-stats">
         <div class="shop-hero-stat"><span>Valeur du stock</span><strong>{formatMoney(stats.stockValue, 2)}</strong></div>
         <div class="shop-hero-stat"><span>Produits suivis</span><strong>{stats.productCount}</strong></div>
-        <div class="shop-hero-stat"><span>Repas planifiés</span><strong>{menu.plannedCount}</strong></div>
+        <div class="shop-hero-stat"><span>Repas restants</span><strong>{menu.remainingCount}</strong></div>
         <div class="shop-hero-stat"><span>À acheter</span><strong>{summary.rows.length}</strong></div>
       </div>
 

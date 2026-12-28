@@ -5,13 +5,14 @@
     weekStartOf,
   } from "../shopping";
   import ShoppingLots from "./ShoppingLots.svelte";
+  import ShoppingJournal from "./ShoppingJournal.svelte";
   import ShoppingMenus from "./ShoppingMenus.svelte";
   import ShoppingOverview from "./ShoppingOverview.svelte";
   import ShoppingOrder from "./ShoppingOrder.svelte";
   import ShoppingPlan from "./ShoppingPlan.svelte";
   import ShoppingProducts from "./ShoppingProducts.svelte";
 
-  type ShoppingTab = "overview" | "products" | "lots" | "menus" | "order" | "plan";
+  type ShoppingTab = "overview" | "products" | "lots" | "menus" | "order" | "journal" | "plan";
 
   const tabs: Array<{ id: ShoppingTab; label: string }> = [
     { id: "overview", label: "Vue d’ensemble" },
@@ -19,6 +20,7 @@
     { id: "lots", label: "Lots & prix" },
     { id: "menus", label: "Menus" },
     { id: "order", label: "Bon de commande" },
+    { id: "journal", label: "Journal" },
     { id: "plan", label: "À acheter" },
   ];
 
@@ -138,5 +140,16 @@
     hidden={tab !== "order"}
   >
     <ShoppingOrder {shopping} today={data.today} />
+  </div>
+
+  <div
+    class="shop-panel"
+    id="shopping-panel-journal"
+    role="tabpanel"
+    aria-labelledby="shopping-tab-journal"
+    tabindex="0"
+    hidden={tab !== "journal"}
+  >
+    <ShoppingJournal {shopping} />
   </div>
 </section>

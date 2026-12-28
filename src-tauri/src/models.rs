@@ -219,6 +219,51 @@ pub struct MenuSlot {
     pub day_index: i64,
     pub meal: String,
     pub recipe_id: i64,
+    #[serde(default = "default_menu_status")]
+    pub status: String,
+    #[serde(default)]
+    pub consumed_at: Option<String>,
+    #[serde(default)]
+    pub portions: Option<f64>,
+}
+
+fn default_menu_status() -> String {
+    "planned".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuSlotRef {
+    pub week_start: String,
+    pub day_index: i64,
+    pub meal: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StockEventItem {
+    pub lot_id: i64,
+    pub delta: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StockEvent {
+    pub id: i64,
+    pub date: String,
+    pub kind: String,
+    pub label: String,
+    pub product_id: i64,
+    #[serde(default)]
+    pub items: Vec<StockEventItem>,
+    #[serde(default)]
+    pub menu: Option<MenuSlotRef>,
+    #[serde(default)]
+    pub order_id: Option<i64>,
+    #[serde(default)]
+    pub reversed: bool,
+    #[serde(default)]
+    pub reverses_event_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -243,6 +288,8 @@ pub struct ShoppingState {
     pub menu_slots: Vec<MenuSlot>,
     pub monthly_budget: f64,
     pub plan_overrides: Vec<ShoppingPlanOverride>,
+    #[serde(default)]
+    pub stock_events: Vec<StockEvent>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -3,6 +3,7 @@ import {
   assignedSlotCount,
   averageUnitPrice,
   cloneShoppingState,
+  consumeStock,
   coverageLabel,
   emptyShoppingState,
   formatNeed,
@@ -16,28 +17,42 @@ import {
   groupPlanRowsByStore,
   menuDemand,
   menuSlotFor,
+  menuSlotStatusLabel,
   needOf,
   nextId,
+  planMenuConsumption,
   pluralizeUnitName,
   pluralUnit,
+  productHasStockHistory,
+  purchaseStock,
   quantityLabel,
+  receivePurchaseOrder,
+  recordInventory,
   recipeCost,
   recipeCostPerPortion,
   recipeKindLabel,
   recipeUsageCount,
+  reopenMenuSlot,
   safetyThreshold,
+  skipMenuSlot,
   shoppingCategoryColor,
   shoppingCategoryLabel,
   shoppingStats,
   statusOf,
+  stockEventKindLabel,
   stockOf,
   stockValueOf,
   storeColor,
   storePrices,
+  undoStockEvent,
+  validateMenuDay,
+  validateMenuSlot,
+  wasteStockLot,
   weekDaysFor,
   weekRangeLabel,
   weekShift,
   weekStartOf,
+  zeroStock,
 } from "./shopping";
 import type {
   MenuSlot,
@@ -85,7 +100,15 @@ function recipe(
 }
 
 function slot(dayIndex: number, recipeId: number, meal: MenuSlot["meal"] = "lunch"): MenuSlot {
-  return { weekStart: WEEK, dayIndex, meal, recipeId };
+  return {
+    weekStart: WEEK,
+    dayIndex,
+    meal,
+    recipeId,
+    status: "planned",
+    consumedAt: null,
+    portions: null,
+  };
 }
 
 function state(): ShoppingState {
@@ -181,6 +204,7 @@ function state(): ShoppingState {
     ],
     monthlyBudget: 40,
     planOverrides: [],
+    stockEvents: [],
   };
 }
 
@@ -235,6 +259,342 @@ describe("shopping stock and prices", () => {
     ]);
     expect(storePrices(shopping, 6)).toEqual([]);
     expect(statusOf(shopping, shopping.products[2]).label).toBe("Stock suffisant");
+  });
+});
+
+describe("stock events and meal consumption", () => {
+  it("exclut les repas faits et sautés de la demande restante", () => {
+    const shopping = state();
+    shopping.menuSlots[0].status = "done";
+    shopping.menuSlots[0].consumedAt = "2026-12-28";
+    shopping.menuSlots[0].portions = 2;
+    shopping.menuSlots[1].status = "skipped";
+
+    const demand = menuDemand(shopping, WEEK);
+    expect(demand.get(1)).toBe(3);
+    expect(demand.get(2)).toBe(5);
+    expect(demand.get(3)).toBe(1);
+
+    const summary = getMenuSummary(shopping, WEEK);
+    expect(summary.plannedCount).toBe(7);
+    expect(summary.doneCount).toBe(1);
+    expect(summary.skippedCount).toBe(1);
+    expect(summary.remainingCount).toBe(5);
+    expect(summary.totalSlots).toBe(21);
+    expect(summary.totalCost).toBeCloseTo(26.5);
+  });
+
+  it("planifie la consommation d'un repas au prorata des portions", () => {
+    const shopping = state();
+    const plan = planMenuConsumption(shopping, WEEK, 0, "lunch", 1);
+    expect(plan?.portions).toBe(1);
+    const pasta = plan?.lines.find((line) => line.product.id === 3);
+    const milk = plan?.lines.find((line) => line.product.id === 2);
+    expect(pasta?.items[0].delta).toBeCloseTo(-0.25);
+    expect(milk?.items[0].delta).toBeCloseTo(-0.5);
+    expect(plan?.shortages).toEqual([]);
+    expect(planMenuConsumption(shopping, WEEK, 0, "lunch", 0)).toBeNull();
+    expect(planMenuConsumption(shopping, WEEK, 0, "lunch", 3)).toBeNull();
+    expect(planMenuConsumption(shopping, WEEK, 0, "dinner", 2)).toBeNull();
+  });
+
+  it("déduit en FEFO, crée un événement par produit et sait annuler un repas", () => {
+    const shopping = state();
+    shopping.lots.push(
+      lot({
+        id: 9,
+        productId: 2,
+        store: "Test",
+        quantity: 1,
+        unitPrice: 1.1,
+        expiryDate: "2026-12-30",
+      })
+    );
+    shopping.lots.find((item) => item.id === 3)!.expiryDate = "2027-01-10";
+
+    const result = validateMenuSlot(shopping, WEEK, 0, "lunch", {
+      date: "2026-12-28",
+      portions: 1,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.events).toHaveLength(2);
+    expect(result.events.map((event) => event.productId).sort()).toEqual([2, 3]);
+    expect(result.events.every((event) => event.kind === "menu")).toBe(true);
+    expect(
+      result.events.every(
+        (event) =>
+          event.menu?.weekStart === WEEK &&
+          event.menu?.dayIndex === 0 &&
+          event.menu?.meal === "lunch"
+      )
+    ).toBe(true);
+    expect(shopping.lots.find((item) => item.id === 4)!.quantity).toBeCloseTo(0.75);
+    expect(shopping.lots.find((item) => item.id === 9)!.quantity).toBeCloseTo(0.5);
+    expect(shopping.lots.find((item) => item.id === 3)!.quantity).toBeCloseTo(2);
+
+    const slot = menuSlotFor(shopping, WEEK, 0, "lunch")!;
+    expect(slot.status).toBe("done");
+    expect(slot.consumedAt).toBe("2026-12-28");
+    expect(slot.portions).toBe(1);
+    expect(menuDemand(shopping, WEEK).get(2)).toBe(6);
+
+    const beforeReopen = shopping.stockEvents.length;
+    const reopened = reopenMenuSlot(shopping, WEEK, 0, "lunch", { date: "2026-12-29" });
+    expect(reopened.ok).toBe(true);
+    expect(reopened.restoredLots).toBe(2);
+    expect(reopened.events).toHaveLength(2);
+    expect(shopping.stockEvents.length).toBe(beforeReopen + 2);
+    expect(reopened.events.every((event) => event.kind === "reversal")).toBe(true);
+    expect(
+      shopping.stockEvents
+        .filter((event) => event.kind === "menu")
+        .every((event) => event.reversed)
+    ).toBe(true);
+    expect(shopping.lots.find((item) => item.id === 4)!.quantity).toBeCloseTo(1);
+    expect(shopping.lots.find((item) => item.id === 9)!.quantity).toBeCloseTo(1);
+    expect(menuSlotFor(shopping, WEEK, 0, "lunch")!.status).toBe("planned");
+    expect(reopenMenuSlot(shopping, WEEK, 0, "lunch", { date: "2026-12-29" }).ok).toBe(false);
+
+    expect(menuSlotStatusLabel("planned")).toBe("À venir");
+    expect(menuSlotStatusLabel("done")).toBe("Fait");
+    expect(menuSlotStatusLabel("skipped")).toBe("Sauté");
+    expect(stockEventKindLabel("purchase")).toBe("Achat");
+    expect(stockEventKindLabel("zero")).toBe("Mise à zéro");
+  });
+
+  it("refuse un repas en manque sans rien modifier, puis accepte avec allowMissing", () => {
+    const shopping = state();
+    shopping.lots.find((item) => item.id === 1)!.quantity = 0;
+    shopping.lots.find((item) => item.id === 2)!.quantity = 0;
+    const before = cloneShoppingState(shopping);
+
+    const refused = validateMenuSlot(shopping, WEEK, 4, "lunch", { date: "2026-12-28" });
+    expect(refused.ok).toBe(false);
+    expect(refused.events).toEqual([]);
+    expect(refused.shortages).toHaveLength(1);
+    expect(refused.shortages[0].product.id).toBe(1);
+    expect(refused.shortages[0].missing).toBeCloseTo(1);
+    expect(shopping).toEqual(before);
+
+    const allowed = validateMenuSlot(shopping, WEEK, 4, "lunch", {
+      date: "2026-12-28",
+      allowMissing: true,
+    });
+    expect(allowed.ok).toBe(true);
+    expect(allowed.events).toHaveLength(1);
+    expect(allowed.events[0].productId).toBe(2);
+    expect(allowed.shortages[0].product.id).toBe(1);
+    expect(stockOf(shopping, 2)).toBeCloseTo(1);
+    expect(menuSlotFor(shopping, WEEK, 4, "lunch")!.status).toBe("done");
+  });
+
+  it("valide toute une journée et ne crée rien pour une semaine vide", () => {
+    const shopping = state();
+    const result = validateMenuDay(shopping, WEEK, 0, { date: "2026-12-28" });
+    expect(result.ok).toBe(true);
+    expect(result.validated).toBe(1);
+    expect(result.events).toHaveLength(2);
+    expect(menuSlotFor(shopping, WEEK, 0, "lunch")!.status).toBe("done");
+
+    const emptyWeek = validateMenuDay(shopping, weekShift(WEEK, 1), 0, {
+      date: "2026-12-28",
+    });
+    expect(emptyWeek).toEqual({ ok: true, validated: 0, events: [], shortages: [] });
+  });
+
+  it("additionne les besoins de tous les repas du jour avant de valider", () => {
+    const shopping = state();
+    shopping.lots.find((item) => item.id === 3)!.quantity = 1;
+    shopping.menuSlots.push(slot(0, 2, "dinner"));
+    const before = cloneShoppingState(shopping);
+
+    const refused = validateMenuDay(shopping, WEEK, 0, { date: "2026-12-28" });
+    expect(refused.ok).toBe(false);
+    expect(refused.validated).toBe(0);
+    expect(refused.shortages.map((item) => item.product.id)).toEqual([2]);
+    expect(shopping).toEqual(before);
+
+    const allowed = validateMenuDay(shopping, WEEK, 0, {
+      date: "2026-12-28",
+      allowMissing: true,
+    });
+    expect(allowed.ok).toBe(true);
+    expect(allowed.validated).toBe(2);
+    expect(allowed.shortages.map((item) => item.product.id)).toEqual([2]);
+    expect(menuSlotFor(shopping, WEEK, 0, "lunch")!.status).toBe("done");
+    expect(menuSlotFor(shopping, WEEK, 0, "dinner")!.status).toBe("done");
+    expect(stockOf(shopping, 2)).toBe(0);
+  });
+
+  it("saute un repas puis le rouvre sans événement", () => {
+    const shopping = state();
+    expect(skipMenuSlot(shopping, WEEK, 0, "lunch")).toBe(true);
+    expect(skipMenuSlot(shopping, WEEK, 0, "lunch")).toBe(false);
+    expect(menuSlotFor(shopping, WEEK, 0, "lunch")!.status).toBe("skipped");
+    expect(menuDemand(shopping, WEEK).get(3)).toBeCloseTo(1.5);
+    const reopened = reopenMenuSlot(shopping, WEEK, 0, "lunch", { date: "2026-12-28" });
+    expect(reopened.ok).toBe(true);
+    expect(reopened.events).toEqual([]);
+    expect(menuSlotFor(shopping, WEEK, 0, "lunch")!.status).toBe("planned");
+    expect(menuDemand(shopping, WEEK).get(3)).toBeCloseTo(2);
+  });
+
+  it("enregistre un achat comme événement et le relie à un bon de commande", () => {
+    const shopping = state();
+    expect(productHasStockHistory(shopping, 6)).toBe(false);
+
+    const first = purchaseStock(shopping, {
+      productId: 6,
+      store: "Biocoop",
+      quantity: 2,
+      unitPrice: 3.5,
+      purchaseDate: "2026-12-20",
+      expiryDate: null,
+      orderId: 42,
+    });
+    expect(first.ok).toBe(true);
+    expect(first.event?.kind).toBe("purchase");
+    expect(first.event?.orderId).toBe(42);
+    expect(first.event?.items[0].delta).toBeCloseTo(2);
+    expect(stockOf(shopping, 6)).toBeCloseTo(2);
+    expect(productHasStockHistory(shopping, 6)).toBe(true);
+
+    const second = purchaseStock(shopping, {
+      productId: 6,
+      store: "E.Leclerc",
+      quantity: 1,
+      unitPrice: 3,
+      purchaseDate: "2026-12-21",
+      expiryDate: null,
+      orderId: 43,
+    });
+    expect(second.ok).toBe(true);
+    expect(shopping.stockEvents.filter((event) => event.productId === 6)).toHaveLength(2);
+    expect(stockOf(shopping, 6)).toBeCloseTo(3);
+    expect(
+      purchaseStock(shopping, {
+        productId: 6,
+        store: "E.Leclerc",
+        quantity: 0,
+        unitPrice: 3,
+        purchaseDate: "2026-12-21",
+        expiryDate: null,
+      }).ok
+    ).toBe(false);
+  });
+
+  it("trace la consommation libre, le lot jeté et la mise à zéro", () => {
+    const shopping = state();
+    const consumed = consumeStock(shopping, 1, 0.4, { date: "2026-12-28" });
+    expect(consumed.ok).toBe(true);
+    expect(consumed.event?.kind).toBe("consumption");
+    expect(stockOf(shopping, 1)).toBeCloseTo(0.6);
+    expect(shopping.lots.find((item) => item.id === 1)!.quantity).toBeCloseTo(0.6);
+
+    const eventsBefore = shopping.stockEvents.length;
+    const tooMuch = consumeStock(shopping, 1, 5, { date: "2026-12-28" });
+    expect(tooMuch.ok).toBe(false);
+    expect(shopping.stockEvents.length).toBe(eventsBefore);
+    expect(stockOf(shopping, 1)).toBeCloseTo(0.6);
+
+    const waste = wasteStockLot(shopping, 1, { date: "2026-12-29" });
+    expect(waste.ok).toBe(true);
+    expect(waste.event?.kind).toBe("waste");
+    expect(waste.event?.items).toEqual([{ lotId: 1, delta: -0.6 }]);
+    expect(shopping.lots.find((item) => item.id === 1)!.quantity).toBe(0);
+    expect(wasteStockLot(shopping, 1, { date: "2026-12-29" }).ok).toBe(false);
+
+    const zero = zeroStock(shopping, 3, { date: "2026-12-29" });
+    expect(zero.ok).toBe(true);
+    expect(zero.event?.kind).toBe("zero");
+    expect(zero.event?.items).toHaveLength(2);
+    expect(stockOf(shopping, 3)).toBe(0);
+    expect(zeroStock(shopping, 3, { date: "2026-12-29" }).ok).toBe(false);
+    expect(shopping.stockEvents.every((event) => event.reversed === false)).toBe(true);
+  });
+
+  it("réceptionne un bon de commande en achats événementiels", () => {
+    const shopping = state();
+    const result = receivePurchaseOrder(
+      shopping,
+      [
+        { productId: 6, store: "Biocoop", quantity: 2, unitPrice: 3.5 },
+        { productId: 7, store: null, quantity: 1, unitPrice: null },
+        { productId: 6, store: "E.Leclerc", quantity: 1, unitPrice: 3 },
+      ],
+      { date: "2026-12-28", label: "Bon de commande test", orderId: 9 }
+    );
+    expect(result.ok).toBe(true);
+    expect(result.purchased).toBe(2);
+    expect(result.skipped).toBe(1);
+    expect(result.events).toHaveLength(2);
+    expect(result.events.every((event) => event.kind === "purchase")).toBe(true);
+    expect(result.events.every((event) => event.label === "Bon de commande test")).toBe(true);
+    expect(result.events.every((event) => event.orderId === 9)).toBe(true);
+    expect(stockOf(shopping, 6)).toBeCloseTo(3);
+    expect(productHasStockHistory(shopping, 6)).toBe(true);
+  });
+
+  it("corrige le stock par inventaire dans les deux sens", () => {
+    const shopping = state();
+    const raised = recordInventory(shopping, 2, 4, { date: "2026-12-28" });
+    expect(raised.ok).toBe(true);
+    expect(raised.event?.kind).toBe("inventory");
+    expect(raised.event?.items[0].delta).toBeCloseTo(2);
+    expect(stockOf(shopping, 2)).toBeCloseTo(4);
+
+    const lowered = recordInventory(shopping, 2, 1, { date: "2026-12-29" });
+    expect(lowered.ok).toBe(true);
+    expect(lowered.event?.kind).toBe("inventory");
+    expect(stockOf(shopping, 2)).toBeCloseTo(1);
+    const eventCount = shopping.stockEvents.length;
+    const unchanged = recordInventory(shopping, 2, 1, { date: "2026-12-29" });
+    expect(unchanged.ok).toBe(true);
+    expect(unchanged.event).toBeUndefined();
+    expect(shopping.stockEvents.length).toBe(eventCount);
+    const withoutLot = recordInventory(shopping, 6, 1, { date: "2026-12-29" });
+    expect(withoutLot.ok).toBe(false);
+    expect(withoutLot.error).toBeTruthy();
+  });
+
+  it("annule un événement par compensation append-only", () => {
+    const shopping = state();
+    purchaseStock(shopping, {
+      productId: 6,
+      store: "Biocoop",
+      quantity: 2,
+      unitPrice: 3.5,
+      purchaseDate: "2026-12-20",
+      expiryDate: null,
+    });
+    const consumed = consumeStock(shopping, 6, 0.5, { date: "2026-12-28" });
+    expect(consumed.ok).toBe(true);
+    const eventId = consumed.event!.id;
+    const before = shopping.stockEvents.length;
+    const undone = undoStockEvent(shopping, eventId, { date: "2026-12-29" });
+    expect(undone.ok).toBe(true);
+    expect(undone.event?.kind).toBe("reversal");
+    expect(undone.event?.reversesEventId).toBe(eventId);
+    expect(shopping.stockEvents.length).toBe(before + 1);
+    expect(shopping.stockEvents.find((event) => event.id === eventId)!.reversed).toBe(true);
+    expect(stockOf(shopping, 6)).toBeCloseTo(2);
+    expect(undoStockEvent(shopping, eventId, { date: "2026-12-29" }).ok).toBe(false);
+    expect(
+      undoStockEvent(shopping, undone.event!.id, { date: "2026-12-29" }).ok
+    ).toBe(false);
+  });
+
+  it("refuse l'annulation individuelle d'un événement de menu", () => {
+    const shopping = state();
+    const result = validateMenuSlot(shopping, WEEK, 0, "lunch", {
+      date: "2026-12-28",
+    });
+    expect(result.ok).toBe(true);
+    const eventId = result.events[0].id;
+    const refused = undoStockEvent(shopping, eventId, { date: "2026-12-29" });
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toContain("menu");
+    expect(shopping.stockEvents.find((event) => event.id === eventId)!.reversed).toBe(false);
   });
 });
 
@@ -345,7 +705,7 @@ describe("recipes and weekly menus", () => {
 
     const summary = getMenuSummary(shopping, WEEK);
     expect(summary.plannedCount).toBe(7);
-    expect(summary.totalSlots).toBe(14);
+    expect(summary.totalSlots).toBe(21);
     expect(summary.totalCost).toBeCloseTo(29.75);
     expect(summary.missingCount).toBe(2);
     expect(summary.missingCost).toBeCloseTo(18.65);
@@ -450,6 +810,7 @@ describe("shopping calendar and helpers", () => {
       menuSlots: [],
       monthlyBudget: 0,
       planOverrides: [],
+      stockEvents: [],
     });
     expect(nextId(shopping.products)).toBe(7);
     expect(nextId(shopping.lots)).toBe(9);

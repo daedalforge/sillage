@@ -132,10 +132,16 @@ financière. Il peut être changé avant le développement.
 - Plan d’achats mensuel : meilleur prix unitaire connu par enseigne, budget courses, lignes
   incluses ou exclues et quantités ajustables. Les achats sont regroupés par enseigne.
 - Recettes maison avec ingrédients, portions et coût par portion. Les menus se planifient par
-  semaine, midi et soir.
+  semaine, matin, midi et soir.
 - Pour un menu, l’application calcule les ingrédients manquants par rapport au stock, indique
   quoi acheter et où au meilleur prix, puis vérifie si le plan d’achats du mois couvre déjà ces
   besoins.
+- Le stock est un journal d’événements : achat, repas validé, consommation, perte, inventaire,
+  mise à zéro et annulation par compensation. La quantité d’un lot est la somme de ses
+  événements. Un repas se valide avec ses portions réelles et les ingrédients sont déduits par
+  DLC la plus proche. Un lot peut être jeté en totalité et un produit mis à zéro.
+- Le bon de commande hebdomadaire couvre 7 jours glissants et regroupe les besoins par enseigne.
+  Sa validation crée un achat événementiel par ligne chiffrée.
 - Produits, lots, recettes et menus sont modifiables et conservés dans la base locale.
 
 ### Projection

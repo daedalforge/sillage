@@ -32,7 +32,16 @@
             slot.meal === meal
         );
         if (existing) existing.recipeId = recipeId;
-        else next.menuSlots.push({ weekStart, dayIndex, meal, recipeId });
+        else
+          next.menuSlots.push({
+            weekStart,
+            dayIndex,
+            meal,
+            recipeId,
+            status: "planned",
+            consumedAt: null,
+            portions: null,
+          });
       },
       "Menu mis à jour."
     );
