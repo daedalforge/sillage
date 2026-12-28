@@ -12,6 +12,7 @@
   import {
     averageUnitPrice,
     coverageLabel,
+    formatNeed,
     formatQuantity,
     needOf,
     pluralUnit,
@@ -215,7 +216,7 @@
                 </td>
                 <td class="num">
                   <div class="shop-stock">
-                    <strong>{need > 0 ? formatQuantity(need) : "—"}</strong>
+                    <strong>{need > 0 ? formatNeed(need) : "—"}</strong>
                     <span>{need > 0 ? pluralUnit(product, need) : ""}</span>
                   </div>
                 </td>

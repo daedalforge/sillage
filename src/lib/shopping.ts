@@ -101,6 +101,10 @@ export interface ShoppingWeekDay {
 const quantityFormatter = new Intl.NumberFormat("fr-FR", {
   maximumFractionDigits: 2,
 });
+const needFormatter = new Intl.NumberFormat("fr-FR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 const weekdayFormatter = new Intl.DateTimeFormat("fr-FR", { weekday: "long" });
 const shortDateFormatter = new Intl.DateTimeFormat("fr-FR", {
   day: "numeric",
@@ -199,7 +203,8 @@ export function safetyThreshold(product: Pick<ShoppingProduct, "consumption">): 
 
 export function needOf(state: ShoppingState, product: ShoppingProduct): number {
   const raw = product.consumption + safetyThreshold(product) - stockOf(state, product.id);
-  return Math.max(0, Math.ceil(raw - 1e-9));
+  if (raw <= 1e-9) return 0;
+  return Math.ceil(raw * 10 - 1e-9) / 10;
 }
 
 export function statusOf(state: ShoppingState, product: ShoppingProduct): ShoppingStatus {
@@ -235,6 +240,10 @@ export function recommendation(
 
 export function formatQuantity(value: number): string {
   return quantityFormatter.format(Number(value) || 0);
+}
+
+export function formatNeed(value: number): string {
+  return needFormatter.format(Number(value) || 0);
 }
 
 export function pluralUnit(product: ShoppingProduct, quantity: number): string {

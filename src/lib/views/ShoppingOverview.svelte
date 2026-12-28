@@ -228,7 +228,7 @@
     <section class="panel shop-method" aria-labelledby="shopping-method-title">
       <p class="eyebrow">Le calcul</p>
       <h2 class="shop-panel-title" id="shopping-method-title">Le besoin du mois</h2>
-      <p class="shop-method-formula">Besoin = max(0, arrondi supérieur(conso. prévue + seuil − stock))</p>
+      <p class="shop-method-formula">Besoin = max(0, conso. prévue + seuil − stock), arrondi au dixième supérieur</p>
       <ul class="shop-method-list">
         <li>
           <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />

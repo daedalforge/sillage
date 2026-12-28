@@ -5,6 +5,7 @@ import {
   cloneShoppingState,
   coverageLabel,
   emptyShoppingState,
+  formatNeed,
   formatQuantity,
   getMenuCoverage,
   getMenuGaps,
@@ -191,7 +192,7 @@ describe("shopping stock and prices", () => {
     expect(stockValueOf(shopping, 1)).toBeCloseTo(6.9);
     expect(averageUnitPrice(shopping, 1)).toBeCloseTo(6.9);
     expect(safetyThreshold(cafe)).toBeCloseTo(0.2);
-    expect(needOf(shopping, cafe)).toBe(2);
+    expect(needOf(shopping, cafe)).toBeCloseTo(1.2);
     expect(statusOf(shopping, cafe)).toEqual({ key: "ok", label: "Stock suffisant" });
     expect(statusOf(shopping, shopping.products[1])).toEqual({
       key: "ok",
@@ -219,6 +220,7 @@ describe("shopping stock and prices", () => {
     cafe.safety = 99;
     shopping.lots[0].quantity = 0.15;
     expect(safetyThreshold(cafe)).toBeCloseTo(0.2);
+    expect(needOf(shopping, cafe)).toBeCloseTo(2.1);
     expect(statusOf(shopping, cafe)).toEqual({ key: "low", label: "Sous le seuil" });
 
     shopping.lots[0].quantity = 0.2;
@@ -241,16 +243,16 @@ describe("shopping plan", () => {
     const shopping = state();
     const summary = getPlanSummary(shopping, "2026-12");
     expect(summary.rows).toHaveLength(6);
-    expect(summary.total).toBeCloseTo(27.6);
-    expect(summary.remaining).toBeCloseTo(12.4);
-    expect(summary.ratio).toBeCloseTo(69);
+    expect(summary.total).toBeCloseTo(16.34);
+    expect(summary.remaining).toBeCloseTo(23.66);
+    expect(summary.ratio).toBeCloseTo(40.85);
     expect(summary.unpriced).toBe(1);
     expect(summary.included).toBe(6);
 
     const groups = groupPlanRowsByStore(summary.rows);
     expect(groups.map((group) => group.store)).toEqual(["Carrefour Market", "E.Leclerc"]);
-    expect(groups[0].total).toBeCloseTo(22.35);
-    expect(groups[1].total).toBeCloseTo(5.25);
+    expect(groups[0].total).toBeCloseTo(12.56);
+    expect(groups[1].total).toBeCloseTo(3.78);
   });
 
   it("applique les surcharges de quantité, d'enseigne et d'inclusion", () => {
@@ -287,18 +289,18 @@ describe("shopping plan", () => {
     expect(cafe.unitPrice).toBeCloseTo(6.9);
     expect(cafe.cost).toBeCloseTo(34.5);
     expect(milk.store).toBe("E.Leclerc");
-    expect(milk.quantity).toBe(3);
+    expect(milk.quantity).toBeCloseTo(2.4);
     expect(summary.rows.find((row) => row.product.id === 3)?.included).toBe(false);
-    expect(summary.total).toBeCloseTo(47.55);
-    expect(summary.remaining).toBeCloseTo(2.45);
+    expect(summary.total).toBeCloseTo(42.57);
+    expect(summary.remaining).toBeCloseTo(7.43);
     expect(summary.included).toBe(5);
     expect(summary.unpriced).toBe(1);
-    expect(summary.ratio).toBeCloseTo(95.1);
+    expect(summary.ratio).toBeCloseTo(85.14);
 
     const groups = groupPlanRowsByStore(summary.rows);
     expect(groups.map((group) => group.store)).toEqual(["E.Leclerc", "Carrefour Market"]);
-    expect(groups[0].total).toBeCloseTo(39.75);
-    expect(groups[1].total).toBeCloseTo(7.8);
+    expect(groups[0].total).toBeCloseTo(38.28);
+    expect(groups[1].total).toBeCloseTo(4.29);
   });
 
   it("gère un budget nul et une ligne sans prix", () => {
@@ -360,12 +362,19 @@ describe("recipes and weekly menus", () => {
   it("vérifie la couverture des menus par le plan du mois", () => {
     const shopping = state();
     expect(getMenuCoverage(shopping, WEEK, "2026-12")).toEqual({
-      uncoveredItems: 1,
-      remainingCost: 2.1,
+      uncoveredItems: 2,
+      remainingCost: 8.09,
       covered: false,
     });
 
     shopping.planOverrides = [
+      {
+        month: "2026-12",
+        productId: 1,
+        quantity: 2,
+        store: null,
+        included: true,
+      },
       {
         month: "2026-12",
         productId: 2,
@@ -407,6 +416,8 @@ describe("shopping calendar and helpers", () => {
     const cafe = shopping.products[0];
     expect(formatQuantity(1.5)).toBe("1,5");
     expect(formatQuantity(0.05)).toBe("0,05");
+    expect(formatNeed(1.2)).toBe("1,2");
+    expect(formatNeed(2)).toBe("2,0");
     expect(pluralUnit(cafe, 1)).toBe("paquet");
     expect(pluralUnit(cafe, 2)).toBe("paquets");
     expect(pluralUnit(cafe, 0.5)).toBe("paquet");

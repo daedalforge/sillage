@@ -8,6 +8,7 @@
     plural,
   } from "../domain";
   import {
+    formatNeed,
     formatQuantity,
     getPlanSummary,
     groupPlanRowsByStore,
@@ -68,8 +69,8 @@
       return;
     }
     const value = parseAmount(raw);
-    if (value === null || value < 0 || !Number.isInteger(value)) {
-      showToast("La quantité doit être un entier positif.");
+    if (value === null || value < 0) {
+      showToast("La quantité doit être un nombre positif.");
       return;
     }
     void setOverride(productId, { quantity: value });
@@ -261,7 +262,7 @@
                   </td>
                   <td class="num">
                     <div class="shop-stock">
-                      <strong>{formatQuantity(row.need)}</strong>
+                      <strong>{formatNeed(row.need)}</strong>
                       <span>{pluralUnit(row.product, row.need)}</span>
                     </div>
                   </td>
@@ -270,7 +271,7 @@
                       <input
                         type="number"
                         min="0"
-                        step="1"
+                        step="0.1"
                         value={row.quantity}
                         aria-label={`Quantité à acheter pour ${row.product.name}`}
                         disabled={app.saving}
