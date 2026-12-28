@@ -879,6 +879,15 @@ export function accountBalanceOnDate(
   return round2(account.balance - future);
 }
 
+export function totalCashBalanceOnDate(state: AppState, date: string): number {
+  return round2(
+    cashAccounts(state).reduce(
+      (total, account) => total + accountBalanceOnDate(state, account, date),
+      0
+    )
+  );
+}
+
 export interface UpcomingItem {
   date: string;
   label: string;

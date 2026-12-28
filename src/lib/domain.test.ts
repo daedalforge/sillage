@@ -27,6 +27,7 @@ import {
   recurrenceDatesInMonth,
   pendingRecurrences,
   recurrenceStatus,
+  totalCashBalanceOnDate,
   transactionAccountLabel,
   transactionDisplayAmount,
   upcomingRecurring,
@@ -500,6 +501,20 @@ describe("mouvements et soldes du jour", () => {
     expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-20")).toBe(1680);
     expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-24")).toBe(1680);
     expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-25")).toBe(1630);
+  });
+
+  it("additionne le solde du jour des comptes bancaires, livrets et espèces", () => {
+    const state = dayState();
+    state.accounts.push({
+      id: 2,
+      name: "Livret",
+      kind: "savings",
+      provider: "Banque",
+      balance: 500,
+      initialBalance: 500,
+      note: "",
+    });
+    expect(totalCashBalanceOnDate(state, "2026-12-20")).toBe(2180);
   });
 
   it("compte les virements entrants et sortants du jour", () => {

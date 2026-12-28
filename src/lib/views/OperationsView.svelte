@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowLeftRight, ChevronDown, FileUp, Landmark, Pencil, Plus, Repeat2, Search, Tags } from "@lucide/svelte";
   import {
+    accountBalanceOnDate,
     cashAccounts,
     cashFlow,
     cashFlowOf,
@@ -12,6 +13,7 @@
     monthTransactions,
     normalizeText,
     plural,
+    totalCashBalanceOnDate,
     transactionAccountLabel,
     transactionCategory,
     transactionDisplayAmount,
@@ -59,6 +61,14 @@
     });
   });
   const filteredFlow = $derived(cashFlowOf(filtered));
+  const filteredDayBalance = $derived.by(() => {
+    if (accountFilter.startsWith("account:")) {
+      const id = Number(accountFilter.split(":")[1]);
+      const account = data.accounts.find((item) => item.id === id);
+      if (account) return accountBalanceOnDate(data, account, data.today);
+    }
+    return totalCashBalanceOnDate(data, data.today);
+  });
   const visible = $derived(showAll ? filtered : filtered.slice(0, limit));
 
   $effect(() => {
@@ -107,6 +117,12 @@
           Solde
           <strong class={filteredFlow.balance >= 0 ? "is-positive" : ""}>
             {formatMoney(filteredFlow.balance)}
+          </strong>
+        </span>
+        <span>
+          Solde du jour
+          <strong class={filteredDayBalance >= 0 ? "is-positive" : ""}>
+            {formatMoney(filteredDayBalance)}
           </strong>
         </span>
       </div>
