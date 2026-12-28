@@ -433,6 +433,7 @@ export interface BudgetGoalInput {
   netIncome: number;
   fixedTotal: number;
   variableRecurringTotal: number;
+  openingBankDeficit: number;
   provisionTotal: number;
   variableBudget: number;
   emergencyBalance: number;
@@ -476,6 +477,8 @@ export interface BudgetSummary {
   withholdingRows: BudgetWithholdingRow[];
   fixedTotal: number;
   variableRecurringTotal: number;
+  openingBankBalance: number;
+  openingBankDeficit: number;
   savingsTotal: number;
   investmentTotal: number;
   provisionTotal: number;
@@ -516,6 +519,7 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
       input.netIncome -
         input.fixedTotal -
         input.variableRecurringTotal -
+        input.openingBankDeficit -
         input.provisionTotal
     )
   );
@@ -536,6 +540,7 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
       input.netIncome -
         input.fixedTotal -
         input.variableRecurringTotal -
+        input.openingBankDeficit -
         input.provisionTotal -
         savingsReserved
     )
@@ -557,6 +562,7 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
     input.netIncome -
       input.fixedTotal -
       input.variableRecurringTotal -
+      input.openingBankDeficit -
       input.provisionTotal -
       savingsReserved -
       investmentReserved
@@ -619,6 +625,8 @@ export function creditOnlyCategoryIds(state: AppState): Set<number> {
 
 export function budgetSummary(state: AppState, month: string): BudgetSummary {
   const forecast = budgetForecast(state, month);
+  const beginningBankBalance = openingBankBalance(state, month);
+  const beginningBankDeficit = openingBankDeficit(state, month);
   const transactions = monthTransactions(state, month);
   const budgets = state.budgets.filter((budget) => budget.month === month);
   const withholdingIds = new Set(
@@ -727,6 +735,7 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     netIncome,
     fixedTotal: forecast.fixedTotal,
     variableRecurringTotal: forecast.variableTotal,
+    openingBankDeficit: beginningBankDeficit,
     provisionTotal: forecast.provisionTotal,
     variableBudget: totalBudget,
     emergencyBalance: emergencySavingsBalance(state),
@@ -746,6 +755,8 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     withholdingRows,
     fixedTotal: forecast.fixedTotal,
     variableRecurringTotal: forecast.variableTotal,
+    openingBankBalance: beginningBankBalance,
+    openingBankDeficit: beginningBankDeficit,
     savingsTotal: forecast.savingsTotal,
     investmentTotal: forecast.investmentTotal,
     provisionTotal: forecast.provisionTotal,
@@ -801,6 +812,8 @@ export interface BudgetForecast {
   provisionTotal: number;
   variableLines: BudgetForecastLine[];
   variableTotal: number;
+  openingBankBalance: number;
+  openingBankDeficit: number;
   /** Disponible avant la réservation des objectifs d’épargne et d’investissement. */
   disposable: number;
   hasData: boolean;
@@ -867,6 +880,8 @@ function creditCategoryId(state: AppState, creditId: number): number | null {
 }
 
 export function budgetForecast(state: AppState, month: string): BudgetForecast {
+  const beginningBankBalance = openingBankBalance(state, month);
+  const beginningBankDeficit = openingBankDeficit(state, month);
   const postedByRecurrence = new Map<number, number>();
   const postedByCredit = new Map<number, number>();
   const recurrencesById = new Map(
@@ -1078,7 +1093,8 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     savingsLines.length > 0 ||
     investmentLines.length > 0 ||
     provisionLines.length > 0 ||
-    variableLines.length > 0;
+    variableLines.length > 0 ||
+    beginningBankDeficit > 0;
 
   sortForecastLines(incomeLines);
   sortForecastLines(withholdingLines);
@@ -1109,10 +1125,13 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     provisionTotal,
     variableLines,
     variableTotal,
+    openingBankBalance: beginningBankBalance,
+    openingBankDeficit: beginningBankDeficit,
     disposable: round2(
       netIncome -
         fixedTotal -
         variableTotal -
+        beginningBankDeficit -
         savingsTotal -
         investmentTotal -
         provisionTotal
@@ -1204,6 +1223,27 @@ export function accountBalanceOnDate(
     if (transaction.date > date) future += accountTransactionDelta(state, transaction, account.id);
   }
   return round2(account.balance - future);
+}
+
+/**
+ * Solde des comptes bancaires (comptes courants uniquement, hors livrets et
+ * espèces) à la fin du jour précédant le premier jour du mois.
+ */
+export function openingBankBalance(state: AppState, month: string): number {
+  const openingDate = addDaysIso(`${month}-01`, -1);
+  return round2(
+    state.accounts
+      .filter((account) => account.kind === "checking")
+      .reduce((total, account) => total + accountBalanceOnDate(state, account, openingDate), 0)
+  );
+}
+
+/**
+ * Montant du découvert des comptes bancaires au début du mois. Un solde
+ * positif ne vient pas augmenter le reste à vivre.
+ */
+export function openingBankDeficit(state: AppState, month: string): number {
+  return round2(Math.max(0, -openingBankBalance(state, month)));
 }
 
 export function provisionValueOnDate(

@@ -299,11 +299,13 @@
               <p class="section-sub">
                 {#if forecast.withholdingTotal > 0}
                   Revenus bruts, prélèvements, charges fixes, dépenses variables récurrentes,
-                  épargne, investissement et provisions : le détail de ce qui reste à vivre.
+                  épargne, investissement, provisions et découvert bancaire : le détail de ce qui
+                  reste à vivre.
                 {:else}
                   Charges fixes, dépenses variables récurrentes, épargne, investissement et
                   provisions calculés depuis vos récurrences, vos crédits et vos objectifs. Le
-                  budget variable se répartit à partir de ce reste à vivre.
+                  découvert bancaire du début de mois est aussi déduit. Le budget variable se
+                  répartit à partir de ce reste à vivre.
                 {/if}
               </p>
             </div>
@@ -360,6 +362,14 @@
                   : formatMoney(0)}
               </strong>
             </div>
+            <div class="budget-waterfall-row">
+              <span>Découvert bancaire (début de mois)</span>
+              <strong>
+                {forecast.openingBankDeficit > 0
+                  ? `−${formatMoney(forecast.openingBankDeficit)}`
+                  : formatMoney(0)}
+              </strong>
+            </div>
             <div class="budget-waterfall-row budget-waterfall-row--total">
               <span>Reste à vivre</span>
               <strong class:text-danger={summary.disposable < 0}>
@@ -401,6 +411,12 @@
             <p class="budget-preview-note">
               {formatMoney(forecast.variableTotal)} de dépenses variables récurrentes sont déduites
               du reste à vivre avant le budget variable.
+            </p>
+          {/if}
+          {#if forecast.openingBankDeficit > 0}
+            <p class="budget-preview-note">
+              Le découvert des comptes bancaires au début du mois
+              ({formatMoney(forecast.openingBankDeficit)}) est déduit du reste à vivre.
             </p>
           {/if}
 
@@ -597,8 +613,8 @@
         </section>
 
         <p class="goal-meta goals-note">
-          Les objectifs sont réservés après les charges fixes et les provisions, avant le budget
-          variable.
+          Les objectifs sont réservés après les charges fixes, les dépenses variables récurrentes,
+          le découvert bancaire et les provisions, avant le budget variable.
         </p>
       </article>
 

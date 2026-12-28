@@ -56,6 +56,7 @@
       netIncome: currentSummary.netIncome,
       fixedTotal: currentSummary.fixedTotal,
       variableRecurringTotal: currentSummary.variableRecurringTotal,
+      openingBankDeficit: currentSummary.openingBankDeficit,
       provisionTotal: currentSummary.provisionTotal,
       variableBudget: currentSummary.totalBudget,
       emergencyBalance: currentSummary.goals.emergencyBalance,
@@ -176,7 +177,7 @@
             <h2 class="section-title">Objectifs d’épargne et d’investissement</h2>
             <p class="section-sub">
               Réservés avant le budget variable, après les charges fixes, les dépenses variables
-              récurrentes et les provisions.
+              récurrentes, le découvert bancaire et les provisions.
             </p>
           </div>
         </header>
@@ -188,7 +189,7 @@
                 Objectif en nombre de mois de charges fixes, de dépenses variables récurrentes et
                 de budget variable. La part à épargner est calculée sur les revenus nets et
                 réservée tant que la cible n’est pas atteinte. Seuls les comptes de type épargne
-                comptent.
+                comptent. Le découvert bancaire du début de mois réduit ce qui reste disponible.
               </span>
             </div>
             <div class="field-row goal-fields">
@@ -224,7 +225,7 @@
               <span>
                 Part des revenus nets à investir chaque mois, réservée après l’épargne de
                 précaution et limitée à ce qui reste après les charges fixes, les dépenses
-                variables récurrentes et les provisions.
+                variables récurrentes, le découvert bancaire et les provisions.
               </span>
             </div>
             <div class="field-row goal-fields">

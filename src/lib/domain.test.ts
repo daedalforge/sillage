@@ -29,6 +29,8 @@ import {
   monthShift,
   netWorth,
   normalizeText,
+  openingBankBalance,
+  openingBankDeficit,
   parseAmount,
   provisionEnvelopes,
   recurrenceDatesInMonth,
@@ -916,6 +918,105 @@ describe("pré-calcul et budget variable", () => {
     expect(summary.margin).toBe(700);
   });
 
+  it("calcule le solde bancaire d’avant les transactions du mois", () => {
+    const state = previewState();
+    state.accounts = [
+      {
+        id: 1,
+        name: "Courant 1",
+        kind: "checking",
+        provider: "Banque",
+        balance: 100,
+        initialBalance: 0,
+        note: "",
+      },
+      {
+        id: 2,
+        name: "Courant 2",
+        kind: "checking",
+        provider: "Banque",
+        balance: -400,
+        initialBalance: 0,
+        note: "",
+      },
+      {
+        id: 3,
+        name: "Livret",
+        kind: "savings",
+        provider: "Banque",
+        balance: -500,
+        initialBalance: 0,
+        note: "",
+      },
+      {
+        id: 4,
+        name: "Espèces",
+        kind: "cash",
+        provider: "",
+        balance: -300,
+        initialBalance: 0,
+        note: "",
+      },
+    ];
+    state.transactions = [
+      transaction({
+        id: 30,
+        date: "2026-12-01",
+        amount: 50,
+        categoryId: 1,
+        accountId: 1,
+      }),
+    ];
+
+    expect(openingBankBalance(state, "2026-12")).toBe(-250);
+    expect(openingBankDeficit(state, "2026-12")).toBe(250);
+  });
+
+  it("n’ajoute pas un solde bancaire positif au reste à vivre", () => {
+    const state = previewState();
+    state.accounts = [
+      {
+        id: 1,
+        name: "Courant",
+        kind: "checking",
+        provider: "Banque",
+        balance: 2000,
+        initialBalance: 0,
+        note: "",
+      },
+    ];
+
+    expect(openingBankBalance(state, "2026-12")).toBe(2000);
+    expect(openingBankDeficit(state, "2026-12")).toBe(0);
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.openingBankDeficit).toBe(0);
+    expect(summary.disposable).toBe(550);
+  });
+
+  it("déduit le découvert bancaire du reste à vivre", () => {
+    const state = previewState();
+    state.accounts = [
+      {
+        id: 1,
+        name: "Courant",
+        kind: "checking",
+        provider: "Banque",
+        balance: -300,
+        initialBalance: 0,
+        note: "",
+      },
+    ];
+
+    const forecast = budgetForecast(state, "2026-12");
+    const summary = budgetSummary(state, "2026-12");
+    expect(forecast.openingBankBalance).toBe(-300);
+    expect(forecast.openingBankDeficit).toBe(300);
+    expect(forecast.disposable).toBe(250);
+    expect(summary.openingBankDeficit).toBe(300);
+    expect(summary.disposable).toBe(250);
+    expect(summary.goals.emergencyMonthlyExpenses).toBe(1150);
+  });
+
   it("retire du budget variable une catégorie réservée aux remboursements de crédit", () => {
     const state = previewState();
     state.categories.push({
@@ -1099,6 +1200,7 @@ describe("pré-calcul et budget variable", () => {
       netIncome: 2000,
       fixedTotal: 500,
       variableRecurringTotal: 0,
+      openingBankDeficit: 0,
       provisionTotal: 100,
       variableBudget: 1000,
       emergencyBalance: 1000,
@@ -1124,6 +1226,7 @@ describe("pré-calcul et budget variable", () => {
       netIncome: 2000,
       fixedTotal: 500,
       variableRecurringTotal: 200,
+      openingBankDeficit: 0,
       provisionTotal: 100,
       variableBudget: 800,
       emergencyBalance: 1000,
@@ -1136,6 +1239,27 @@ describe("pré-calcul et budget variable", () => {
     expect(goals.disposable).toBe(600);
   });
 
+  it("réduit l’épargne et l’investissement disponibles du découvert bancaire", () => {
+    const goals = computeBudgetGoals({
+      emergencyMonths: 6,
+      savingsRate: 10,
+      investmentRate: 20,
+      netIncome: 2000,
+      fixedTotal: 500,
+      variableRecurringTotal: 0,
+      openingBankDeficit: 600,
+      provisionTotal: 100,
+      variableBudget: 800,
+      emergencyBalance: 0,
+      savingsPlanned: 0,
+      investmentPlanned: 0,
+    });
+    expect(goals.emergencyMonthlyExpenses).toBe(1300);
+    expect(goals.savingsReserved).toBe(200);
+    expect(goals.investmentReserved).toBe(400);
+    expect(goals.disposable).toBe(200);
+  });
+
   it("arrête l’épargne de précaution une fois la cible atteinte", () => {
     const goals = computeBudgetGoals({
       emergencyMonths: 6,
@@ -1144,6 +1268,7 @@ describe("pré-calcul et budget variable", () => {
       netIncome: 2000,
       fixedTotal: 500,
       variableRecurringTotal: 0,
+      openingBankDeficit: 0,
       provisionTotal: 100,
       variableBudget: 1000,
       emergencyBalance: 9500,
@@ -1165,6 +1290,7 @@ describe("pré-calcul et budget variable", () => {
       netIncome: 1000,
       fixedTotal: 600,
       variableRecurringTotal: 0,
+      openingBankDeficit: 0,
       provisionTotal: 100,
       variableBudget: 200,
       emergencyBalance: 0,

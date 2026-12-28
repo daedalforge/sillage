@@ -67,6 +67,7 @@
       netIncome: round2(localReference - plannedWithholding),
       fixedTotal: summary.fixedTotal,
       variableRecurringTotal: summary.variableRecurringTotal,
+      openingBankDeficit: summary.openingBankDeficit,
       provisionTotal: summary.provisionTotal,
       variableBudget: round2(plannedTotal),
       emergencyBalance: summary.goals.emergencyBalance,
@@ -153,6 +154,10 @@
         <span>Dépenses variables récurrentes</span>
         <strong>{formatMoney(summary.variableRecurringTotal)}</strong>
       </div>
+      <div>
+        <span>Découvert bancaire (début de mois)</span>
+        <strong>{formatMoney(summary.openingBankDeficit)}</strong>
+      </div>
       <div><span>Épargne de précaution</span><strong>{formatMoney(localGoals.savingsReserved)}</strong></div>
       <div><span>Investissement</span><strong>{formatMoney(localGoals.investmentReserved)}</strong></div>
       <div><span>Provisions</span><strong>{formatMoney(summary.provisionTotal)}</strong></div>
@@ -187,8 +192,9 @@
       <h3>Dépenses variables prévues</h3>
       <p class="section-sub">
         Les charges fixes, crédits compris, et les dépenses variables récurrentes sont calculées à
-        partir des récurrences et des crédits, puis déduites du reste à vivre. Un montant à zéro
-        retire la catégorie du suivi budgétaire.
+        partir des récurrences et des crédits, puis déduites du reste à vivre. Le découvert
+        bancaire du début de mois est également déduit. Un montant à zéro retire la catégorie du
+        suivi budgétaire.
       </p>
       <div class="budget-form-list">
         {#each rows as row (row.categoryId)}

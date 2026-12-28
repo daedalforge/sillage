@@ -36,15 +36,19 @@ bancaire et aucune synchronisation ne sont nécessaires.
   (cotisations sociales, retenue à la source) sont déduits des revenus bruts avant ce calcul :
   ils ne sont ni des charges fixes ni des dépenses variables. Une catégorie utilisée uniquement
   par des remboursements de crédit est une charge fixe : elle ne porte pas de budget variable.
+  Le découvert total des comptes bancaires (comptes courants uniquement, hors livrets et
+  espèces) au début du mois, avant ses premières opérations, est également déduit du reste à
+  vivre ; un solde positif n’augmente pas le budget.
   Les anciens budgets, qui mélangeaient charges fixes, dépenses variables récurrentes et
   dépenses variables, sont convertis à l’affichage ; un enregistrement fige la nouvelle
   répartition.
 - **Objectifs** : dans les réglages, une cible d’épargne de précaution en mois de dépenses et
   une part des revenus nets à épargner chaque mois, ainsi qu’un objectif d’investissement en
   pourcentage des revenus nets. L’épargne de précaution est réservée avant l’investissement,
-  lui-même plafonné par ce qui reste après les charges fixes et les provisions ; le budget
-  variable se répartit avec le reste. Les comptes d’épargne disponibles mesurent la progression,
-  sans double compte des virements récurrents.
+  lui-même plafonné par ce qui reste après les charges fixes, les dépenses variables
+  récurrentes, le découvert bancaire et les provisions ; le budget variable se répartit avec le
+  reste. Les comptes d’épargne disponibles mesurent la progression, sans double compte des
+  virements récurrents.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde

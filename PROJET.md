@@ -59,11 +59,15 @@ financière. Il peut être changé avant le développement.
   variables récurrentes, les crédits et les virements récurrents vers l’épargne sont
   pré-calculés à part.
 - Vue du mois : revenus de référence, charges fixes, dépenses variables récurrentes, épargne,
-  investissement et provisions, reste à vivre, budget variable, marge non affectée, dépenses
-  variables, restant et dépassements.
+  investissement, provisions et découvert bancaire de début de mois, reste à vivre, budget
+  variable, marge non affectée, dépenses variables, restant et dépassements.
 - Les prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des
   revenus bruts avant le reste à vivre : ils ne sont ni des charges fixes ni des dépenses
   variables.
+- Le solde total des comptes bancaires (comptes courants uniquement, hors livrets et espèces)
+  est observé avant les premières opérations du mois. S’il est négatif, le découvert est déduit
+  du reste à vivre avant les objectifs et le budget variable ; un solde positif n’est pas
+  ajouté.
 - Une catégorie utilisée uniquement par des remboursements de crédit est une charge fixe : elle
   ne porte pas de budget variable. Une catégorie mixte (crédit et dépenses courantes) reste
   budgétable.
@@ -80,7 +84,8 @@ financière. Il peut être changé avant le développement.
 - Objectifs réglables : cible d’épargne de précaution en mois de dépenses, part mensuelle des
   revenus nets à épargner, et part des revenus nets à investir chaque mois. L’épargne de
   précaution passe avant l’investissement, lui-même plafonné par ce qui reste après les charges
-  fixes et les provisions ; le budget variable se répartit ensuite.
+  fixes, les dépenses variables récurrentes, le découvert bancaire et les provisions ; le budget
+  variable se répartit ensuite.
 
 ### Comptes, actifs et passifs
 
