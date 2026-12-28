@@ -1,5 +1,12 @@
 # Sillage — consignes de livraison pour les agents
 
+## Lecture obligatoire
+
+- **Avant toute action**, lire intégralement [`PLAYBOOK.md`](PLAYBOOK.md) à la racine du
+  projet et suivre sa procédure. Il détaille les vérifications, le commit, le push et la
+  surveillance de la CI et de la release.
+- Ce fichier résume les règles non négociables ; en cas de doute, appliquer le playbook.
+
 ## Déploiement automatique
 
 - La livraison est attendue à chaque changement terminé et vérifié. L’agent doit
