@@ -2162,12 +2162,12 @@ pub fn save_account(conn: &mut Connection, input: AccountInput) -> Result<()> {
                 "Ce compte héberge des provisions : son type doit rester un compte courant, un livret ou des espèces."
             );
         }
-        if existing.kind != input.kind && !is_cash_kind(&input.kind) {
-            if get_setting(&tx, "default_account_id")?.and_then(|value| value.parse::<i64>().ok())
+        if existing.kind != input.kind
+            && !is_cash_kind(&input.kind)
+            && get_setting(&tx, "default_account_id")?.and_then(|value| value.parse::<i64>().ok())
                 == Some(id)
-            {
-                delete_setting(&tx, "default_account_id")?;
-            }
+        {
+            delete_setting(&tx, "default_account_id")?;
         }
         let balance = round2(existing.balance + initial_balance - existing.initial_balance);
         tx.execute(
