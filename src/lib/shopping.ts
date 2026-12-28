@@ -1,4 +1,4 @@
-import { addDaysIso, parseDate, round2 } from "./domain";
+import { addDaysIso, daysInMonth, parseDate, round2 } from "./domain";
 import type {
   MenuMeal,
   MenuSlot,
@@ -21,7 +21,7 @@ export interface StorePrice {
 }
 
 export interface ShoppingStatus {
-  key: "rupture" | "low" | "ok";
+  key: "rupture" | "missing" | "ok";
   label: string;
 }
 
@@ -180,7 +180,6 @@ export interface MenuPlanCoverage {
 export interface ShoppingStats {
   productCount: number;
   stockValue: number;
-  lowCount: number;
   ruptureCount: number;
   toBuyCount: number;
 }
@@ -384,20 +383,64 @@ export function averageUnitPrice(state: ShoppingState, productId: number): numbe
   return stockValueOf(state, productId) / stock;
 }
 
-export function safetyThreshold(product: Pick<ShoppingProduct, "consumption">): number {
-  return product.consumption / 10;
-}
-
-export function needOf(state: ShoppingState, product: ShoppingProduct): number {
-  const raw = product.consumption + safetyThreshold(product) - stockOf(state, product.id);
+function roundedNeed(raw: number): number {
   if (raw <= 1e-9) return 0;
   return Math.ceil(raw * 10 - 1e-9) / 10;
 }
 
-export function statusOf(state: ShoppingState, product: ShoppingProduct): ShoppingStatus {
+/**
+ * Ingrédients des repas prévus (statut « À venir ») dont la date tombe dans
+ * l’intervalle demandé. Chaque créneau planifié compte une fois la recette
+ * complète.
+ */
+export function plannedMenuDemand(
+  state: ShoppingState,
+  startDate: string,
+  endDate: string
+): Map<number, number> {
+  const demand = new Map<number, number>();
+  for (const slot of state.menuSlots) {
+    if (slot.status !== "planned") continue;
+    const date = addDaysIso(slot.weekStart, slot.dayIndex);
+    if (date < startDate || date > endDate) continue;
+    const recipe = recipeById(state, slot.recipeId);
+    if (!recipe) continue;
+    for (const ingredient of recipe.ingredients) {
+      if (!productById(state, ingredient.productId)) continue;
+      demand.set(
+        ingredient.productId,
+        (demand.get(ingredient.productId) ?? 0) + ingredient.quantity
+      );
+    }
+  }
+  return demand;
+}
+
+export function monthMenuDemand(
+  state: ShoppingState,
+  month: string
+): Map<number, number> {
+  const lastDay = String(daysInMonth(month)).padStart(2, "0");
+  return plannedMenuDemand(state, `${month}-01`, `${month}-${lastDay}`);
+}
+
+export function needOf(
+  state: ShoppingState,
+  product: ShoppingProduct,
+  month: string
+): number {
+  const demand = monthMenuDemand(state, month).get(product.id) ?? 0;
+  return roundedNeed(demand - stockOf(state, product.id));
+}
+
+export function statusOf(
+  state: ShoppingState,
+  product: ShoppingProduct,
+  month: string
+): ShoppingStatus {
   const stock = stockOf(state, product.id);
   if (stock <= 0) return { key: "rupture", label: "Rupture" };
-  if (stock < safetyThreshold(product)) return { key: "low", label: "Sous le seuil" };
+  if (needOf(state, product, month) > 0) return { key: "missing", label: "À acheter" };
   return { key: "ok", label: "Stock suffisant" };
 }
 
@@ -476,11 +519,16 @@ export function quantityLabel(product: ShoppingProduct, quantity: number): strin
   return `${formatQuantity(quantity)} ${pluralUnit(product, quantity)}`;
 }
 
-export function coverageLabel(state: ShoppingState, product: ShoppingProduct): string {
-  if (!product.consumption) return "—";
+export function coverageLabel(
+  state: ShoppingState,
+  product: ShoppingProduct,
+  month: string
+): string {
+  const demand = monthMenuDemand(state, month).get(product.id) ?? 0;
+  if (demand <= 0) return "—";
   const stock = stockOf(state, product.id);
   if (stock <= 0) return "0 jour";
-  const days = Math.round((stock / product.consumption) * 30);
+  const days = Math.round((stock / demand) * 30);
   if (days >= 90) {
     return `≈ ${formatQuantity(Math.round((days / 30) * 10) / 10)} mois`;
   }
@@ -500,7 +548,7 @@ function overrideFor(
 export function getPlanRows(state: ShoppingState, month: string): ShoppingPlanRow[] {
   const rows: ShoppingPlanRow[] = [];
   for (const product of state.products) {
-    const need = needOf(state, product);
+    const need = needOf(state, product, month);
     if (need <= 0) continue;
     const prices = storePrices(state, product.id);
     const override = overrideFor(state, month, product.id);
@@ -999,22 +1047,19 @@ export function assignedSlotCount(state: ShoppingState, weekStart: string): numb
   ).length;
 }
 
-export function shoppingStats(state: ShoppingState): ShoppingStats {
+export function shoppingStats(state: ShoppingState, month: string): ShoppingStats {
   let stockValue = 0;
-  let lowCount = 0;
   let ruptureCount = 0;
   let toBuyCount = 0;
   for (const product of state.products) {
     const stock = stockOf(state, product.id);
     stockValue += stockValueOf(state, product.id);
     if (stock <= 0) ruptureCount += 1;
-    else if (stock < safetyThreshold(product)) lowCount += 1;
-    if (needOf(state, product) > 0) toBuyCount += 1;
+    if (needOf(state, product, month) > 0) toBuyCount += 1;
   }
   return {
     productCount: state.products.length,
     stockValue: round2(stockValue),
-    lowCount,
     ruptureCount,
     toBuyCount,
   };

@@ -6432,7 +6432,7 @@ svg {
       background: var(--negative-soft);
     }
 
-    .shop-pill--low {
+    .shop-pill--missing {
       color: var(--warning);
       background: var(--warning-soft);
     }

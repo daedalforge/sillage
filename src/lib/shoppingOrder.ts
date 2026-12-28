@@ -1,6 +1,6 @@
 import { addDaysIso, round2 } from "./domain";
 import {
-  safetyThreshold,
+  plannedMenuDemand,
   stockOf,
   storePrices,
   type StorePrice,
@@ -8,17 +8,12 @@ import {
 import type { ShoppingProduct, ShoppingState } from "./types";
 
 export const ORDER_DAYS = 7;
-export const DAYS_PER_MONTH = 30;
 export const UNASSIGNED_STORE = "Enseigne à définir";
 
 export interface WeeklyOrderRow {
   product: ShoppingProduct;
   stock: number;
-  /** Consommation mensuelle proratisée sur 7 jours. */
-  baseNeed: number;
-  /** Ingrédients des menus planifiés sur les dates exactes de la période. */
-  menuNeed: number;
-  /** Besoin retenu avant déduction du stock et du seuil de sécurité. */
+  /** Ingrédients des repas prévus sur les dates exactes de la période. */
   usage: number;
   /** Quantité à commander, arrondie au dixième supérieur. */
   need: number;
@@ -65,23 +60,7 @@ export function weeklyMenuDemand(
   startDate: string,
   endDate: string
 ): Map<number, number> {
-  const demand = new Map<number, number>();
-  for (const slot of state.menuSlots) {
-    const status = (slot as { status?: string }).status;
-    if (status === "done" || status === "skipped") continue;
-    const date = addDaysIso(slot.weekStart, slot.dayIndex);
-    if (date < startDate || date > endDate) continue;
-    const recipe = state.recipes.find((item) => item.id === slot.recipeId);
-    if (!recipe) continue;
-    for (const ingredient of recipe.ingredients) {
-      if (!state.products.some((product) => product.id === ingredient.productId)) continue;
-      demand.set(
-        ingredient.productId,
-        (demand.get(ingredient.productId) ?? 0) + ingredient.quantity
-      );
-    }
-  }
-  return demand;
+  return plannedMenuDemand(state, startDate, endDate);
 }
 
 export function getWeeklyOrder(
@@ -94,10 +73,8 @@ export function getWeeklyOrder(
 
   for (const product of state.products) {
     const stock = stockOf(state, product.id);
-    const baseNeed = (product.consumption * ORDER_DAYS) / DAYS_PER_MONTH;
-    const menuNeed = menuDemand.get(product.id) ?? 0;
-    const usage = Math.max(baseNeed, menuNeed);
-    const need = preciseNeed(usage + safetyThreshold(product) - stock);
+    const usage = menuDemand.get(product.id) ?? 0;
+    const need = preciseNeed(usage - stock);
     if (need <= 0) continue;
 
     const prices = storePrices(state, product.id);
@@ -105,8 +82,6 @@ export function getWeeklyOrder(
     rows.push({
       product,
       stock,
-      baseNeed,
-      menuNeed,
       usage,
       need,
       store: best ? best.store : null,

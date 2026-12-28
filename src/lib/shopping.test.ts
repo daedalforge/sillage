@@ -18,6 +18,7 @@ import {
   menuDemand,
   menuSlotFor,
   menuSlotStatusLabel,
+  monthMenuDemand,
   needOf,
   nextId,
   planMenuConsumption,
@@ -33,7 +34,6 @@ import {
   recipeKindLabel,
   recipeUsageCount,
   reopenMenuSlot,
-  safetyThreshold,
   skipMenuSlot,
   shoppingCategoryColor,
   shoppingCategoryLabel,
@@ -70,8 +70,6 @@ function product(overrides: Partial<ShoppingProduct> & { id: number }): Shopping
     category: "food",
     unit: "unité",
     unitPlural: "unités",
-    consumption: 0,
-    safety: 0,
     ...overrides,
   };
 }
@@ -119,32 +117,24 @@ function state(): ShoppingState {
         name: "Café en grains 500 g",
         unit: "paquet",
         unitPlural: "paquets",
-        consumption: 2,
-        safety: 0.2,
       }),
       product({
         id: 2,
         name: "Lait demi-écrémé 1 L",
         unit: "brique",
         unitPlural: "briques",
-        consumption: 4,
-        safety: 0.4,
       }),
       product({
         id: 3,
         name: "Pâtes complètes 500 g",
         unit: "paquet",
         unitPlural: "paquets",
-        consumption: 2,
-        safety: 0.2,
       }),
       product({
         id: 4,
         name: "Tomates concassées 400 g",
         unit: "boîte",
         unitPlural: "boîtes",
-        consumption: 2,
-        safety: 0.2,
       }),
       product({
         id: 5,
@@ -152,8 +142,6 @@ function state(): ShoppingState {
         category: "hygiene",
         unit: "flacon",
         unitPlural: "flacons",
-        consumption: 1,
-        safety: 0.1,
       }),
       product({
         id: 6,
@@ -161,8 +149,6 @@ function state(): ShoppingState {
         category: "home",
         unit: "bidon",
         unitPlural: "bidons",
-        consumption: 1,
-        safety: 0.1,
       }),
     ],
     lots: [
@@ -215,40 +201,77 @@ describe("shopping stock and prices", () => {
     expect(stockOf(shopping, 1)).toBe(1);
     expect(stockValueOf(shopping, 1)).toBeCloseTo(6.9);
     expect(averageUnitPrice(shopping, 1)).toBeCloseTo(6.9);
-    expect(safetyThreshold(cafe)).toBeCloseTo(0.2);
-    expect(needOf(shopping, cafe)).toBeCloseTo(1.2);
-    expect(statusOf(shopping, cafe)).toEqual({ key: "ok", label: "Stock suffisant" });
-    expect(statusOf(shopping, shopping.products[1])).toEqual({
+    expect(needOf(shopping, cafe, "2026-12")).toBe(0);
+    expect(statusOf(shopping, cafe, "2026-12")).toEqual({
       key: "ok",
       label: "Stock suffisant",
     });
-    expect(statusOf(shopping, shopping.products[4])).toEqual({
+    expect(statusOf(shopping, shopping.products[1], "2026-12")).toEqual({
+      key: "missing",
+      label: "À acheter",
+    });
+    expect(statusOf(shopping, shopping.products[4], "2026-12")).toEqual({
       key: "rupture",
       label: "Rupture",
     });
+    expect(needOf(shopping, cafe, "2027-01")).toBeCloseTo(2);
+    expect(statusOf(shopping, cafe, "2027-01")).toEqual({
+      key: "missing",
+      label: "À acheter",
+    });
     expect(averageUnitPrice(shopping, 6)).toBeNull();
-    expect(coverageLabel(shopping, cafe)).toBe("≈ 15 jours");
-    expect(coverageLabel(shopping, shopping.products[4])).toBe("0 jour");
-    expect(shoppingStats(shopping)).toEqual({
+    expect(coverageLabel(shopping, cafe, "2027-01")).toBe("≈ 10 jours");
+    expect(coverageLabel(shopping, shopping.products[4], "2026-12")).toBe("—");
+    expect(shoppingStats(shopping, "2026-12")).toEqual({
       productCount: 6,
       stockValue: 12.4,
-      lowCount: 0,
       ruptureCount: 2,
-      toBuyCount: 6,
+      toBuyCount: 1,
     });
+    expect(shoppingStats(shopping, "2027-01").toBuyCount).toBe(2);
+    expect(monthMenuDemand(shopping, "2026-12").get(2)).toBe(4);
+    expect(monthMenuDemand(shopping, "2027-01").get(2)).toBe(3);
   });
 
-  it("calcule le seuil à 10 % de la consommation et ignore l’ancien seuil saisi", () => {
+  it("calcule le besoin du mois à partir des seuls repas prévus dans les menus", () => {
     const shopping = state();
     const cafe = shopping.products[0];
-    cafe.safety = 99;
-    shopping.lots[0].quantity = 0.15;
-    expect(safetyThreshold(cafe)).toBeCloseTo(0.2);
-    expect(needOf(shopping, cafe)).toBeCloseTo(2.1);
-    expect(statusOf(shopping, cafe)).toEqual({ key: "low", label: "Sous le seuil" });
 
-    shopping.lots[0].quantity = 0.2;
-    expect(statusOf(shopping, cafe)).toEqual({ key: "ok", label: "Stock suffisant" });
+    shopping.menuSlots.forEach((item) => {
+      item.status = "done";
+    });
+    expect(needOf(shopping, cafe, "2027-01")).toBe(0);
+    expect(statusOf(shopping, cafe, "2027-01")).toEqual({
+      key: "ok",
+      label: "Stock suffisant",
+    });
+
+    shopping.menuSlots[4].status = "planned";
+    shopping.menuSlots[4].consumedAt = null;
+    shopping.menuSlots[4].portions = null;
+    expect(monthMenuDemand(shopping, "2027-01").get(1)).toBe(1);
+    expect(needOf(shopping, cafe, "2027-01")).toBe(0);
+    expect(statusOf(shopping, cafe, "2027-01")).toEqual({
+      key: "ok",
+      label: "Stock suffisant",
+    });
+
+    shopping.lots[0].quantity = 0.5;
+    shopping.menuSlots[5].status = "planned";
+    shopping.menuSlots[5].consumedAt = null;
+    shopping.menuSlots[5].portions = null;
+    shopping.menuSlots[6].status = "planned";
+    shopping.menuSlots[6].consumedAt = null;
+    shopping.menuSlots[6].portions = null;
+    expect(monthMenuDemand(shopping, "2027-01").get(1)).toBe(3);
+    expect(needOf(shopping, cafe, "2027-01")).toBeCloseTo(2.5);
+    expect(statusOf(shopping, cafe, "2027-01")).toEqual({
+      key: "missing",
+      label: "À acheter",
+    });
+
+    shopping.menuSlots[4].status = "skipped";
+    expect(needOf(shopping, cafe, "2027-01")).toBeCloseTo(1.5);
   });
 
   it("utilise le lot épuisé comme prix connu et trie les enseignes", () => {
@@ -258,7 +281,7 @@ describe("shopping stock and prices", () => {
       { store: "E.Leclerc", unitPrice: 6.9 },
     ]);
     expect(storePrices(shopping, 6)).toEqual([]);
-    expect(statusOf(shopping, shopping.products[2]).label).toBe("Stock suffisant");
+    expect(statusOf(shopping, shopping.products[2], "2026-12").label).toBe("Stock suffisant");
   });
 });
 
@@ -601,18 +624,18 @@ describe("stock events and meal consumption", () => {
 describe("shopping plan", () => {
   it("calcule les besoins, le budget et les prix par enseigne", () => {
     const shopping = state();
-    const summary = getPlanSummary(shopping, "2026-12");
-    expect(summary.rows).toHaveLength(6);
-    expect(summary.total).toBeCloseTo(16.34);
-    expect(summary.remaining).toBeCloseTo(23.66);
-    expect(summary.ratio).toBeCloseTo(40.85);
-    expect(summary.unpriced).toBe(1);
-    expect(summary.included).toBe(6);
+    const summary = getPlanSummary(shopping, "2027-01");
+    expect(summary.rows).toHaveLength(2);
+    expect(summary.total).toBeCloseTo(14.45);
+    expect(summary.remaining).toBeCloseTo(25.55);
+    expect(summary.ratio).toBeCloseTo(36.125);
+    expect(summary.unpriced).toBe(0);
+    expect(summary.included).toBe(2);
 
     const groups = groupPlanRowsByStore(summary.rows);
     expect(groups.map((group) => group.store)).toEqual(["Carrefour Market", "E.Leclerc"]);
-    expect(groups[0].total).toBeCloseTo(12.56);
-    expect(groups[1].total).toBeCloseTo(3.78);
+    expect(groups[0].total).toBeCloseTo(13.4);
+    expect(groups[1].total).toBeCloseTo(1.05);
   });
 
   it("applique les surcharges de quantité, d'enseigne et d'inclusion", () => {
@@ -620,28 +643,28 @@ describe("shopping plan", () => {
     shopping.monthlyBudget = 50;
     shopping.planOverrides = [
       {
-        month: "2026-12",
+        month: "2027-01",
         productId: 1,
         quantity: 5,
         store: "E.Leclerc",
         included: true,
       },
       {
-        month: "2026-12",
+        month: "2027-01",
         productId: 2,
         quantity: null,
         store: "Monoprix",
-        included: true,
+        included: false,
       },
       {
-        month: "2026-12",
+        month: "2027-01",
         productId: 3,
         quantity: null,
         store: null,
         included: false,
       },
     ];
-    const summary = getPlanSummary(shopping, "2026-12");
+    const summary = getPlanSummary(shopping, "2027-01");
     const cafe = summary.rows.find((row) => row.product.id === 1)!;
     const milk = summary.rows.find((row) => row.product.id === 2)!;
     expect(cafe.quantity).toBe(5);
@@ -649,27 +672,28 @@ describe("shopping plan", () => {
     expect(cafe.unitPrice).toBeCloseTo(6.9);
     expect(cafe.cost).toBeCloseTo(34.5);
     expect(milk.store).toBe("E.Leclerc");
-    expect(milk.quantity).toBeCloseTo(2.4);
-    expect(summary.rows.find((row) => row.product.id === 3)?.included).toBe(false);
-    expect(summary.total).toBeCloseTo(42.57);
-    expect(summary.remaining).toBeCloseTo(7.43);
-    expect(summary.included).toBe(5);
-    expect(summary.unpriced).toBe(1);
-    expect(summary.ratio).toBeCloseTo(85.14);
+    expect(milk.quantity).toBeCloseTo(1);
+    expect(milk.included).toBe(false);
+    expect(summary.rows.find((row) => row.product.id === 3)).toBeUndefined();
+    expect(summary.total).toBeCloseTo(34.5);
+    expect(summary.remaining).toBeCloseTo(15.5);
+    expect(summary.included).toBe(1);
+    expect(summary.unpriced).toBe(0);
+    expect(summary.ratio).toBeCloseTo(69);
 
     const groups = groupPlanRowsByStore(summary.rows);
-    expect(groups.map((group) => group.store)).toEqual(["E.Leclerc", "Carrefour Market"]);
-    expect(groups[0].total).toBeCloseTo(38.28);
-    expect(groups[1].total).toBeCloseTo(4.29);
+    expect(groups.map((group) => group.store)).toEqual(["E.Leclerc"]);
+    expect(groups[0].total).toBeCloseTo(34.5);
   });
 
   it("gère un budget nul et une ligne sans prix", () => {
     const shopping = state();
     shopping.monthlyBudget = 0;
-    const summary = getPlanSummary(shopping, "2026-12");
+    shopping.lots = shopping.lots.filter((lot) => lot.productId !== 2);
+    const summary = getPlanSummary(shopping, "2027-01");
     expect(summary.ratio).toBe(100);
     expect(summary.unpriced).toBe(1);
-    expect(getPlanRows(shopping, "2026-12")).toHaveLength(6);
+    expect(getPlanRows(shopping, "2027-01")).toHaveLength(2);
   });
 });
 
@@ -721,29 +745,29 @@ describe("recipes and weekly menus", () => {
 
   it("vérifie la couverture des menus par le plan du mois", () => {
     const shopping = state();
-    expect(getMenuCoverage(shopping, WEEK, "2026-12")).toEqual({
-      uncoveredItems: 2,
-      remainingCost: 8.09,
+    expect(getMenuCoverage(shopping, WEEK, "2027-01")).toEqual({
+      uncoveredItems: 1,
+      remainingCost: 4.2,
       covered: false,
     });
 
     shopping.planOverrides = [
       {
-        month: "2026-12",
+        month: "2027-01",
         productId: 1,
         quantity: 2,
         store: null,
         included: true,
       },
       {
-        month: "2026-12",
+        month: "2027-01",
         productId: 2,
         quantity: 5,
         store: null,
         included: true,
       },
     ];
-    expect(getMenuCoverage(shopping, WEEK, "2026-12")).toEqual({
+    expect(getMenuCoverage(shopping, WEEK, "2027-01")).toEqual({
       uncoveredItems: 0,
       remainingCost: 0,
       covered: true,

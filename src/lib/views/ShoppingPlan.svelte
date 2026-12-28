@@ -133,6 +133,10 @@
       <div>
         <p class="eyebrow">Courses de {monthName.toLowerCase()}</p>
         <h2 class="shop-panel-title" id="shopping-plan-summary-title">Le plan du mois</h2>
+        <p class="shop-panel-sub">
+          Les besoins viennent des recettes des repas prévus dans les menus ; le stock
+          actuel est déduit.
+        </p>
       </div>
       {#if overBudget}
         <span class="status shop-pill--rupture">
@@ -212,7 +216,7 @@
         <div class="empty-state">
           <span class="empty-icon"><CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" /></span>
           <strong>Rien à acheter ce mois-ci</strong>
-          <span>Votre stock couvre la consommation prévue et les seuils de sécurité.</span>
+          <span>Votre stock couvre les ingrédients des repas prévus.</span>
         </div>
       {:else}
         <div class="table-wrap shop-table-wrap">
@@ -344,7 +348,7 @@
           </strong>
           <span>
             {summary.rows.length === 0
-              ? "Votre stock couvre la consommation prévue et les seuils."
+              ? "Votre stock couvre les ingrédients des repas prévus."
               : summary.included === 0
                 ? "Cochez une ligne du plan pour l’ajouter à la liste."
                 : "Renseignez un prix en ajoutant un lot à un produit."}

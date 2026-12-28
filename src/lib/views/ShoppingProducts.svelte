@@ -25,19 +25,19 @@
   import { openModal } from "../store.svelte";
   import type { ShoppingCategory, ShoppingState } from "../types";
 
-  type StatusFilter = "all" | "low" | "rupture" | "ok";
+  type StatusFilter = "all" | "missing" | "rupture" | "ok";
 
-  let { shopping }: { shopping: ShoppingState } = $props();
+  let { shopping, month }: { shopping: ShoppingState; month: string } = $props();
 
   let search = $state("");
   let categoryFilter = $state<"all" | ShoppingCategory>("all");
   let statusFilter = $state<StatusFilter>("all");
 
-  const stats = $derived(shoppingStats(shopping));
+  const stats = $derived(shoppingStats(shopping, month));
   const filtered = $derived.by(() => {
     const query = normalizeText(search);
     return shopping.products.filter((product) => {
-      const status = statusOf(shopping, product);
+      const status = statusOf(shopping, product, month);
       const matchesQuery =
         !query ||
         normalizeText(product.name).includes(query) ||
@@ -45,7 +45,7 @@
       const matchesCategory = categoryFilter === "all" || product.category === categoryFilter;
       const matchesStatus =
         statusFilter === "all" ||
-        (statusFilter === "low" && status.key === "low") ||
+        (statusFilter === "missing" && status.key === "missing") ||
         (statusFilter === "rupture" && status.key === "rupture") ||
         (statusFilter === "ok" && status.key === "ok");
       return matchesQuery && matchesCategory && matchesStatus;
@@ -75,9 +75,9 @@
       <small>au prix des lots</small>
     </div>
     <div class="stat">
-      <span>Sous le seuil</span>
-      <strong>{stats.lowCount}</strong>
-      <small>stock encore positif</small>
+      <span>À acheter</span>
+      <strong>{stats.toBuyCount}</strong>
+      <small>selon les repas prévus</small>
     </div>
     <div class="stat">
       <span>Ruptures</span>
@@ -123,7 +123,7 @@
         <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />
         <select bind:value={statusFilter}>
           <option value="all">Tous les statuts</option>
-          <option value="low">Sous le seuil</option>
+          <option value="missing">À acheter</option>
           <option value="rupture">Ruptures</option>
           <option value="ok">Stock suffisant</option>
         </select>
@@ -169,8 +169,8 @@
             {#each filtered as product (product.id)}
               {@const stock = stockOf(shopping, product.id)}
               {@const average = averageUnitPrice(shopping, product.id)}
-              {@const status = statusOf(shopping, product)}
-              {@const need = needOf(shopping, product)}
+              {@const status = statusOf(shopping, product, month)}
+              {@const need = needOf(shopping, product, month)}
               {@const lots = shopping.lots.filter((lot) => lot.productId === product.id).length}
               {@const color = shoppingCategoryColor(product.category)}
               <tr>
@@ -195,7 +195,7 @@
                   </div>
                 </td>
                 <td class="num">
-                  <span class="shop-cell-muted">{coverageLabel(shopping, product)}</span>
+                  <span class="shop-cell-muted">{coverageLabel(shopping, product, month)}</span>
                 </td>
                 <td class="num">
                   {#if average === null}

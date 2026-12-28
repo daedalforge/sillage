@@ -20,11 +20,7 @@
     weekRangeLabel,
     weekShift,
   } from "../shopping";
-  import {
-    getWeeklyOrder,
-    UNASSIGNED_STORE,
-    type WeeklyOrderRow,
-  } from "../shoppingOrder";
+  import { getWeeklyOrder, UNASSIGNED_STORE } from "../shoppingOrder";
   import { showToast, updateShopping } from "../store.svelte";
   import type { ShoppingState } from "../types";
 
@@ -101,13 +97,6 @@
       textarea.remove();
     }
     showToast(copied ? "Bon de commande copié." : "La copie est indisponible dans cet aperçu.");
-  }
-
-  function detailLabel(item: WeeklyOrderRow): string | null {
-    if (item.menuNeed > 0 && item.menuNeed >= item.baseNeed) {
-      return `dont menus : ${quantityLabel(item.product, item.menuNeed)}`;
-    }
-    return null;
   }
 
   async function validateOrder(): Promise<void> {
@@ -261,7 +250,7 @@
       <div class="empty-state">
         <span class="empty-icon"><CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" /></span>
         <strong>Rien à commander sur ces 7 jours</strong>
-        <span>Votre stock couvre la consommation et les menus planifiés de la période.</span>
+        <span>Votre stock couvre les ingrédients des menus planifiés de la période.</span>
       </div>
     </section>
   {:else}
@@ -271,8 +260,8 @@
           <p class="eyebrow">Bon de commande</p>
           <h2 class="shop-panel-title">{rangeLabel}</h2>
           <p class="shop-panel-sub">
-            Besoin sur 7 jours : consommation proratisée ou ingrédients des menus planifiés, seuil de
-            sécurité inclus, stock actuel déduit.
+            Besoin sur 7 jours : ingrédients des repas prévus sur la période, stock actuel
+            déduit.
           </p>
         </div>
         <span class="status status--good">
@@ -312,9 +301,6 @@
                     <td>
                       <div class="shop-order-product">
                         <strong>{item.product.name}</strong>
-                        {#if detailLabel(item)}
-                          <small>{detailLabel(item)}</small>
-                        {/if}
                       </div>
                     </td>
                     <td class="num">

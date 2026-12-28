@@ -53,15 +53,16 @@ bancaire et aucune synchronisation ne sont nécessaires.
   précaution, puis l’investissement avec ce qui reste. Les comptes d’épargne disponibles
   mesurent la progression, sans double compte des virements récurrents.
 - **Shopping** : stock des produits du quotidien (alimentation, hygiène, maison), lots par
-  enseigne avec quantité et prix unitaire, valeur du stock, prix moyen et seuil de sécurité
-  calculé à 10 % de la consommation mensuelle. Le statut signale une rupture, un stock sous
-  le seuil ou un stock suffisant.
-  Le plan du mois calcule le besoin, retient le prix le plus bas connu par enseigne et le
-  compare au budget courses. Les menus hebdomadaires reposent sur des recettes maison :
+  enseigne avec quantité et prix unitaire, valeur du stock et prix moyen. Le besoin d’un
+  produit est calculé uniquement à partir des ingrédients des repas prévus dans les menus.
+  Le statut signale une rupture, un besoin à acheter ou un stock suffisant.
+  Le plan du mois déduit le stock des ingrédients des repas prévus pour le mois, retient le
+  prix le plus bas connu par enseigne et le compare au budget courses. Les menus
+  hebdomadaires reposent sur des recettes maison :
   l’application calcule les ingrédients manquants, indique quoi acheter et où au meilleur prix,
   puis vérifie si le plan d’achats couvre déjà ces besoins. Produits, lots, recettes et menus
   sont modifiables, avec plusieurs semaines de menus possibles. Le **bon de commande
-  hebdomadaire** calcule les besoins de consommation et de menus sur exactement 7 jours à
+  hebdomadaire** calcule les ingrédients des repas prévus sur exactement 7 jours à
   partir d’une date de début (aujourd’hui par défaut, semaine glissante), puis regroupe les
   achats par enseigne dans un seul document.
   Le stock fonctionne comme un **journal d’événements append-only** : un achat, un repas validé,

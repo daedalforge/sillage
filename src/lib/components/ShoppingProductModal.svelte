@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Trash, X } from "@lucide/svelte";
-  import { formatNumber, parseAmount } from "../domain";
-  import { formatQuantity, pluralizeUnitName, productHasStockHistory } from "../shopping";
+  import { pluralizeUnitName, productHasStockHistory } from "../shopping";
   import { app, closeModal, showToast, updateShopping } from "../store.svelte";
   import type { ShoppingCategory } from "../types";
   import BaseModal from "./BaseModal.svelte";
@@ -28,11 +27,9 @@
   let name = $state(product?.name ?? "");
   let category = $state<ShoppingCategory>(product?.category ?? "food");
   let unit = $state(product?.unit ?? data.settings.shoppingUnits[0] ?? "");
-  let consumption = $state(product ? formatNumber(product.consumption, 2) : "1");
   let error = $state("");
 
   const unitPlural = $derived(pluralizeUnitName(unit));
-  const safety = $derived((parseAmount(consumption) ?? 0) / 10);
   const unitChoices = $derived.by(() => {
     const choices = [...data.settings.shoppingUnits];
     if (unit && !choices.includes(unit)) choices.push(unit);
@@ -56,11 +53,6 @@
       error = "L’unité de stock est obligatoire.";
       return;
     }
-    const parsedConsumption = parseAmount(consumption);
-    if (parsedConsumption === null || parsedConsumption < 0) {
-      error = "La consommation doit être un nombre positif.";
-      return;
-    }
     if (usedByRecipes.length > 0 && category !== "food") {
       error = "Ce produit est utilisé dans des recettes : il doit rester un produit alimentaire.";
       return;
@@ -72,8 +64,6 @@
         category,
         unit: trimmedUnit,
         unitPlural: pluralizeUnitName(trimmedUnit),
-        consumption: parsedConsumption,
-        safety: parsedConsumption / 10,
       };
       if (productId) {
         const target = next.products.find((item) => item.id === productId);
@@ -153,30 +143,9 @@
       </p>
     {/if}
 
-    <div class="form-grid">
-      <label class="field">
-        <span>Consommation prévue</span>
-        <span class="input-suffix">
-          <input type="text" inputmode="decimal" required bind:value={consumption} aria-label="Consommation prévue par mois" />
-          <span>/ mois</span>
-        </span>
-      </label>
-      <label class="field">
-        <span>Seuil de sécurité</span>
-        <span class="input-suffix">
-          <input
-            type="text"
-            readonly
-            value={formatQuantity(safety)}
-            aria-label="Seuil de sécurité calculé"
-          />
-          <span>{safety > 1 ? unitPlural : unit || "unités"}</span>
-        </span>
-      </label>
-    </div>
     <p class="form-help">
-      Le seuil de sécurité est calculé automatiquement : 10 % de la consommation mensuelle.
-      Le besoin du mois additionne la consommation et le seuil, puis retire le stock de tous les lots.
+      Le besoin d’un produit est calculé à partir des recettes des repas prévus dans les
+      menus. Il n’y a ni consommation ni seuil à saisir ici.
     </p>
 
     {#if usedByRecipes.length > 0}

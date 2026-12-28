@@ -5,10 +5,10 @@
     averageUnitPrice,
     coverageLabel,
     formatQuantity,
+    monthMenuDemand,
     needOf,
     quantityLabel,
     recommendation,
-    safetyThreshold,
     shoppingCategoryLabel,
     statusOf,
     stockOf,
@@ -33,8 +33,12 @@
       : []
   );
   const stock = $derived(product ? stockOf(shopping, product.id) : 0);
-  const need = $derived(product ? needOf(shopping, product) : 0);
-  const status = $derived(product ? statusOf(shopping, product) : null);
+  const month = $derived(app.month);
+  const need = $derived(product ? needOf(shopping, product, month) : 0);
+  const status = $derived(product ? statusOf(shopping, product, month) : null);
+  const monthlyDemand = $derived(
+    product ? monthMenuDemand(shopping, month).get(product.id) ?? 0 : 0
+  );
   const average = $derived(product ? averageUnitPrice(shopping, product.id) : null);
   const best = $derived(product ? recommendation(shopping, product.id) : null);
   const categoryLabel = $derived(product ? shoppingCategoryLabel(product.category) : "");
@@ -104,12 +108,12 @@
         <div class="shop-fact">
           <span>Stock actuel</span>
           <strong>{quantityLabel(product, stock)}</strong>
-          <small>{status?.label} · seuil {quantityLabel(product, safetyThreshold(product))}</small>
+          <small>{status?.label}</small>
         </div>
         <div class="shop-fact">
-          <span>Consommation</span>
-          <strong>{product.consumption} / mois</strong>
-          <small>{coverageLabel(shopping, product)} de couverture</small>
+          <span>Besoin prévisionnel</span>
+          <strong>{monthlyDemand > 0 ? quantityLabel(product, monthlyDemand) : "—"}</strong>
+          <small>{coverageLabel(shopping, product, month)} de couverture</small>
         </div>
         <div class="shop-fact">
           <span>Lots suivis</span>
@@ -128,7 +132,7 @@
           <p class="eyebrow">Besoin du mois</p>
           <strong>{need > 0 ? quantityLabel(product, need) : "Stock suffisant"}</strong>
           <p>
-            {formatQuantity(product.consumption)} conso. + {formatQuantity(safetyThreshold(product))} seuil − {formatQuantity(stock)} en stock
+            {formatQuantity(monthlyDemand)} d’ingrédients prévus − {formatQuantity(stock)} en stock
             {#if need === 0} · aucun achat nécessaire{/if}
           </p>
         </div>

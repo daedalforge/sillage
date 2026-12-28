@@ -175,8 +175,6 @@ pub struct ShoppingProduct {
     pub category: String,
     pub unit: String,
     pub unit_plural: String,
-    pub consumption: f64,
-    pub safety: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

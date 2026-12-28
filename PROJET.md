@@ -125,10 +125,11 @@ financière. Il peut être changé avant le développement.
 - Produits du quotidien en trois familles : alimentation, hygiène et maison.
 - Lots par enseigne : chaque lot porte une quantité, un prix unitaire et une date d’achat.
   Le stock, la valeur du stock et le prix moyen d’un produit sont calculés à partir des lots.
-- Consommation prévue par produit ; le seuil de sécurité est calculé automatiquement à 10 % de
-  cette consommation. Le besoin du mois additionne les deux, retire le stock et arrondit au
-  dixième supérieur. Le statut d’un produit est « rupture » à stock nul, « sous le seuil »
-  quand le stock est inférieur au seuil, et « stock suffisant » sinon.
+- Le besoin d’un produit est calculé à partir des ingrédients des recettes des repas prévus
+  (statut « à venir ») dans les menus : le besoin du mois retire le stock et arrondit au
+  dixième supérieur. Il n’y a ni consommation ni seuil saisis. Le statut d’un produit est
+  « rupture » à stock nul, « à acheter » quand il manque pour les repas prévus, et « stock
+  suffisant » sinon.
 - Plan d’achats mensuel : meilleur prix unitaire connu par enseigne, budget courses, lignes
   incluses ou exclues et quantités ajustables. Les achats sont regroupés par enseigne.
 - Recettes maison avec ingrédients, portions et coût par portion. Les menus se planifient par
@@ -140,8 +141,9 @@ financière. Il peut être changé avant le développement.
   mise à zéro et annulation par compensation. La quantité d’un lot est la somme de ses
   événements. Un repas se valide avec ses portions réelles et les ingrédients sont déduits par
   DLC la plus proche. Un lot peut être jeté en totalité et un produit mis à zéro.
-- Le bon de commande hebdomadaire couvre 7 jours glissants et regroupe les besoins par enseigne.
-  Sa validation crée un achat événementiel par ligne chiffrée.
+- Le bon de commande hebdomadaire couvre 7 jours glissants, à partir des ingrédients des repas
+  prévus sur la période, et regroupe les besoins par enseigne. Sa validation crée un achat
+  événementiel par ligne chiffrée.
 - Produits, lots, recettes et menus sont modifiables et conservés dans la base locale.
 
 ### Projection

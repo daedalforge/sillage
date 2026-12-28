@@ -219,7 +219,7 @@
           <div>
             <h2 class="section-title">Unités de courses</h2>
             <p class="section-sub">
-              Les unités proposées dans les formulaires de produits (stock, consommation, seuils).
+              Les unités proposées dans les formulaires de produits.
             </p>
           </div>
         </header>

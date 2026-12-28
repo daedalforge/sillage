@@ -1641,8 +1641,6 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if product.unit.trim().is_empty() || product.unit_plural.trim().is_empty() {
             bail!("L’unité d’un produit est obligatoire.");
         }
-        validate_finite_non_negative(product.consumption, "La consommation prévue")?;
-        validate_finite_non_negative(product.safety, "Le seuil de sécurité")?;
     }
 
     let product_by_id: BTreeMap<i64, &ShoppingProduct> = shopping
@@ -1957,15 +1955,13 @@ fn current_week_start() -> String {
 
 fn demo_shopping_state() -> ShoppingState {
     let week_start = current_week_start();
-    let mut products = vec![
+    let products = vec![
         ShoppingProduct {
             id: 1,
             name: "Café en grains 500 g".to_string(),
             category: "food".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
-            consumption: 2.0,
-            safety: 2.0,
         },
         ShoppingProduct {
             id: 2,
@@ -1973,8 +1969,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "brique".to_string(),
             unit_plural: "briques".to_string(),
-            consumption: 14.0,
-            safety: 6.0,
         },
         ShoppingProduct {
             id: 3,
@@ -1982,8 +1976,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
-            consumption: 3.0,
-            safety: 3.0,
         },
         ShoppingProduct {
             id: 4,
@@ -1991,8 +1983,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
-            consumption: 1.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 5,
@@ -2000,8 +1990,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "bouteille".to_string(),
             unit_plural: "bouteilles".to_string(),
-            consumption: 2.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 6,
@@ -2009,8 +1997,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "boîte".to_string(),
             unit_plural: "boîtes".to_string(),
-            consumption: 4.0,
-            safety: 2.0,
         },
         ShoppingProduct {
             id: 7,
@@ -2018,8 +2004,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "plaquette".to_string(),
             unit_plural: "plaquettes".to_string(),
-            consumption: 2.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 8,
@@ -2027,8 +2011,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "boîte".to_string(),
             unit_plural: "boîtes".to_string(),
-            consumption: 2.0,
-            safety: 2.0,
         },
         ShoppingProduct {
             id: 9,
@@ -2036,8 +2018,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "pot".to_string(),
             unit_plural: "pots".to_string(),
-            consumption: 12.0,
-            safety: 4.0,
         },
         ShoppingProduct {
             id: 10,
@@ -2045,8 +2025,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "boîte".to_string(),
             unit_plural: "boîtes".to_string(),
-            consumption: 1.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 11,
@@ -2054,8 +2032,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
-            consumption: 1.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 12,
@@ -2063,8 +2039,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "tube".to_string(),
             unit_plural: "tubes".to_string(),
-            consumption: 1.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 13,
@@ -2072,8 +2046,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "flacon".to_string(),
             unit_plural: "flacons".to_string(),
-            consumption: 1.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 14,
@@ -2081,8 +2053,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "savon".to_string(),
             unit_plural: "savons".to_string(),
-            consumption: 1.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 15,
@@ -2090,8 +2060,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "home".to_string(),
             unit: "bidon".to_string(),
             unit_plural: "bidons".to_string(),
-            consumption: 0.5,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 16,
@@ -2099,8 +2067,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "home".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
-            consumption: 0.5,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 17,
@@ -2108,8 +2074,6 @@ fn demo_shopping_state() -> ShoppingState {
             category: "home".to_string(),
             unit: "rouleau".to_string(),
             unit_plural: "rouleaux".to_string(),
-            consumption: 1.0,
-            safety: 1.0,
         },
         ShoppingProduct {
             id: 18,
@@ -2117,14 +2081,8 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "flacon".to_string(),
             unit_plural: "flacons".to_string(),
-            consumption: 1.0,
-            safety: 1.0,
         },
     ];
-    // Le seuil de sécurité dérive de la consommation mensuelle (10 %).
-    for product in &mut products {
-        product.safety = product.consumption / 10.0;
-    }
     let lots = vec![
         (
             1,

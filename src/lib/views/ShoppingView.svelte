@@ -90,7 +90,7 @@
     tabindex="0"
     hidden={tab !== "products"}
   >
-    <ShoppingProducts {shopping} />
+    <ShoppingProducts {shopping} {month} />
   </div>
 
   <div

@@ -31,18 +31,18 @@
 
   const summary = $derived(getPlanSummary(shopping, month));
   const menu = $derived(getMenuSummary(shopping, weekStart));
-  const stats = $derived(shoppingStats(shopping));
+  const stats = $derived(shoppingStats(shopping, month));
   const groups = $derived(groupPlanRowsByStore(summary.rows));
   const overBudget = $derived(summary.total > summary.budget);
   const ratio = $derived(Math.min(100, Math.max(0, summary.ratio)));
   const monthName = $derived(formatMonthLong(month));
-  const statusOrder = { rupture: 0, low: 1, ok: 2 };
+  const statusOrder = { rupture: 0, missing: 1, ok: 2 };
   const priority = $derived(
     summary.rows
       .slice()
       .sort((left, right) => {
-        const leftStatus = statusOf(shopping, left.product).key;
-        const rightStatus = statusOf(shopping, right.product).key;
+        const leftStatus = statusOf(shopping, left.product, month).key;
+        const rightStatus = statusOf(shopping, right.product, month).key;
         return statusOrder[leftStatus] - statusOrder[rightStatus] || right.cost - left.cost;
       })
       .slice(0, 5)
@@ -193,7 +193,7 @@
       {#if priority.length > 0}
         <ul class="shop-priority-list">
           {#each priority as row (row.product.id)}
-            {@const status = statusOf(shopping, row.product)}
+            {@const status = statusOf(shopping, row.product, month)}
             {@const color = shoppingCategoryColor(row.product.category)}
             <li class="shop-priority-item">
               <span class="shop-product-mark" style={`color:${color};background:${color}1f`} aria-hidden="true">
@@ -220,7 +220,7 @@
         <div class="empty-state">
           <span class="empty-icon"><CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" /></span>
           <strong>Rien d’urgent à acheter</strong>
-          <span>Le stock couvre la consommation et les seuils de sécurité.</span>
+          <span>Le stock couvre les ingrédients des repas prévus.</span>
         </div>
       {/if}
     </section>
@@ -228,7 +228,7 @@
     <section class="panel shop-method" aria-labelledby="shopping-method-title">
       <p class="eyebrow">Le calcul</p>
       <h2 class="shop-panel-title" id="shopping-method-title">Le besoin du mois</h2>
-      <p class="shop-method-formula">Besoin = max(0, conso. prévue + seuil − stock), arrondi au dixième supérieur</p>
+      <p class="shop-method-formula">Besoin = max(0, ingrédients des repas prévus − stock), arrondi au dixième supérieur</p>
       <ul class="shop-method-list">
         <li>
           <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -240,7 +240,7 @@
         </li>
         <li>
           <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />
-          <span>Les menus comparent ensuite leurs ingrédients au stock et au plan du mois.</span>
+          <span>Les besoins viennent uniquement des recettes des repas prévus dans les menus.</span>
         </li>
       </ul>
     </section>
