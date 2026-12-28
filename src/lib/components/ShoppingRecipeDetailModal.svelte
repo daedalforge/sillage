@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Pencil, X } from "@lucide/svelte";
-  import { formatMoney } from "../domain";
+  import { formatMoney, formatNumber } from "../domain";
+  import { recipeNutrition } from "../nutrition";
   import {
     quantityLabel,
     recipeCost,
@@ -22,6 +23,9 @@
   const totalCost = $derived(recipe ? recipeCost(shopping, recipe) : 0);
   const perPortion = $derived(recipe ? recipeCostPerPortion(shopping, recipe) : 0);
   const usage = $derived(recipe ? recipeUsageCount(shopping, recipe.id, weekStart) : 0);
+  const nutrition = $derived(
+    recipe ? recipeNutrition(recipe, shopping.products, data.nutrition) : null
+  );
   const ingredients = $derived.by(() => {
     if (!recipe) return [];
     return recipe.ingredients
@@ -88,6 +92,54 @@
           <p>{formatMoney(perPortion, 2)} par portion · {recipe.servings} portion{recipe.servings > 1 ? "s" : ""}</p>
         </div>
       </div>
+
+      <section aria-labelledby="shopping-recipe-nutrition-title">
+        <div class="shop-drawer-section-head">
+          <h3 id="shopping-recipe-nutrition-title">Valeurs nutritionnelles</h3>
+          {#if nutrition?.perPortion}
+            <span class="shop-pill shop-pill--muted">par portion</span>
+          {/if}
+        </div>
+        {#if nutrition?.perPortion}
+          <div class="shop-facts">
+            <div class="shop-fact">
+              <span>Énergie</span>
+              <strong>{formatNumber(nutrition.perPortion.energyKcal, 0)} kcal</strong>
+              <small>par portion</small>
+            </div>
+            <div class="shop-fact">
+              <span>Protéines</span>
+              <strong>{formatNumber(nutrition.perPortion.proteinG, 1)} g</strong>
+              <small>par portion</small>
+            </div>
+            <div class="shop-fact">
+              <span>Glucides</span>
+              <strong>{formatNumber(nutrition.perPortion.carbohydrateG, 1)} g</strong>
+              <small>par portion</small>
+            </div>
+            <div class="shop-fact">
+              <span>Lipides</span>
+              <strong>{formatNumber(nutrition.perPortion.fatG, 1)} g</strong>
+              <small>par portion</small>
+            </div>
+          </div>
+          <p class="shop-panel-sub">
+            Estimation d’après les ingrédients crus, hors pertes de cuisson
+            {#if nutrition.approximate} · conversion volume/poids approximée{/if}
+          </p>
+          {#if nutrition.missing.length > 0}
+            <p class="form-error">
+              Estimation partielle : données manquantes pour
+              {nutrition.missing.join(", ")}.
+            </p>
+          {/if}
+        {:else}
+          <p class="shop-panel-sub">
+            Associez des valeurs nutritionnelles et une contenance aux produits de cette
+            recette pour calculer les macros.
+          </p>
+        {/if}
+      </section>
 
       <section aria-labelledby="shopping-recipe-ingredients-title">
         <div class="shop-drawer-section-head">

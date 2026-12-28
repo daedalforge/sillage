@@ -4,6 +4,8 @@ export type TransactionKind = "expense" | "income" | "transfer";
 export type EnvelopeKind = "pea" | "av" | "cto" | "other" | "provision";
 export type RecurrenceFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
 export type ShoppingCategory = "food" | "hygiene" | "home";
+export type NutritionSource = "ciqual" | "openfoodfacts";
+export type NutritionBasis = "g" | "ml";
 export type RecipeKind = "plat" | "dessert";
 export type MenuMeal = "breakfast" | "lunch" | "dinner";
 export type MenuSlotStatus = "planned" | "done" | "skipped";
@@ -156,6 +158,31 @@ export interface ShoppingProduct {
   category: ShoppingCategory;
   unit: string;
   unitPlural: string;
+  nutritionId?: number | null;
+  netQuantity?: number | null;
+  netUnit?: NutritionBasis | null;
+}
+
+export interface NutritionEntry {
+  id: number;
+  source: NutritionSource;
+  sourceId: string;
+  name: string;
+  brand: string;
+  quantity: string;
+  groupName: string;
+  basis: NutritionBasis;
+  energyKcal: number | null;
+  energyKj: number | null;
+  waterG: number | null;
+  proteinG: number | null;
+  carbohydrateG: number | null;
+  fatG: number | null;
+  sugarsG: number | null;
+  fiberG: number | null;
+  saltG: number | null;
+  sodiumMg: number | null;
+  fetchedAt: string | null;
 }
 
 export interface ShoppingLot {
@@ -257,6 +284,7 @@ export interface AppState {
   envelopes: Envelope[];
   snapshots: Snapshot[];
   shopping: ShoppingState;
+  nutrition: NutritionEntry[];
   settings: Settings;
   databasePath: string;
   backupDirectory: string;

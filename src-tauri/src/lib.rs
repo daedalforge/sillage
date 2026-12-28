@@ -1,11 +1,13 @@
 mod db;
 mod models;
+mod nutrition;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
-    EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, RecurrenceInput,
-    ResetInput, SettingsInput, ShoppingState, ShoppingUnitsInput, SupportInput, TransactionInput,
+    EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, NutritionEntry,
+    RecurrenceInput, ResetInput, SettingsInput, ShoppingState, ShoppingUnitsInput, SupportInput,
+    TransactionInput,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -294,6 +296,24 @@ fn save_shopping(shopping: ShoppingState, db: State<'_, DbState>) -> Result<AppS
     run_mutation(&db, |conn| db::save_shopping(conn, shopping))
 }
 
+#[tauri::command]
+fn search_nutrition(query: String, db: State<'_, DbState>) -> Result<Vec<NutritionEntry>, String> {
+    let conn = lock_connection(&db)?;
+    nutrition::search(&conn, &query).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn search_openfoodfacts(
+    query: String,
+    db: State<'_, DbState>,
+) -> Result<Vec<NutritionEntry>, String> {
+    let candidates = nutrition::fetch_openfoodfacts(&query)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut conn = lock_connection(&db)?;
+    nutrition::upsert_openfoodfacts(&mut conn, candidates).map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -355,6 +375,8 @@ pub fn run() {
             set_default_account,
             reset_data,
             save_shopping,
+            search_nutrition,
+            search_openfoodfacts,
             export_backup,
             save_order_export,
         ])

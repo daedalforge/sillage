@@ -61,7 +61,11 @@ bancaire et aucune synchronisation ne sont nécessaires.
   hebdomadaires reposent sur des recettes maison :
   l’application calcule les ingrédients manquants, indique quoi acheter et où au meilleur prix,
   puis vérifie si le plan d’achats couvre déjà ces besoins. Produits, lots, recettes et menus
-  sont modifiables, avec plusieurs semaines de menus possibles. Le **bon de commande
+  sont modifiables, avec plusieurs semaines de menus possibles. Une fiche produit peut aussi
+  citer une fiche **CIQUAL 2025** (Anses) embarquée et sa contenance nette ; les recettes
+  affichent alors l’énergie, les protéines, les glucides et les lipides par portion. Une
+  recherche **OpenFoodFacts** se fait uniquement à la demande et son résultat est conservé dans
+  la même table locale. Le **bon de commande
   hebdomadaire** calcule les ingrédients des repas prévus sur exactement 7 jours à
   partir d’une date de début (aujourd’hui par défaut, semaine glissante), puis regroupe les
   achats par enseigne dans un seul document. Avant validation, ses lignes sont modifiables
@@ -220,6 +224,10 @@ OFX et QIF ne sont pas encore pris en charge.
   (et à la demande dans les réglages) pour savoir si une mise à jour est disponible ; aucune
   donnée financière n’est envoyée. Les valeurs des placements et des biens sont saisies
   manuellement.
+- Les valeurs nutritionnelles viennent de la table **Ciqual 2025** de l’Anses (Licence Ouverte
+  Etalab 2.0, attribution obligatoire), embarquée dans l’application, et, sur demande explicite,
+  d’**OpenFoodFacts** (base sous ODbL). Une recherche OpenFoodFacts est la seule requête réseau
+  déclenchée par une action de saisie ; son résultat est conservé dans la base SQLite locale.
 - L’import d’un relevé lit le fichier CSV sur l’ordinateur ; aucune donnée n’est envoyée sur
   Internet.
 - Les opérations modifient les soldes et, lorsque nécessaire, le capital restant dû d’un crédit.
@@ -330,3 +338,6 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
   passe par un événement (achat, repas, consommation, perte, inventaire, mise à zéro), ce qui
   interdit une correction silencieuse. Lorsqu’un bon de commande contient des lignes sans prix
   connu, ces lignes ne sont pas réceptionnées tant qu’un prix n’a pas été renseigné.
+- Les valeurs nutritionnelles sont des estimations pour 100 g/ml, calculées sur les ingrédients
+  crus et sans perte de cuisson ; la conversion volume/poids des liquides est approximée. Les
+  fiches OpenFoodFacts étant collaboratives, une valeur récupérée doit être vérifiée avant usage.

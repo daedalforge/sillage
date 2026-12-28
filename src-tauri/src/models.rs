@@ -167,7 +167,7 @@ pub struct Settings {
     pub shopping_units: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShoppingProduct {
     pub id: i64,
@@ -175,6 +175,36 @@ pub struct ShoppingProduct {
     pub category: String,
     pub unit: String,
     pub unit_plural: String,
+    #[serde(default)]
+    pub nutrition_id: Option<i64>,
+    #[serde(default)]
+    pub net_quantity: Option<f64>,
+    #[serde(default)]
+    pub net_unit: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NutritionEntry {
+    pub id: i64,
+    pub source: String,
+    pub source_id: String,
+    pub name: String,
+    pub brand: String,
+    pub quantity: String,
+    pub group_name: String,
+    pub basis: String,
+    pub energy_kcal: Option<f64>,
+    pub energy_kj: Option<f64>,
+    pub water_g: Option<f64>,
+    pub protein_g: Option<f64>,
+    pub carbohydrate_g: Option<f64>,
+    pub fat_g: Option<f64>,
+    pub sugars_g: Option<f64>,
+    pub fiber_g: Option<f64>,
+    pub salt_g: Option<f64>,
+    pub sodium_mg: Option<f64>,
+    pub fetched_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -321,6 +351,7 @@ pub struct AppState {
     pub envelopes: Vec<Envelope>,
     pub snapshots: Vec<Snapshot>,
     pub shopping: ShoppingState,
+    pub nutrition: Vec<NutritionEntry>,
     pub settings: Settings,
     pub database_path: String,
     pub backup_directory: String,

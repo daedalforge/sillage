@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { Trash, X } from "@lucide/svelte";
+  import { Search, Trash, X } from "@lucide/svelte";
+  import { api } from "../api";
+  import { formatNumber, parseAmount } from "../domain";
   import { pluralizeUnitName, productHasStockHistory } from "../shopping";
-  import { app, closeModal, showToast, updateShopping } from "../store.svelte";
-  import type { ShoppingCategory } from "../types";
+  import { app, closeModal, errorMessage, showToast, updateShopping } from "../store.svelte";
+  import type { NutritionBasis, NutritionEntry, ShoppingCategory } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
   let { productId }: { productId?: number } = $props();
@@ -27,14 +29,107 @@
   let name = $state(product?.name ?? "");
   let category = $state<ShoppingCategory>(product?.category ?? "food");
   let unit = $state(product?.unit ?? data.settings.shoppingUnits[0] ?? "");
+  let nutritionId = $state<number | null>(product?.nutritionId ?? null);
+  let netQuantity = $state(product?.netQuantity != null ? String(product.netQuantity) : "");
+  let netUnit = $state<NutritionBasis>(product?.netUnit ?? "g");
+  let selectedNutrition = $state<NutritionEntry | undefined>(
+    product?.nutritionId != null
+      ? data.nutrition.find((entry) => entry.id === product?.nutritionId)
+      : undefined
+  );
+  let searchQuery = $state(product?.name ?? "");
+  let nutritionResults = $state<NutritionEntry[]>([]);
+  let nutritionSearching = $state<"local" | "off" | null>(null);
+  let nutritionMessage = $state("");
   let error = $state("");
 
   const unitPlural = $derived(pluralizeUnitName(unit));
+  const selected = $derived(
+    selectedNutrition ??
+      (nutritionId !== null
+        ? data.nutrition.find((entry) => entry.id === nutritionId)
+        : undefined)
+  );
   const unitChoices = $derived.by(() => {
     const choices = [...data.settings.shoppingUnits];
     if (unit && !choices.includes(unit)) choices.push(unit);
     return choices;
   });
+
+  function sourceLabel(entry: NutritionEntry): string {
+    return entry.source === "ciqual" ? "CIQUAL" : "OpenFoodFacts";
+  }
+
+  function entryMeta(entry: NutritionEntry): string {
+    return [entry.brand, entry.quantity, entry.groupName].filter(Boolean).join(" · ");
+  }
+
+  function per100Label(entry: NutritionEntry): string {
+    const energy =
+      entry.energyKcal === null ? "—" : `${formatNumber(entry.energyKcal, 0)} kcal`;
+    const protein =
+      entry.proteinG === null ? "—" : `${formatNumber(entry.proteinG, 1)} g`;
+    const carbohydrate =
+      entry.carbohydrateG === null ? "—" : `${formatNumber(entry.carbohydrateG, 1)} g`;
+    const fat = entry.fatG === null ? "—" : `${formatNumber(entry.fatG, 1)} g`;
+    return `${energy} · P ${protein} · G ${carbohydrate} · L ${fat}`;
+  }
+
+  function nutritionQuery(): string {
+    const query = (searchQuery.trim() || name.trim()).trim();
+    if (query.length < 2) {
+      nutritionMessage = "Saisissez au moins deux caractères.";
+      return "";
+    }
+    return query;
+  }
+
+  async function searchLocal(): Promise<void> {
+    const query = nutritionQuery();
+    if (!query) return;
+    nutritionSearching = "local";
+    nutritionMessage = "";
+    try {
+      nutritionResults = await api.searchNutrition(query);
+      if (nutritionResults.length === 0) {
+        nutritionMessage =
+          "Aucun aliment ne correspond dans CIQUAL ni dans le cache local.";
+      }
+    } catch (searchError) {
+      nutritionMessage = errorMessage(searchError);
+    } finally {
+      nutritionSearching = null;
+    }
+  }
+
+  async function searchOff(): Promise<void> {
+    const query = nutritionQuery();
+    if (!query) return;
+    nutritionSearching = "off";
+    nutritionMessage = "";
+    try {
+      nutritionResults = await api.searchOpenFoodFacts(query);
+      if (nutritionResults.length === 0) {
+        nutritionMessage = "Aucun résultat exploitable trouvé sur OpenFoodFacts.";
+      }
+    } catch (searchError) {
+      nutritionMessage = errorMessage(searchError);
+    } finally {
+      nutritionSearching = null;
+    }
+  }
+
+  function chooseNutrition(entry: NutritionEntry): void {
+    nutritionId = entry.id;
+    selectedNutrition = entry;
+    nutritionResults = [];
+    nutritionMessage = "";
+  }
+
+  function clearNutrition(): void {
+    nutritionId = null;
+    selectedNutrition = undefined;
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -57,6 +152,22 @@
       error = "Ce produit est utilisé dans des recettes : il doit rester un produit alimentaire.";
       return;
     }
+    let parsedNetQuantity: number | null = null;
+    if (netQuantity.trim()) {
+      parsedNetQuantity = parseAmount(netQuantity);
+      if (parsedNetQuantity === null || parsedNetQuantity <= 0) {
+        error = "La contenance nette doit être un nombre positif.";
+        return;
+      }
+    }
+    const nutritionValues =
+      category === "food"
+        ? {
+            nutritionId: nutritionId ?? null,
+            netQuantity: parsedNetQuantity,
+            netUnit: parsedNetQuantity === null ? null : netUnit,
+          }
+        : { nutritionId: null, netQuantity: null, netUnit: null };
 
     const ok = await updateShopping((next) => {
       const values = {
@@ -64,6 +175,7 @@
         category,
         unit: trimmedUnit,
         unitPlural: pluralizeUnitName(trimmedUnit),
+        ...nutritionValues,
       };
       if (productId) {
         const target = next.products.find((item) => item.id === productId);
@@ -102,7 +214,7 @@
   }
 </script>
 
-<BaseModal labelId="shopping-product-modal-title">
+<BaseModal labelId="shopping-product-modal-title" wide>
   <form class="modal-form" onsubmit={submit}>
     <header class="dialog-head">
       <div>
@@ -141,6 +253,121 @@
       <p class="form-help">
         Pluriel utilisé : « {unitPlural} ». Les unités se gèrent dans Réglage › Unités de courses.
       </p>
+    {/if}
+
+    {#if category === "food"}
+      <fieldset class="nutrition-section">
+        <legend>Nutrition</legend>
+        <div class="form-grid">
+          <label class="field">
+            <span>Contenance nette d’une unité</span>
+            <input
+              type="text"
+              inputmode="decimal"
+              placeholder="Ex. 500"
+              aria-label="Contenance nette d’une unité"
+              bind:value={netQuantity}
+            />
+          </label>
+          <label class="field">
+            <span>Unité de contenance</span>
+            <select bind:value={netUnit} aria-label="Unité de contenance">
+              <option value="g">g</option>
+              <option value="ml">ml</option>
+            </select>
+          </label>
+        </div>
+        <p class="form-help">
+          Poids ou volume net d’une unité (1 {unit.trim() || "unité"}). Laissez vide si inconnu.
+        </p>
+
+        {#if selected}
+          <div class="nutrition-selected">
+            <div>
+              <span class="shop-pill shop-pill--muted">{sourceLabel(selected)}</span>
+              <strong>{selected.name}</strong>
+              {#if entryMeta(selected)}
+                <small>{entryMeta(selected)}</small>
+              {/if}
+              <small>
+                {per100Label(selected)} pour 100 {selected.basis === "ml" ? "ml" : "g"}
+              </small>
+            </div>
+            <button class="btn btn--soft btn--sm" type="button" onclick={clearNutrition}>
+              Retirer
+            </button>
+          </div>
+        {/if}
+
+        <div class="nutrition-search">
+          <label class="field">
+            <span>Rechercher une référence</span>
+            <input
+              type="search"
+              placeholder="Ex. céleri branche"
+              aria-label="Rechercher des valeurs nutritionnelles"
+              bind:value={searchQuery}
+              onkeydown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void searchLocal();
+                }
+              }}
+            />
+          </label>
+          <div class="nutrition-search-actions">
+            <button
+              class="btn btn--soft btn--sm"
+              type="button"
+              disabled={nutritionSearching !== null}
+              onclick={() => void searchLocal()}
+            >
+              <Search size={14} strokeWidth={1.8} aria-hidden="true" />
+              {nutritionSearching === "local" ? "Recherche…" : "Rechercher localement"}
+            </button>
+            <button
+              class="btn btn--outline btn--sm"
+              type="button"
+              disabled={nutritionSearching !== null}
+              onclick={() => void searchOff()}
+            >
+              {nutritionSearching === "off" ? "Recherche OpenFoodFacts…" : "OpenFoodFacts"}
+            </button>
+          </div>
+        </div>
+        <p class="form-help">
+          CIQUAL 2025 (ANSES) est embarqué ; les recherches OpenFoodFacts sont téléchargées
+          à la demande puis conservées localement.
+        </p>
+        {#if nutritionMessage}
+          <p class="form-error">{nutritionMessage}</p>
+        {/if}
+        {#if nutritionResults.length > 0}
+          <div class="nutrition-results" aria-label="Résultats nutritionnels">
+            {#each nutritionResults as result (result.id)}
+              <button
+                class="nutrition-result"
+                type="button"
+                onclick={() => chooseNutrition(result)}
+              >
+                <span class="nutrition-result-main">
+                  <span class="nutrition-result-title">
+                    <strong>{result.name}</strong>
+                    <span class="shop-pill shop-pill--muted">{sourceLabel(result)}</span>
+                  </span>
+                  {#if entryMeta(result)}
+                    <small>{entryMeta(result)}</small>
+                  {/if}
+                  <small>
+                    {per100Label(result)} pour 100 {result.basis === "ml" ? "ml" : "g"}
+                  </small>
+                </span>
+                <span class="nutrition-result-action">Choisir</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </fieldset>
     {/if}
 
     <p class="form-help">

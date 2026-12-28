@@ -134,6 +134,10 @@ financière. Il peut être changé avant le développement.
   incluses ou exclues et quantités ajustables. Les achats sont regroupés par enseigne.
 - Recettes maison avec ingrédients, portions et coût par portion. Les menus se planifient par
   semaine, matin, midi et soir.
+- Valeurs nutritionnelles : une fiche produit peut référencer un aliment Ciqual 2025 (Anses,
+  table embarquée) ou, à la demande, un produit OpenFoodFacts mis en cache dans la même table
+  locale. Avec la contenance nette d’une unité, l’application calcule l’énergie, les protéines,
+  les glucides et les lipides par unité et par portion de recette.
 - Pour un menu, l’application calcule les ingrédients manquants par rapport au stock, indique
   quoi acheter et où au meilleur prix, puis vérifie si le plan d’achats du mois couvre déjà ces
   besoins.
@@ -163,6 +167,8 @@ financière. Il peut être changé avant le développement.
 - Sauvegarde et export des données dans la v1 pour ne jamais dépendre d’un service extérieur.
 - Les données financières restent locales ; l’application consulte GitHub Releases pour savoir
   si une mise à jour est disponible.
+- Les recherches nutritionnelles OpenFoodFacts sont explicites, à la demande, puis mises en
+  cache localement ; la table Ciqual 2025 est embarquée dans l’application.
 
 ## 3. Hors périmètre v1
 

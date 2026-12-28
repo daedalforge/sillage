@@ -11,6 +11,7 @@ import type {
   GoalsInput,
   ImportInput,
   MonthGoalsInput,
+  NutritionEntry,
   RecurrenceInput,
   ResetInput,
   SettingsInput,
@@ -54,6 +55,10 @@ export const api = {
   resetData: (input: ResetInput): Promise<AppState> => invoke("reset_data", { input }),
   saveShopping: (shopping: ShoppingState): Promise<AppState> =>
     invoke("save_shopping", { shopping }),
+  searchNutrition: (query: string): Promise<NutritionEntry[]> =>
+    invoke("search_nutrition", { query }),
+  searchOpenFoodFacts: (query: string): Promise<NutritionEntry[]> =>
+    invoke("search_openfoodfacts", { query }),
   exportBackup: (): Promise<string> => invoke("export_backup"),
   saveOrderExport: (filename: string, data: string): Promise<string> =>
     invoke("save_order_export", { filename, data }),

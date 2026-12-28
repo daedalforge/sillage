@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Eraser, PackageMinus, Pencil, Plus, SlidersHorizontal, Trash, X } from "@lucide/svelte";
-  import { formatDateLong, formatMoney } from "../domain";
+  import { formatDateLong, formatMoney, formatNumber } from "../domain";
+  import { nutritionEntry, productMacros } from "../nutrition";
   import {
     averageUnitPrice,
     coverageLabel,
@@ -41,6 +42,10 @@
   );
   const average = $derived(product ? averageUnitPrice(shopping, product.id) : null);
   const best = $derived(product ? recommendation(shopping, product.id) : null);
+  const nutrition = $derived(
+    product ? nutritionEntry(data.nutrition, product.nutritionId) : undefined
+  );
+  const perUnit = $derived(product ? productMacros(product, nutrition, 1) : null);
   const categoryLabel = $derived(product ? shoppingCategoryLabel(product.category) : "");
   const storeCount = $derived(new Set(lots.map((lot) => lot.store)).size);
 
@@ -140,6 +145,60 @@
           <span class="shop-need-price">{formatMoney(need * best.unitPrice, 2)}</span>
         {/if}
       </div>
+
+      {#if product.category === "food"}
+        <section aria-labelledby="shopping-detail-nutrition-title">
+          <div class="shop-drawer-section-head">
+            <h3 id="shopping-detail-nutrition-title">Valeurs nutritionnelles</h3>
+            <button
+              class="btn btn--soft btn--sm"
+              type="button"
+              onclick={() => openModal({ type: "shopping-product", productId: product.id })}
+            >
+              Modifier
+            </button>
+          </div>
+          {#if perUnit && nutrition}
+            <div class="shop-facts">
+              <div class="shop-fact">
+                <span>Énergie</span>
+                <strong>{formatNumber(perUnit.macros.energyKcal, 0)} kcal</strong>
+                <small>par {product.unit}</small>
+              </div>
+              <div class="shop-fact">
+                <span>Protéines</span>
+                <strong>{formatNumber(perUnit.macros.proteinG, 1)} g</strong>
+                <small>par {product.unit}</small>
+              </div>
+              <div class="shop-fact">
+                <span>Glucides</span>
+                <strong>{formatNumber(perUnit.macros.carbohydrateG, 1)} g</strong>
+                <small>par {product.unit}</small>
+              </div>
+              <div class="shop-fact">
+                <span>Lipides</span>
+                <strong>{formatNumber(perUnit.macros.fatG, 1)} g</strong>
+                <small>par {product.unit}</small>
+              </div>
+            </div>
+            <p class="shop-panel-sub">
+              {nutrition.name} · {nutrition.source === "ciqual" ? "CIQUAL" : "OpenFoodFacts"}
+              · pour 100 {nutrition.basis === "ml" ? "ml" : "g"}
+              {#if perUnit.approximate} · conversion volume/poids approximée{/if}
+            </p>
+          {:else if nutrition}
+            <p class="shop-panel-sub">
+              Renseignez la contenance nette d’une unité dans « Modifier » pour calculer
+              les valeurs nutritionnelles par unité.
+            </p>
+          {:else}
+            <p class="shop-panel-sub">
+              Aucune valeur nutritionnelle n’est associée à ce produit. Utilisez « Modifier »
+              pour en choisir une.
+            </p>
+          {/if}
+        </section>
+      {/if}
 
       <section aria-labelledby="shopping-detail-lots-title">
         <div class="shop-drawer-section-head">

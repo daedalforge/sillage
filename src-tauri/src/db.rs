@@ -142,10 +142,37 @@ CREATE TABLE IF NOT EXISTS shopping_state (
   payload TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS nutrition_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL CHECK (source IN ('ciqual', 'openfoodfacts')),
+  source_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  search_name TEXT NOT NULL,
+  brand TEXT NOT NULL DEFAULT '',
+  quantity TEXT NOT NULL DEFAULT '',
+  group_name TEXT NOT NULL DEFAULT '',
+  basis TEXT NOT NULL DEFAULT 'g' CHECK (basis IN ('g', 'ml')),
+  energy_kcal REAL,
+  energy_kj REAL,
+  water_g REAL,
+  protein_g REAL,
+  carbohydrate_g REAL,
+  fat_g REAL,
+  sugars_g REAL,
+  fiber_g REAL,
+  salt_g REAL,
+  sodium_mg REAL,
+  details TEXT NOT NULL DEFAULT '{}',
+  fetched_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(source, source_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
 CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_account ON transactions(account_id);
 CREATE INDEX IF NOT EXISTS idx_recurrences_next_date ON recurrences(next_date);
+CREATE INDEX IF NOT EXISTS idx_nutrition_search_name ON nutrition_entries(search_name);
 "#;
 
 fn round2(value: f64) -> f64 {
@@ -595,6 +622,7 @@ fn migrate_recurring_transactions(conn: &mut Connection) -> Result<()> {
 pub fn init_database(conn: &mut Connection) -> Result<()> {
     create_schema(conn)?;
     migrate_schema(conn)?;
+    crate::nutrition::seed_ciqual(conn)?;
     if !is_initialized(conn)? {
         let tx = conn.transaction()?;
         clear_all(&tx)?;
@@ -1296,7 +1324,8 @@ fn insert_demo(conn: &Connection) -> Result<()> {
         )?;
     }
 
-    let shopping = demo_shopping_state();
+    let mut shopping = demo_shopping_state();
+    crate::nutrition::apply_demo_nutrition(conn, &mut shopping)?;
     validate_shopping(&shopping)?;
     write_shopping(conn, &shopping)?;
     initialize_initial_balances(conn)?;
@@ -1963,6 +1992,7 @@ fn write_shopping(conn: &Connection, shopping: &ShoppingState) -> Result<()> {
 
 pub fn save_shopping(conn: &mut Connection, shopping: ShoppingState) -> Result<()> {
     validate_shopping(&shopping)?;
+    crate::nutrition::validate_product_links(conn, &shopping)?;
     let tx = conn.transaction()?;
     write_shopping(&tx, &shopping)?;
     tx.commit()?;
@@ -1986,6 +2016,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 2,
@@ -1993,6 +2024,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "brique".to_string(),
             unit_plural: "briques".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 3,
@@ -2000,6 +2032,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 4,
@@ -2007,6 +2040,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 5,
@@ -2014,6 +2048,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "bouteille".to_string(),
             unit_plural: "bouteilles".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 6,
@@ -2021,6 +2056,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "boîte".to_string(),
             unit_plural: "boîtes".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 7,
@@ -2028,6 +2064,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "plaquette".to_string(),
             unit_plural: "plaquettes".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 8,
@@ -2035,6 +2072,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "boîte".to_string(),
             unit_plural: "boîtes".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 9,
@@ -2042,6 +2080,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "pot".to_string(),
             unit_plural: "pots".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 10,
@@ -2049,6 +2088,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "food".to_string(),
             unit: "boîte".to_string(),
             unit_plural: "boîtes".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 11,
@@ -2056,6 +2096,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 12,
@@ -2063,6 +2104,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "tube".to_string(),
             unit_plural: "tubes".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 13,
@@ -2070,6 +2112,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "flacon".to_string(),
             unit_plural: "flacons".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 14,
@@ -2077,6 +2120,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "savon".to_string(),
             unit_plural: "savons".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 15,
@@ -2084,6 +2128,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "home".to_string(),
             unit: "bidon".to_string(),
             unit_plural: "bidons".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 16,
@@ -2091,6 +2136,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "home".to_string(),
             unit: "paquet".to_string(),
             unit_plural: "paquets".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 17,
@@ -2098,6 +2144,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "home".to_string(),
             unit: "rouleau".to_string(),
             unit_plural: "rouleaux".to_string(),
+            ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 18,
@@ -2105,6 +2152,7 @@ fn demo_shopping_state() -> ShoppingState {
             category: "hygiene".to_string(),
             unit: "flacon".to_string(),
             unit_plural: "flacons".to_string(),
+            ..ShoppingProduct::default()
         },
     ];
     let lots = vec![
@@ -2550,11 +2598,12 @@ fn shopping_state_exists(conn: &Connection) -> Result<bool> {
 
 fn ensure_shopping_state(conn: &mut Connection) -> Result<()> {
     if !shopping_state_exists(conn)? {
-        let state = if load_settings(conn)?.demo {
+        let mut state = if load_settings(conn)?.demo {
             demo_shopping_state()
         } else {
             ShoppingState::default()
         };
+        crate::nutrition::apply_demo_nutrition(conn, &mut state)?;
         validate_shopping(&state)?;
         let tx = conn.transaction()?;
         write_shopping(&tx, &state)?;
@@ -2582,6 +2631,8 @@ pub fn load_state(
     backup_directory: &Path,
 ) -> Result<AppState> {
     let now = Local::now();
+    let shopping = query_shopping(conn)?;
+    let nutrition = crate::nutrition::query_referenced_entries(conn, &shopping.products)?;
     Ok(AppState {
         categories: query_categories(conn)?,
         accounts: query_accounts(conn)?,
@@ -2593,7 +2644,8 @@ pub fn load_state(
         credits: query_credits(conn)?,
         envelopes: query_envelopes(conn)?,
         snapshots: query_snapshots(conn)?,
-        shopping: query_shopping(conn)?,
+        shopping,
+        nutrition,
         settings: load_settings(conn)?,
         database_path: database_path.to_string_lossy().to_string(),
         backup_directory: backup_directory.to_string_lossy().to_string(),
@@ -4527,6 +4579,15 @@ mod tests {
             .iter()
             .all(|slot| slot.week_start == current_week_start()));
         validate_shopping(shopping).unwrap();
+        assert_eq!(state.nutrition.len(), 9);
+        let pasta = shopping
+            .products
+            .iter()
+            .find(|product| product.name == "Pâtes complètes 500 g")
+            .unwrap();
+        assert!(pasta.nutrition_id.is_some());
+        assert_eq!(pasta.net_quantity, Some(500.0));
+        assert_eq!(pasta.net_unit.as_deref(), Some("g"));
 
         let stock_value: f64 = shopping
             .lots

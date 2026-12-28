@@ -161,6 +161,7 @@ function demoState(): AppState {
       { month: "2026-12", value: 1400 },
     ],
     shopping: emptyShoppingState(),
+    nutrition: [],
     settings: {
       demo: true,
       profileName: "Camille",
