@@ -190,6 +190,7 @@ function state(): ShoppingState {
     ],
     monthlyBudget: 40,
     planOverrides: [],
+    orderOverrides: [],
     stockEvents: [],
   };
 }
@@ -834,6 +835,7 @@ describe("shopping calendar and helpers", () => {
       menuSlots: [],
       monthlyBudget: 0,
       planOverrides: [],
+      orderOverrides: [],
       stockEvents: [],
     });
     expect(nextId(shopping.products)).toBe(7);

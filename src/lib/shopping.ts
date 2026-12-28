@@ -240,6 +240,7 @@ export function emptyShoppingState(): ShoppingState {
     menuSlots: [],
     monthlyBudget: 0,
     planOverrides: [],
+    orderOverrides: [],
     stockEvents: [],
   };
 }

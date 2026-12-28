@@ -5,7 +5,11 @@ import {
   storePrices,
   type StorePrice,
 } from "./shopping";
-import type { ShoppingProduct, ShoppingState } from "./types";
+import type {
+  ShoppingOrderOverride,
+  ShoppingProduct,
+  ShoppingState,
+} from "./types";
 
 export const ORDER_DAYS = 7;
 export const UNASSIGNED_STORE = "Enseigne à définir";
@@ -21,6 +25,8 @@ export interface WeeklyOrderRow {
   unitPrice: number | null;
   prices: StorePrice[];
   cost: number;
+  /** Ligne ajoutée manuellement au bon, sans besoin calculé. */
+  added: boolean;
 }
 
 export interface WeeklyOrderStoreGroup {
@@ -50,6 +56,59 @@ function preciseNeed(raw: number): number {
   return Math.ceil(raw * 10 - 1e-9) / 10;
 }
 
+export function orderOverrideFor(
+  state: ShoppingState,
+  startDate: string,
+  productId: number
+): ShoppingOrderOverride | undefined {
+  return (state.orderOverrides ?? []).find(
+    (override) =>
+      override.startDate === startDate && override.productId === productId
+  );
+}
+
+export function setOrderOverride(
+  state: ShoppingState,
+  startDate: string,
+  productId: number,
+  patch: Partial<
+    Pick<ShoppingOrderOverride, "store" | "quantity" | "unitPrice" | "included">
+  >
+): void {
+  if (!state.orderOverrides) state.orderOverrides = [];
+  let override = orderOverrideFor(state, startDate, productId);
+  if (!override) {
+    override = {
+      startDate,
+      productId,
+      store: null,
+      quantity: null,
+      unitPrice: null,
+      included: true,
+    };
+    state.orderOverrides.push(override);
+  }
+  Object.assign(override, patch);
+}
+
+export function clearOrderOverrides(
+  state: ShoppingState,
+  startDate: string
+): void {
+  state.orderOverrides = (state.orderOverrides ?? []).filter(
+    (override) => override.startDate !== startDate
+  );
+}
+
+export function hasOrderOverrides(
+  state: ShoppingState,
+  startDate: string
+): boolean {
+  return (state.orderOverrides ?? []).some(
+    (override) => override.startDate === startDate
+  );
+}
+
 /**
  * Ingredient demand of the menus whose real date falls inside the 7-day
  * window. A sliding week can span two menu weeks (for example Saturday and
@@ -70,24 +129,62 @@ export function getWeeklyOrder(
   const endDate = orderEndDate(startDate);
   const menuDemand = weeklyMenuDemand(state, startDate, endDate);
   const rows: WeeklyOrderRow[] = [];
+  const overrides = new Map(
+    (state.orderOverrides ?? [])
+      .filter((override) => override.startDate === startDate)
+      .map((override) => [override.productId, override])
+  );
 
   for (const product of state.products) {
     const stock = stockOf(state, product.id);
     const usage = menuDemand.get(product.id) ?? 0;
-    const need = preciseNeed(usage - stock);
+    const autoNeed = preciseNeed(usage - stock);
+    const override = overrides.get(product.id);
+    if (override?.included === false) continue;
+
+    let need = autoNeed;
+    let added = false;
+    if (autoNeed > 0) {
+      if (override?.quantity !== null && override?.quantity !== undefined) {
+        need = override.quantity;
+      }
+    } else {
+      if (
+        override?.quantity === null ||
+        override?.quantity === undefined ||
+        override.quantity <= 0
+      ) {
+        continue;
+      }
+      need = override.quantity;
+      added = true;
+    }
     if (need <= 0) continue;
 
     const prices = storePrices(state, product.id);
     const best = prices[0] ?? null;
+    const overrideStore = override?.store?.trim() || null;
+    const store = overrideStore ?? (best ? best.store : null);
+    const selectedPrice = store
+      ? prices.find((entry) => entry.store === store)
+      : undefined;
+    const defaultPrice =
+      selectedPrice?.unitPrice ??
+      (!overrideStore ? (best?.unitPrice ?? null) : null);
+    const unitPrice =
+      override?.unitPrice !== null && override?.unitPrice !== undefined
+        ? override.unitPrice
+        : defaultPrice;
     rows.push({
       product,
       stock,
       usage,
       need,
-      store: best ? best.store : null,
-      unitPrice: best ? best.unitPrice : null,
+      store,
+      unitPrice,
       prices,
-      cost: best ? round2(need * best.unitPrice) : 0,
+      cost: unitPrice === null ? 0 : round2(need * unitPrice),
+      added,
     });
   }
 

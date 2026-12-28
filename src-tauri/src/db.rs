@@ -1782,6 +1782,30 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             bail!("Un produit est adapté deux fois pour le même mois.");
         }
     }
+
+    let mut order_override_keys = HashSet::new();
+    for order_override in &shopping.order_overrides {
+        validate_date(&order_override.start_date)?;
+        if !product_by_id.contains_key(&order_override.product_id) {
+            bail!("Une adaptation du bon de commande référence un produit inconnu.");
+        }
+        if let Some(quantity) = order_override.quantity {
+            validate_finite_non_negative(quantity, "La quantité du bon de commande")?;
+        }
+        if let Some(unit_price) = order_override.unit_price {
+            validate_finite_non_negative(unit_price, "Le prix unitaire du bon de commande")?;
+        }
+        if let Some(store) = &order_override.store {
+            if store.trim().is_empty() {
+                bail!("L’enseigne d’une adaptation du bon de commande est obligatoire.");
+            }
+        }
+        if !order_override_keys
+            .insert((order_override.start_date.clone(), order_override.product_id))
+        {
+            bail!("Un produit est adapté deux fois pour le même bon de commande.");
+        }
+    }
     Ok(())
 }
 
@@ -2472,6 +2496,7 @@ fn demo_shopping_state() -> ShoppingState {
         menu_slots,
         monthly_budget: 180.0,
         plan_overrides: Vec::new(),
+        order_overrides: Vec::new(),
         stock_events: Vec::new(),
     };
     seed_initial_stock_events(&mut shopping);
@@ -4491,6 +4516,7 @@ mod tests {
         assert_eq!(shopping.menu_slots.len(), 12);
         assert_eq!(shopping.monthly_budget, 180.0);
         assert!(shopping.plan_overrides.is_empty());
+        assert!(shopping.order_overrides.is_empty());
         assert!(!shopping.stock_events.is_empty());
         assert!(shopping
             .stock_events
@@ -4551,6 +4577,56 @@ mod tests {
             portions: None,
         });
         assert!(save_shopping(&mut conn, duplicate_slot).is_err());
+    }
+
+    #[test]
+    fn shopping_order_overrides_round_trip_and_are_validated() {
+        let mut conn = seeded_connection();
+        let mut shopping = state_of(&conn).shopping;
+        shopping.order_overrides.push(ShoppingOrderOverride {
+            start_date: "2026-12-26".to_string(),
+            product_id: 1,
+            store: Some("Carrefour Market".to_string()),
+            quantity: Some(2.5),
+            unit_price: Some(3.4),
+            included: false,
+        });
+
+        let json = serde_json::to_value(&shopping).unwrap();
+        assert_eq!(
+            json["orderOverrides"][0]["startDate"].as_str(),
+            Some("2026-12-26")
+        );
+        assert_eq!(json["orderOverrides"][0]["unitPrice"].as_f64(), Some(3.4));
+
+        save_shopping(&mut conn, shopping.clone()).unwrap();
+        let loaded = state_of(&conn).shopping;
+        let order_override = loaded.order_overrides.first().unwrap();
+        assert_eq!(order_override.start_date, "2026-12-26");
+        assert_eq!(order_override.product_id, 1);
+        assert_eq!(order_override.store.as_deref(), Some("Carrefour Market"));
+        assert_eq!(order_override.quantity, Some(2.5));
+        assert_eq!(order_override.unit_price, Some(3.4));
+        assert!(!order_override.included);
+
+        let mut unknown_product = shopping.clone();
+        unknown_product.order_overrides[0].product_id = 999;
+        assert!(save_shopping(&mut conn, unknown_product).is_err());
+
+        let mut negative_quantity = shopping.clone();
+        negative_quantity.order_overrides[0].quantity = Some(-1.0);
+        assert!(save_shopping(&mut conn, negative_quantity).is_err());
+
+        let mut duplicate = shopping;
+        duplicate.order_overrides.push(ShoppingOrderOverride {
+            start_date: "2026-12-26".to_string(),
+            product_id: 1,
+            store: None,
+            quantity: None,
+            unit_price: None,
+            included: true,
+        });
+        assert!(save_shopping(&mut conn, duplicate).is_err());
     }
 
     #[test]

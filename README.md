@@ -64,7 +64,9 @@ bancaire et aucune synchronisation ne sont nécessaires.
   sont modifiables, avec plusieurs semaines de menus possibles. Le **bon de commande
   hebdomadaire** calcule les ingrédients des repas prévus sur exactement 7 jours à
   partir d’une date de début (aujourd’hui par défaut, semaine glissante), puis regroupe les
-  achats par enseigne dans un seul document.
+  achats par enseigne dans un seul document. Avant validation, ses lignes sont modifiables
+  enseigne par enseigne : suppression, ajout d’une ligne, quantité à commander et prix
+  unitaire. Ces adaptations sont effacées une fois le bon validé.
   Le stock fonctionne comme un **journal d’événements append-only** : un achat, un repas validé,
   une consommation, une perte, un inventaire ou une mise à zéro crée un événement par produit.
   La quantité d’un lot est toujours la somme de ses événements ; une annulation ajoute une

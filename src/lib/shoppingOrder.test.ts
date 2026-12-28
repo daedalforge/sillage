@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearOrderOverrides,
   getWeeklyOrder,
+  hasOrderOverrides,
   orderEndDate,
+  setOrderOverride,
   UNASSIGNED_STORE,
   weeklyMenuDemand,
 } from "./shoppingOrder";
@@ -69,6 +72,7 @@ function state(overrides: Partial<ShoppingState> = {}): ShoppingState {
     menuSlots: [],
     monthlyBudget: 0,
     planOverrides: [],
+    orderOverrides: [],
     ...overrides,
   } as unknown as ShoppingState;
 }
@@ -182,5 +186,126 @@ describe("bon de commande hebdomadaire", () => {
     expect(order.groups).toEqual([]);
     expect(order.total).toBe(0);
     expect(order.itemCount).toBe(0);
+  });
+});
+
+describe("adaptations du bon de commande", () => {
+  function orderState() {
+    return state({
+      products: [
+        product({ id: 1, name: "Café" }),
+        product({ id: 2, name: "Lait" }),
+        product({ id: 3, name: "Riz" }),
+      ],
+      lots: [
+        lot({ id: 1, productId: 1, store: "E.Leclerc", unitPrice: 2 }),
+        lot({ id: 2, productId: 1, store: "Carrefour Market", unitPrice: 3 }),
+      ],
+      recipes: [recipe(1, 1, 3), recipe(2, 2, 2)],
+      menuSlots: [
+        slot("2026-12-21", 5, 1),
+        slot("2026-12-21", 5, 2, { meal: "dinner" }),
+      ],
+    });
+  }
+
+  it("supprime une ligne, modifie la quantité et le prix unitaire", () => {
+    const shopping = orderState();
+    const initial = getWeeklyOrder(shopping, "2026-12-26");
+    const cafe = initial.rows.find((row) => row.product.id === 1);
+    expect(cafe?.need).toBe(3);
+    expect(cafe?.unitPrice).toBe(2);
+    expect(cafe?.added).toBe(false);
+    expect(initial.total).toBeCloseTo(6);
+
+    setOrderOverride(shopping, "2026-12-26", 1, {
+      quantity: 5,
+      unitPrice: 1.5,
+    });
+    const adapted = getWeeklyOrder(shopping, "2026-12-26");
+    const adaptedCafe = adapted.rows.find((row) => row.product.id === 1);
+    expect(adaptedCafe?.need).toBe(5);
+    expect(adaptedCafe?.unitPrice).toBe(1.5);
+    expect(adaptedCafe?.cost).toBeCloseTo(7.5);
+    expect(adapted.total).toBeCloseTo(7.5);
+
+    setOrderOverride(shopping, "2026-12-26", 1, { included: false });
+    const deleted = getWeeklyOrder(shopping, "2026-12-26");
+    expect(deleted.rows.find((row) => row.product.id === 1)).toBeUndefined();
+    expect(deleted.itemCount).toBe(1);
+    expect(deleted.total).toBe(0);
+  });
+
+  it("suit l'enseigne choisie et son prix lorsqu'il est connu", () => {
+    const shopping = orderState();
+    setOrderOverride(shopping, "2026-12-26", 1, {
+      store: "Carrefour Market",
+    });
+    const known = getWeeklyOrder(shopping, "2026-12-26");
+    const knownCafe = known.rows.find((row) => row.product.id === 1);
+    expect(knownCafe?.store).toBe("Carrefour Market");
+    expect(knownCafe?.unitPrice).toBe(3);
+    expect(knownCafe?.cost).toBeCloseTo(9);
+
+    setOrderOverride(shopping, "2026-12-26", 1, { store: "Biocoop" });
+    const unknown = getWeeklyOrder(shopping, "2026-12-26");
+    const unknownCafe = unknown.rows.find((row) => row.product.id === 1);
+    expect(unknownCafe?.store).toBe("Biocoop");
+    expect(unknownCafe?.unitPrice).toBeNull();
+    expect(unknown.total).toBe(0);
+    expect(unknown.unpriced).toBe(2);
+  });
+
+  it("ajoute une ligne pour un produit sans besoin calculé", () => {
+    const shopping = orderState();
+    setOrderOverride(shopping, "2026-12-26", 3, {
+      store: "Biocoop",
+      quantity: 2,
+      unitPrice: 4,
+    });
+    const order = getWeeklyOrder(shopping, "2026-12-26");
+    const riz = order.rows.find((row) => row.product.id === 3);
+    expect(riz).toBeDefined();
+    expect(riz?.added).toBe(true);
+    expect(riz?.need).toBe(2);
+    expect(riz?.store).toBe("Biocoop");
+    expect(riz?.unitPrice).toBe(4);
+    expect(riz?.cost).toBeCloseTo(8);
+    expect(order.total).toBeCloseTo(14);
+    expect(order.itemCount).toBe(3);
+    expect(order.groups.some((group) => group.store === "Biocoop")).toBe(true);
+  });
+
+  it("classe une ligne ajoutée sans enseigne ni prix sous l'enseigne à définir", () => {
+    const shopping = orderState();
+    setOrderOverride(shopping, "2026-12-26", 3, { quantity: 1 });
+    const order = getWeeklyOrder(shopping, "2026-12-26");
+    const riz = order.rows.find((row) => row.product.id === 3);
+    expect(riz?.added).toBe(true);
+    expect(riz?.store).toBeNull();
+    expect(riz?.unitPrice).toBeNull();
+    const group = order.groups.find((entry) => entry.store === UNASSIGNED_STORE);
+    expect(group?.items.map((item) => item.product.id)).toContain(3);
+    expect(order.unpriced).toBe(2);
+  });
+
+  it("pose, lit et efface les adaptations d'une période", () => {
+    const shopping = orderState();
+    setOrderOverride(shopping, "2026-12-26", 1, { quantity: 4 });
+    setOrderOverride(shopping, "2026-12-26", 1, { unitPrice: 2.5 });
+    expect(hasOrderOverrides(shopping, "2026-12-26")).toBe(true);
+    expect(hasOrderOverrides(shopping, "2026-12-28")).toBe(false);
+    expect(shopping.orderOverrides).toHaveLength(1);
+    expect(shopping.orderOverrides[0].quantity).toBe(4);
+    expect(shopping.orderOverrides[0].unitPrice).toBe(2.5);
+    expect(shopping.orderOverrides[0].included).toBe(true);
+
+    setOrderOverride(shopping, "2026-12-26", 1, { included: false });
+    expect(shopping.orderOverrides[0].included).toBe(false);
+
+    clearOrderOverrides(shopping, "2026-12-26");
+    expect(hasOrderOverrides(shopping, "2026-12-26")).toBe(false);
+    expect(shopping.orderOverrides).toEqual([]);
+    expect(getWeeklyOrder(shopping, "2026-12-26").rows).toHaveLength(2);
   });
 });

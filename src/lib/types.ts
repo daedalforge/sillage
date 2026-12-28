@@ -225,6 +225,15 @@ export interface ShoppingPlanOverride {
   included: boolean;
 }
 
+export interface ShoppingOrderOverride {
+  startDate: string;
+  productId: number;
+  store: string | null;
+  quantity: number | null;
+  unitPrice: number | null;
+  included: boolean;
+}
+
 export interface ShoppingState {
   products: ShoppingProduct[];
   lots: ShoppingLot[];
@@ -232,6 +241,7 @@ export interface ShoppingState {
   menuSlots: MenuSlot[];
   monthlyBudget: number;
   planOverrides: ShoppingPlanOverride[];
+  orderOverrides: ShoppingOrderOverride[];
   stockEvents: StockEvent[];
 }
 
