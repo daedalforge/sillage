@@ -398,6 +398,9 @@ describe("shopping calendar and helpers", () => {
     expect(pluralUnit(cafe, 0.5)).toBe("paquet");
     expect(pluralizeUnitName("boîte")).toBe("boîtes");
     expect(pluralizeUnitName("poids")).toBe("poids");
+    expect(pluralizeUnitName("kg")).toBe("kg");
+    expect(pluralizeUnitName("L")).toBe("L");
+    expect(pluralizeUnitName("pièce")).toBe("pièces");
     expect(quantityLabel(cafe, 2)).toBe("2 paquets");
     expect(quantityLabel(cafe, 0.5)).toBe("0,5 paquet");
     expect(shoppingCategoryLabel("food")).toBe("Alimentation");

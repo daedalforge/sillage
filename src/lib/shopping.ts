@@ -242,6 +242,7 @@ export function pluralizeUnitName(unit: string): string {
   const clean = unit.trim();
   if (!clean) return "";
   if (/(s|x|z)$/i.test(clean)) return clean;
+  if (!/[aeiouyàâäéèêëîïôöùûü]/i.test(clean)) return clean;
   return `${clean}s`;
 }
 

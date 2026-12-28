@@ -24,12 +24,17 @@
 
   let name = $state(product?.name ?? "");
   let category = $state<ShoppingCategory>(product?.category ?? "food");
-  let unit = $state(product?.unit ?? "");
+  let unit = $state(product?.unit ?? data.settings.shoppingUnits[0] ?? "");
   let consumption = $state(product ? formatNumber(product.consumption, 2) : "1");
   let safety = $state(product ? formatNumber(product.safety, 2) : "1");
   let error = $state("");
 
   const unitPlural = $derived(pluralizeUnitName(unit));
+  const unitChoices = $derived.by(() => {
+    const choices = [...data.settings.shoppingUnits];
+    if (unit && !choices.includes(unit)) choices.push(unit);
+    return choices;
+  });
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -43,7 +48,8 @@
       error = "Un produit porte déjà ce nom.";
       return;
     }
-    if (!unit.trim()) {
+    const trimmedUnit = unit.trim();
+    if (!trimmedUnit) {
       error = "L’unité de stock est obligatoire.";
       return;
     }
@@ -66,8 +72,8 @@
       const values = {
         name: trimmedName,
         category,
-        unit: unit.trim(),
-        unitPlural,
+        unit: trimmedUnit,
+        unitPlural: pluralizeUnitName(trimmedUnit),
         consumption: parsedConsumption,
         safety: parsedSafety,
       };
@@ -136,11 +142,17 @@
       </label>
       <label class="field">
         <span>Unité</span>
-        <input type="text" required maxlength="30" placeholder="paquet" bind:value={unit} />
+        <select bind:value={unit} aria-label="Unité du produit">
+          {#each unitChoices as choice (choice)}
+            <option value={choice}>{choice}</option>
+          {/each}
+        </select>
       </label>
     </div>
     {#if unit.trim()}
-      <p class="form-help">Pluriel utilisé : « {unitPlural} ».</p>
+      <p class="form-help">
+        Pluriel utilisé : « {unitPlural} ». Les unités se gèrent dans Réglage › Unités de courses.
+      </p>
     {/if}
 
     <div class="form-grid">

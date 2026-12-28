@@ -164,6 +164,7 @@ pub struct Settings {
     pub emergency_savings_months: i64,
     pub emergency_savings_rate: f64,
     pub investment_rate: f64,
+    pub shopping_units: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -416,6 +417,12 @@ pub struct BudgetInput {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsInput {
     pub profile_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShoppingUnitsInput {
+    pub units: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]

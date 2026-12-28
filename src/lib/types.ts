@@ -138,6 +138,7 @@ export interface Settings {
   emergencySavingsMonths: number;
   emergencySavingsRate: number;
   investmentRate: number;
+  shoppingUnits: string[];
 }
 
 export interface ShoppingProduct {
