@@ -1,6 +1,6 @@
 [package]
 name = "sillage"
-version = "0.6.0"
+version = "0.7.0"
 description = "Finances personnelles locales et simples"
 authors = ["Sillage"]
 edition = "2021"
