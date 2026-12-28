@@ -312,7 +312,7 @@
         </div>
       {:else}
         <div class="upcoming-list">
-          {#each upcoming as item (item.date + item.label)}
+          {#each upcoming as item (item.recurrence.id)}
             {@const chip = formatDateChip(item.date)}
             <div class="upcoming-item">
               <div class="date-chip"><strong>{chip.day}</strong><span>{chip.month}</span></div>
