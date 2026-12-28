@@ -1,8 +1,10 @@
 <script lang="ts">
   import { Check, Pencil, Plus } from "@lucide/svelte";
   import {
+    budgetForecast,
     budgetSummary,
     categoriesOf,
+    creditOnlyCategoryIds,
     formatMoney,
     formatMonthLong,
     monthTransactions,
@@ -16,6 +18,16 @@
   const monthName = $derived(formatMonthLong(month).split(" ")[0].toLowerCase());
   const transactions = $derived(monthTransactions(data, month));
   const summary = $derived(budgetSummary(data, month));
+  const forecast = $derived(budgetForecast(data, month));
+  const creditOnlyIds = $derived(creditOnlyCategoryIds(data));
+  const fixedMap = $derived.by(() => {
+    const map = new Map<number, number>();
+    for (const line of forecast.fixedLines) {
+      if (line.categoryId == null) continue;
+      map.set(line.categoryId, (map.get(line.categoryId) || 0) + line.amount);
+    }
+    return map;
+  });
   const expenseCategories = $derived(categoriesOf(data, "expense"));
   const incomeCategories = $derived(categoriesOf(data, "income"));
   const budgetMap = $derived(new Map(summary.rows.map((row) => [row.category.id, row.budget])));
@@ -64,6 +76,8 @@
             <div class="category-figure">
               {#if category.withholding}
                 <strong>{formatMoney(withholdingMap.get(category.id) || 0)}</strong><span>prélèvement sur revenu</span>
+              {:else if creditOnlyIds.has(category.id)}
+                <strong>{formatMoney(fixedMap.get(category.id) || 0)}</strong><span>charge fixe</span>
               {:else}
                 <strong>{formatMoney(budgetMap.get(category.id) || 0)}</strong><span>budget variable</span>
               {/if}
@@ -108,6 +122,7 @@
         <h2 class="section-title">Des catégories simples, mais solides</h2>
         <ul class="help-list">
           <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Un budget variable se règle sur chaque catégorie de dépense ; les charges fixes viennent des récurrences.</span></li>
+          <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Les mensualités de crédit sont des charges fixes : la catégorie qui leur est réservée n’a pas de budget variable.</span></li>
           <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Un prélèvement sur revenu (cotisations sociales, retenue à la source) est déduit du brut : il reste hors charges fixes et hors budget variable.</span></li>
           <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Les catégories de revenus comptent les entrées et ne portent pas de budget variable.</span></li>
           <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Une catégorie utilisée peut être supprimée en réaffectant ses opérations et ses budgets.</span></li>

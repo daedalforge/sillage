@@ -13,6 +13,7 @@ import {
   cashFlow,
   cashFlowOf,
   computeBudgetGoals,
+  creditOnlyCategoryIds,
   creditSchedule,
   defaultCashAccount,
   dueRecurrenceCount,
@@ -887,6 +888,122 @@ describe("pré-calcul et budget variable", () => {
     expect(summary.fixedTotal).toBe(950);
     expect(summary.totalSpent).toBe(40);
     expect(summary.rows.find((row) => row.category.id === 2)?.spent).toBe(40);
+  });
+
+  it("retire du budget variable une catégorie réservée aux remboursements de crédit", () => {
+    const state = previewState();
+    state.categories.push({
+      id: 4,
+      name: "Crédits",
+      kind: "expense",
+      color: "#7e7b6a",
+      withholding: false,
+    });
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2500, fixedIncluded: false }];
+    state.transactions = [
+      transaction({
+        id: 10,
+        date: "2026-12-15",
+        amount: 150,
+        categoryId: 4,
+        creditId: 1,
+      }),
+    ];
+    state.budgets = [
+      { month: "2026-12", categoryId: 4, amount: 150 },
+      { month: "2026-12", categoryId: 2, amount: 100 },
+    ];
+
+    expect(creditOnlyCategoryIds(state).has(4)).toBe(true);
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.rows.some((row) => row.category.id === 4)).toBe(false);
+    expect(summary.totalBudget).toBe(100);
+    expect(summary.totalSpent).toBe(0);
+  });
+
+  it("retire aussi une catégorie de crédit prévue par une récurrence", () => {
+    const state = previewState();
+    state.categories.push({
+      id: 4,
+      name: "Crédits",
+      kind: "expense",
+      color: "#7e7b6a",
+      withholding: false,
+    });
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2500, fixedIncluded: false }];
+    state.recurrences.push(
+      recurrence({
+        id: 6,
+        label: "Échéance crédit",
+        amount: 150,
+        categoryId: 4,
+        creditId: 1,
+        nextDate: "2026-12-15",
+      })
+    );
+    state.budgets = [{ month: "2026-12", categoryId: 4, amount: 150 }];
+
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.rows.some((row) => row.category.id === 4)).toBe(false);
+    expect(summary.totalBudget).toBe(0);
+    expect(summary.hasBudget).toBe(false);
+  });
+
+  it("ignore le reliquat d’un budget hérité sur une catégorie de crédit", () => {
+    const state = previewState();
+    state.categories.push({
+      id: 4,
+      name: "Crédits",
+      kind: "expense",
+      color: "#7e7b6a",
+      withholding: false,
+    });
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2500, fixedIncluded: true }];
+    state.transactions = [
+      transaction({
+        id: 10,
+        date: "2026-12-15",
+        amount: 150,
+        categoryId: 4,
+        creditId: 1,
+      }),
+    ];
+    state.budgets = [
+      { month: "2026-12", categoryId: 4, amount: 300 },
+      { month: "2026-12", categoryId: 2, amount: 100 },
+    ];
+
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.legacyBudget).toBe(true);
+    expect(summary.rows.some((row) => row.category.id === 4)).toBe(false);
+    expect(summary.totalBudget).toBe(100);
+  });
+
+  it("garde le budget variable d’une catégorie qui mélange crédit et dépenses courantes", () => {
+    const state = previewState();
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2500, fixedIncluded: false }];
+    state.transactions = [
+      transaction({
+        id: 10,
+        date: "2026-12-15",
+        amount: 150,
+        categoryId: 1,
+        creditId: 1,
+      }),
+      transaction({
+        id: 11,
+        date: "2026-12-08",
+        amount: 40,
+        categoryId: 1,
+      }),
+    ];
+    state.budgets = [{ month: "2026-12", categoryId: 1, amount: 300 }];
+
+    expect(creditOnlyCategoryIds(state).has(1)).toBe(false);
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.rows.find((row) => row.category.id === 1)?.budget).toBe(300);
+    expect(summary.totalBudget).toBe(300);
+    expect(summary.totalSpent).toBe(40);
   });
 
   it("déduit les prélèvements sur revenu du brut sans les budgéter", () => {

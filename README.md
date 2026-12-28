@@ -31,9 +31,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   récurrentes, les crédits, l’épargne automatique et les provisions sont pré-calculés à partir
   des récurrences et des crédits pour donner le reste à vivre et la marge non affectée. Les
   prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des revenus
-  bruts avant ce calcul : ils ne sont ni des charges fixes ni des dépenses variables. Les
-  anciens budgets, qui mélangeaient charges fixes et dépenses variables, sont convertis à
-  l’affichage ; un enregistrement fige la nouvelle répartition.
+  bruts avant ce calcul : ils ne sont ni des charges fixes ni des dépenses variables. Une
+  catégorie utilisée uniquement par des remboursements de crédit est une charge fixe : elle ne
+  porte pas de budget variable. Les anciens budgets, qui mélangeaient charges fixes et dépenses
+  variables, sont convertis à l’affichage ; un enregistrement fige la nouvelle répartition.
 - **Objectifs** : dans les réglages, une cible d’épargne de précaution en mois de dépenses et
   une part des revenus nets à épargner chaque mois, ainsi qu’un objectif d’investissement en
   pourcentage des revenus nets. L’épargne de précaution est réservée avant l’investissement,

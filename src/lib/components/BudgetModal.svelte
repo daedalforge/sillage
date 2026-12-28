@@ -3,7 +3,6 @@
   import { api } from "../api";
   import {
     budgetSummary,
-    categoriesOf,
     computeBudgetGoals,
     formatMoney,
     formatMonthLong,
@@ -29,16 +28,13 @@
   let expectedIncome = $state(
     formatNumber(summary.monthPlanExists ? summary.expectedIncome : summary.referenceIncome, 2)
   );
-  const budgetMap = new Map(summary.rows.map((row) => [row.category.id, row.budget]));
   let rows = $state<BudgetDraft[]>(
-    categoriesOf(data, "expense")
-      .filter((category) => !category.withholding)
-      .map((category) => ({
-        categoryId: category.id,
-        name: category.name,
-        color: category.color,
-        amount: formatNumber(budgetMap.get(category.id) || 0, 2),
-      }))
+    summary.rows.map((row) => ({
+      categoryId: row.category.id,
+      name: row.category.name,
+      color: row.category.color,
+      amount: formatNumber(row.budget, 2),
+    }))
   );
   const withholdingRows = $state<BudgetDraft[]>(
     summary.withholdingRows.map((row) => ({
@@ -185,7 +181,7 @@
     <section class="form-section">
       <h3>Dépenses variables prévues</h3>
       <p class="section-sub">
-        Les charges fixes ne se saisissent pas ici : elles viennent des récurrences et des crédits.
+        Les charges fixes, crédits compris, sont calculées à partir des récurrences et des crédits.
         Un montant à zéro retire la catégorie du suivi budgétaire.
       </p>
       <div class="budget-form-list">

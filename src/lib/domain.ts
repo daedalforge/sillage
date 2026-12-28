@@ -571,6 +571,37 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
   };
 }
 
+/**
+ * Catégories de dépense utilisées uniquement par des remboursements de crédit.
+ * Leurs mensualités sont des charges fixes : elles ne portent pas de budget
+ * variable. Une catégorie qui reçoit aussi des dépenses courantes reste
+ * budgétable.
+ */
+export function creditOnlyCategoryIds(state: AppState): Set<number> {
+  const creditCategoryIds = new Set<number>();
+  const otherCategoryIds = new Set<number>();
+
+  for (const transaction of state.transactions) {
+    if (transaction.kind !== "expense" || transaction.categoryId == null) continue;
+    if (transaction.creditId != null) {
+      creditCategoryIds.add(transaction.categoryId);
+    } else {
+      otherCategoryIds.add(transaction.categoryId);
+    }
+  }
+  for (const recurrence of state.recurrences) {
+    if (recurrence.kind !== "expense" || recurrence.categoryId == null) continue;
+    if (recurrence.creditId != null) {
+      creditCategoryIds.add(recurrence.categoryId);
+    } else {
+      otherCategoryIds.add(recurrence.categoryId);
+    }
+  }
+
+  for (const categoryId of otherCategoryIds) creditCategoryIds.delete(categoryId);
+  return creditCategoryIds;
+}
+
 export function budgetSummary(state: AppState, month: string): BudgetSummary {
   const forecast = budgetForecast(state, month);
   const transactions = monthTransactions(state, month);
@@ -580,6 +611,7 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
       .filter((category) => category.kind === "expense" && category.withholding)
       .map((category) => category.id)
   );
+  const creditOnlyIds = creditOnlyCategoryIds(state);
   const rawBudgetMap = new Map<number, number>();
   for (const budget of budgets) rawBudgetMap.set(budget.categoryId, budget.amount);
   const monthPlan = state.monthPlans.find((plan) => plan.month === month);
@@ -635,7 +667,7 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
   }
 
   const expenseCategories = categoriesOf(state, "expense").filter(
-    (category) => !category.withholding
+    (category) => !category.withholding && !creditOnlyIds.has(category.id)
   );
   const rows: BudgetCategoryRow[] = expenseCategories.map((category) => {
     const rawBudget = round2(rawBudgetMap.get(category.id) || 0);

@@ -63,6 +63,9 @@ financière. Il peut être changé avant le développement.
 - Les prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des
   revenus bruts avant le reste à vivre : ils ne sont ni des charges fixes ni des dépenses
   variables.
+- Une catégorie utilisée uniquement par des remboursements de crédit est une charge fixe : elle
+  ne porte pas de budget variable. Une catégorie mixte (crédit et dépenses courantes) reste
+  budgétable.
 - Reprise du budget du mois précédent ou d’un modèle.
 - Préparation du mois suivant.
 - Les récurrences de dépense peuvent être marquées comme charges fixes ou dépenses variables.
