@@ -426,6 +426,43 @@ export interface BudgetWithholdingRow {
   spent: number;
 }
 
+export interface BudgetGoalInput {
+  emergencyMonths: number;
+  savingsRate: number;
+  investmentRate: number;
+  netIncome: number;
+  fixedTotal: number;
+  provisionTotal: number;
+  variableBudget: number;
+  emergencyBalance: number;
+  savingsPlanned: number;
+  investmentPlanned: number;
+}
+
+export interface BudgetGoals {
+  emergencyMonths: number;
+  savingsRate: number;
+  investmentRate: number;
+  emergencyMonthlyExpenses: number;
+  emergencyTarget: number;
+  emergencyBalance: number;
+  emergencyRemaining: number;
+  emergencyProgress: number;
+  emergencyReached: boolean;
+  savingsMonthlyGoal: number;
+  savingsPlanned: number;
+  savingsReserved: number;
+  savingsTopUp: number;
+  investmentMonthlyGoal: number;
+  investmentAvailable: number;
+  investmentPossible: number;
+  investmentPlanned: number;
+  investmentReserved: number;
+  investmentTopUp: number;
+  investmentShortfall: number;
+  disposable: number;
+}
+
 export interface BudgetSummary {
   month: string;
   expectedIncome: number;
@@ -438,7 +475,9 @@ export interface BudgetSummary {
   withholdingRows: BudgetWithholdingRow[];
   fixedTotal: number;
   savingsTotal: number;
+  investmentTotal: number;
   provisionTotal: number;
+  goals: BudgetGoals;
   disposable: number;
   totalBudget: number;
   totalSpent: number;
@@ -452,6 +491,84 @@ export interface BudgetSummary {
   legacyBudget: boolean;
   legacyAdjusted: boolean;
   hasBudget: boolean;
+}
+
+export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
+  const emergencyMonthlyExpenses = round2(input.fixedTotal + input.variableBudget);
+  const emergencyTarget = round2(input.emergencyMonths * emergencyMonthlyExpenses);
+  const emergencyBalance = round2(input.emergencyBalance);
+  const emergencyRemaining = round2(Math.max(0, emergencyTarget - emergencyBalance));
+  const emergencyProgress =
+    emergencyTarget > 0
+      ? round2((emergencyBalance / emergencyTarget) * 100)
+      : emergencyBalance > 0
+        ? 100
+        : 0;
+  const emergencyReached =
+    emergencyTarget <= 0 || emergencyBalance >= emergencyTarget - 0.005;
+  const availableBeforeSavings = round2(
+    Math.max(0, input.netIncome - input.fixedTotal - input.provisionTotal)
+  );
+  const savingsMonthlyGoal = round2(
+    input.savingsRate > 0 && !emergencyReached
+      ? Math.min(
+          (input.savingsRate / 100) * input.netIncome,
+          emergencyRemaining,
+          availableBeforeSavings
+        )
+      : 0
+  );
+  const savingsReserved = round2(Math.max(input.savingsPlanned, savingsMonthlyGoal));
+  const savingsTopUp = round2(Math.max(0, savingsReserved - input.savingsPlanned));
+  const investmentAvailable = round2(
+    Math.max(
+      0,
+      input.netIncome - input.fixedTotal - input.provisionTotal - savingsReserved
+    )
+  );
+  const investmentMonthlyGoal = round2((input.investmentRate / 100) * input.netIncome);
+  const investmentPossible = round2(
+    Math.min(investmentMonthlyGoal, investmentAvailable)
+  );
+  const investmentReserved = round2(
+    Math.max(input.investmentPlanned, investmentPossible)
+  );
+  const investmentTopUp = round2(
+    Math.max(0, investmentReserved - input.investmentPlanned)
+  );
+  const investmentShortfall = round2(
+    Math.max(0, investmentMonthlyGoal - investmentReserved)
+  );
+  const disposable = round2(
+    input.netIncome -
+      input.fixedTotal -
+      input.provisionTotal -
+      savingsReserved -
+      investmentReserved
+  );
+  return {
+    emergencyMonths: input.emergencyMonths,
+    savingsRate: input.savingsRate,
+    investmentRate: input.investmentRate,
+    emergencyMonthlyExpenses,
+    emergencyTarget,
+    emergencyBalance,
+    emergencyRemaining,
+    emergencyProgress,
+    emergencyReached,
+    savingsMonthlyGoal,
+    savingsPlanned: round2(input.savingsPlanned),
+    savingsReserved,
+    savingsTopUp,
+    investmentMonthlyGoal,
+    investmentAvailable,
+    investmentPossible,
+    investmentPlanned: round2(input.investmentPlanned),
+    investmentReserved,
+    investmentTopUp,
+    investmentShortfall,
+    disposable,
+  };
 }
 
 export function budgetSummary(state: AppState, month: string): BudgetSummary {
@@ -560,6 +677,18 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
       };
     });
   const netIncome = round2(forecast.referenceIncome - forecast.withholdingTotal);
+  const goals = computeBudgetGoals({
+    emergencyMonths: state.settings.emergencySavingsMonths,
+    savingsRate: state.settings.emergencySavingsRate,
+    investmentRate: state.settings.investmentRate,
+    netIncome,
+    fixedTotal: forecast.fixedTotal,
+    provisionTotal: forecast.provisionTotal,
+    variableBudget: totalBudget,
+    emergencyBalance: emergencySavingsBalance(state),
+    savingsPlanned: forecast.savingsTotal,
+    investmentPlanned: forecast.investmentTotal,
+  });
 
   return {
     month,
@@ -573,12 +702,14 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     withholdingRows,
     fixedTotal: forecast.fixedTotal,
     savingsTotal: forecast.savingsTotal,
+    investmentTotal: forecast.investmentTotal,
     provisionTotal: forecast.provisionTotal,
-    disposable: forecast.disposable,
+    goals,
+    disposable: goals.disposable,
     totalBudget,
     totalSpent: totalSpentRounded,
     remaining: round2(totalBudget - totalSpentRounded),
-    margin: round2(forecast.disposable - totalBudget),
+    margin: round2(goals.disposable - totalBudget),
     percent,
     daysLeft: daysLeftInMonth(month, state.today),
     rows,
@@ -599,7 +730,7 @@ export interface BudgetForecastLine {
   categoryId: number | null;
   categoryName: string;
   categoryColor: string;
-  source: "recurrence" | "credit" | "withholding";
+  source: "recurrence" | "credit" | "withholding" | "goal";
   recurrenceId: number | null;
   creditId: number | null;
 }
@@ -619,10 +750,13 @@ export interface BudgetForecast {
   fixedTotal: number;
   savingsLines: BudgetForecastLine[];
   savingsTotal: number;
+  investmentLines: BudgetForecastLine[];
+  investmentTotal: number;
   provisionLines: BudgetForecastLine[];
   provisionTotal: number;
   variableLines: BudgetForecastLine[];
   variableTotal: number;
+  /** Disponible avant la réservation des objectifs d’épargne et d’investissement. */
   disposable: number;
   hasData: boolean;
 }
@@ -659,14 +793,15 @@ function sortForecastLines(lines: BudgetForecastLine[]): BudgetForecastLine[] {
 function savingTransferKind(
   state: AppState,
   recurrence: Recurrence
-): "savings" | "provision" | null {
+): "savings" | "investment" | "provision" | null {
   if (recurrence.kind !== "transfer") return null;
   const source = accountById(state, recurrence.accountId);
   if (!source || (source.kind !== "checking" && source.kind !== "cash")) return null;
   if (recurrence.toEnvelopeId != null) {
     const envelope = envelopeById(state, recurrence.toEnvelopeId);
     if (!envelope) return null;
-    return isProvisionEnvelope(envelope) ? "provision" : "savings";
+    if (isProvisionEnvelope(envelope)) return "provision";
+    return INVESTMENT_ENVELOPE_KINDS.includes(envelope.kind) ? "investment" : null;
   }
   if (recurrence.toAccountId != null) {
     const destination = accountById(state, recurrence.toAccountId);
@@ -736,6 +871,7 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
   const withholdingByRecurrence = new Map<number, { posted: number; planned: number }>();
   const fixedLines: BudgetForecastLine[] = [];
   const savingsLines: BudgetForecastLine[] = [];
+  const investmentLines: BudgetForecastLine[] = [];
   const provisionLines: BudgetForecastLine[] = [];
   const variableLines: BudgetForecastLine[] = [];
 
@@ -795,6 +931,13 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
           categoryId: null,
           categoryName: "Épargne",
           categoryColor: "#4b7c9b",
+        });
+      } else if (saving === "investment") {
+        investmentLines.push({
+          ...line,
+          categoryId: null,
+          categoryName: "Investissement",
+          categoryColor: "#5f8771",
         });
       }
     }
@@ -879,6 +1022,7 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
           : "none";
   const fixedTotal = sumForecastAmount(fixedLines);
   const savingsTotal = sumForecastAmount(savingsLines);
+  const investmentTotal = sumForecastAmount(investmentLines);
   const provisionTotal = sumForecastAmount(provisionLines);
   const variableTotal = sumForecastAmount(variableLines);
   const netIncome = round2(referenceIncome - withholdingTotal);
@@ -887,6 +1031,7 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     withholdingLines.length > 0 ||
     fixedLines.length > 0 ||
     savingsLines.length > 0 ||
+    investmentLines.length > 0 ||
     provisionLines.length > 0 ||
     variableLines.length > 0;
 
@@ -894,6 +1039,7 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
   sortForecastLines(withholdingLines);
   sortForecastLines(fixedLines);
   sortForecastLines(savingsLines);
+  sortForecastLines(investmentLines);
   sortForecastLines(provisionLines);
   sortForecastLines(variableLines);
 
@@ -912,11 +1058,15 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     fixedTotal,
     savingsLines,
     savingsTotal,
+    investmentLines,
+    investmentTotal,
     provisionLines,
     provisionTotal,
     variableLines,
     variableTotal,
-    disposable: round2(netIncome - fixedTotal - savingsTotal - provisionTotal),
+    disposable: round2(
+      netIncome - fixedTotal - savingsTotal - investmentTotal - provisionTotal
+    ),
     hasData,
   };
 }
@@ -1059,6 +1209,17 @@ export function totalCashAvailableOnDate(state: AppState, date: string): number 
       (total, account) => total + accountAvailableOnDate(state, account, date),
       0
     )
+  );
+}
+
+export function emergencySavingsBalance(state: AppState): number {
+  return round2(
+    state.accounts
+      .filter((account) => account.kind === "savings")
+      .reduce(
+        (total, account) => total + accountAvailableOnDate(state, account, state.today),
+        0
+      )
   );
 }
 

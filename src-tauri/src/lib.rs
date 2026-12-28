@@ -3,8 +3,8 @@ mod models;
 
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
-    EnvelopeFullInput, EnvelopeInput, ImportInput, RecurrenceInput, ResetInput, SettingsInput,
-    SupportInput, TransactionInput,
+    EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, RecurrenceInput, ResetInput,
+    SettingsInput, SupportInput, TransactionInput,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -184,6 +184,11 @@ fn save_settings(input: SettingsInput, db: State<'_, DbState>) -> Result<AppStat
 }
 
 #[tauri::command]
+fn save_goals(input: GoalsInput, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_goals(conn, input))
+}
+
+#[tauri::command]
 fn set_default_account(id: Option<i64>, db: State<'_, DbState>) -> Result<AppState, String> {
     run_mutation(&db, |conn| db::set_default_account(conn, id))
 }
@@ -249,6 +254,7 @@ pub fn run() {
             post_due_recurrences,
             save_budget,
             save_settings,
+            save_goals,
             set_default_account,
             reset_data,
             export_backup,

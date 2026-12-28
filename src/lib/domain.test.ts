@@ -12,9 +12,11 @@ import {
   budgetSummary,
   cashFlow,
   cashFlowOf,
+  computeBudgetGoals,
   creditSchedule,
   defaultCashAccount,
   dueRecurrenceCount,
+  emergencySavingsBalance,
   formatMoney,
   formatPercent,
   formatSignedMoney,
@@ -153,7 +155,14 @@ function demoState(): AppState {
       { month: "2026-11", value: 1200 },
       { month: "2026-12", value: 1400 },
     ],
-    settings: { demo: true, profileName: "Camille", defaultAccountId: null },
+    settings: {
+      demo: true,
+      profileName: "Camille",
+      defaultAccountId: null,
+      emergencySavingsMonths: 6,
+      emergencySavingsRate: 0,
+      investmentRate: 0,
+    },
     databasePath: "/tmp/sillage.db",
     backupDirectory: "/tmp/backups",
     today: "2026-12-20",
@@ -701,7 +710,7 @@ describe("pré-calcul et budget variable", () => {
     return state;
   }
 
-  it("sépare revenus, charges fixes, épargne et dépenses variables", () => {
+  it("sépare revenus, charges fixes, épargne, investissement et dépenses variables", () => {
     const preview = budgetForecast(previewState(), "2026-12");
     expect(preview.hasData).toBe(true);
     expect(preview.incomeTotal).toBe(2000);
@@ -709,7 +718,8 @@ describe("pré-calcul et budget variable", () => {
     expect(preview.incomeSource).toBe("recurrences");
     expect(preview.fixedTotal).toBe(950);
     expect(preview.fixedLines.map((line) => line.label)).toEqual(["Loyer", "Crédit test"]);
-    expect(preview.savingsTotal).toBe(200);
+    expect(preview.savingsTotal).toBe(0);
+    expect(preview.investmentTotal).toBe(200);
     expect(preview.provisionTotal).toBe(100);
     expect(preview.variableTotal).toBe(200);
     expect(preview.disposable).toBe(750);
@@ -936,6 +946,149 @@ describe("pré-calcul et budget variable", () => {
     expect(forecast.withholdingTotal).toBe(250);
     expect(forecast.netIncome).toBe(1750);
     expect(forecast.disposable).toBe(500);
+  });
+
+  it("répartit l’épargne puis l’investissement avant le budget variable", () => {
+    const goals = computeBudgetGoals({
+      emergencyMonths: 6,
+      savingsRate: 10,
+      investmentRate: 20,
+      netIncome: 2000,
+      fixedTotal: 500,
+      provisionTotal: 100,
+      variableBudget: 1000,
+      emergencyBalance: 1000,
+      savingsPlanned: 0,
+      investmentPlanned: 0,
+    });
+    expect(goals.emergencyMonthlyExpenses).toBe(1500);
+    expect(goals.emergencyTarget).toBe(9000);
+    expect(goals.emergencyRemaining).toBe(8000);
+    expect(goals.savingsMonthlyGoal).toBe(200);
+    expect(goals.savingsReserved).toBe(200);
+    expect(goals.investmentMonthlyGoal).toBe(400);
+    expect(goals.investmentPossible).toBe(400);
+    expect(goals.investmentReserved).toBe(400);
+    expect(goals.disposable).toBe(800);
+  });
+
+  it("arrête l’épargne de précaution une fois la cible atteinte", () => {
+    const goals = computeBudgetGoals({
+      emergencyMonths: 6,
+      savingsRate: 10,
+      investmentRate: 20,
+      netIncome: 2000,
+      fixedTotal: 500,
+      provisionTotal: 100,
+      variableBudget: 1000,
+      emergencyBalance: 9500,
+      savingsPlanned: 0,
+      investmentPlanned: 0,
+    });
+    expect(goals.emergencyReached).toBe(true);
+    expect(goals.savingsMonthlyGoal).toBe(0);
+    expect(goals.savingsReserved).toBe(0);
+    expect(goals.investmentReserved).toBe(400);
+    expect(goals.disposable).toBe(1000);
+  });
+
+  it("plafonne l’investissement par ce qui reste après l’épargne", () => {
+    const goals = computeBudgetGoals({
+      emergencyMonths: 6,
+      savingsRate: 50,
+      investmentRate: 50,
+      netIncome: 1000,
+      fixedTotal: 600,
+      provisionTotal: 100,
+      variableBudget: 200,
+      emergencyBalance: 0,
+      savingsPlanned: 0,
+      investmentPlanned: 0,
+    });
+    expect(goals.savingsReserved).toBe(300);
+    expect(goals.investmentMonthlyGoal).toBe(500);
+    expect(goals.investmentPossible).toBe(0);
+    expect(goals.investmentReserved).toBe(0);
+    expect(goals.investmentShortfall).toBe(500);
+    expect(goals.disposable).toBe(0);
+  });
+
+  it("ne compte pas deux fois les virements récurrents d’épargne et d’investissement", () => {
+    const state = previewState();
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2000, fixedIncluded: false }];
+    state.budgets = [{ month: "2026-12", categoryId: 1, amount: 300 }];
+    state.settings.emergencySavingsMonths = 6;
+    state.settings.emergencySavingsRate = 10;
+    state.settings.investmentRate = 20;
+    state.accounts.push({
+      id: 2,
+      name: "Livret",
+      kind: "savings",
+      provider: "Banque",
+      balance: 1000,
+      initialBalance: 1000,
+      note: "",
+    });
+    state.recurrences.push(
+      recurrence({
+        id: 6,
+        label: "Virement Livret",
+        amount: 150,
+        kind: "transfer",
+        categoryId: null,
+        toAccountId: 2,
+        nextDate: "2026-12-12",
+      })
+    );
+
+    const forecast = budgetForecast(state, "2026-12");
+    expect(forecast.savingsTotal).toBe(150);
+    expect(forecast.investmentTotal).toBe(200);
+    expect(forecast.provisionTotal).toBe(100);
+    expect(forecast.disposable).toBe(600);
+
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.goals.emergencyTarget).toBe(7500);
+    expect(summary.goals.emergencyBalance).toBe(1000);
+    expect(summary.goals.savingsMonthlyGoal).toBe(200);
+    expect(summary.goals.savingsReserved).toBe(200);
+    expect(summary.goals.savingsTopUp).toBe(50);
+    expect(summary.goals.investmentReserved).toBe(400);
+    expect(summary.goals.investmentTopUp).toBe(200);
+    expect(summary.disposable).toBe(350);
+    expect(summary.margin).toBe(50);
+  });
+
+  it("mesure l’épargne de précaution sur les comptes d’épargne disponibles", () => {
+    const state = demoState();
+    state.accounts.push({
+      id: 2,
+      name: "Livret",
+      kind: "savings",
+      provider: "Banque",
+      balance: 1000,
+      initialBalance: 1000,
+      note: "",
+    });
+    state.envelopes.push({
+      id: 2,
+      name: "Travaux",
+      kind: "provision",
+      provider: "",
+      contributions: 200,
+      accountId: 2,
+      supports: [
+        {
+          id: 2,
+          envelopeId: 2,
+          name: "Liquidités",
+          value: 200,
+          color: "#c9d8cc",
+          isCash: true,
+        },
+      ],
+    });
+    expect(emergencySavingsBalance(state)).toBe(800);
   });
 });
 

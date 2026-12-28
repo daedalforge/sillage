@@ -34,6 +34,12 @@ bancaire et aucune synchronisation ne sont nécessaires.
   bruts avant ce calcul : ils ne sont ni des charges fixes ni des dépenses variables. Les
   anciens budgets, qui mélangeaient charges fixes et dépenses variables, sont convertis à
   l’affichage ; un enregistrement fige la nouvelle répartition.
+- **Objectifs** : dans les réglages, une cible d’épargne de précaution en mois de dépenses et
+  une part des revenus nets à épargner chaque mois, ainsi qu’un objectif d’investissement en
+  pourcentage des revenus nets. L’épargne de précaution est réservée avant l’investissement,
+  lui-même plafonné par ce qui reste après les charges fixes et les provisions ; le budget
+  variable se répartit avec le reste. Les comptes d’épargne disponibles mesurent la progression,
+  sans double compte des virements récurrents.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde
@@ -53,8 +59,8 @@ bancaire et aucune synchronisation ne sont nécessaires.
   dépense peut être marquée comme prélèvement sur revenu pour être déduite du brut plutôt que
   budgétée. Une catégorie utilisée peut être supprimée en réaffectant ses opérations et ses
   budgets.
-- **Réglages** : nom du profil, chemins locaux, export de sauvegarde, rechargement de la
-  démonstration ou remise à zéro.
+- **Réglages** : nom du profil, objectifs d’épargne et d’investissement, chemins locaux, export
+  de sauvegarde, rechargement de la démonstration ou remise à zéro.
 - **Mises à jour** : Sillage vérifie les nouvelles versions sur GitHub Releases. Si une mise à
   jour est disponible, un bandeau propose de l’installer directement pour l’AppImage ou d’ouvrir
   la release GitHub pour les paquets système. Une section **Mises à jour** dans les réglages
@@ -266,8 +272,8 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 ## Limites connues et suites
 
 - L’import CSV prend en charge le relevé Société Générale et les CSV simples ; les formats OFX
-  et QIF, les règles d’auto-catégorisation configurables et les objectifs d’épargne dédiés sont
-  prévus pour une version ultérieure.
+  et QIF, les règles d’auto-catégorisation configurables et les objectifs d’épargne dédiés à un
+  projet précis sont prévus pour une version ultérieure.
 - Aucune connexion bancaire ni récupération de cours en temps réel.
 - Les échéances récurrentes sont confirmées manuellement ; aucune opération n’est inscrite sans
   votre validation.

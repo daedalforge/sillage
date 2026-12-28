@@ -16,13 +16,21 @@
     formatMoney,
     formatMoneyAbs,
     formatMonthLong,
+    formatNumber,
     formatPercent,
     monthShift,
     plural,
     upcomingRecurring,
   } from "../domain";
-  import { app, handleMutation, openModal, setMonth, showToast } from "../store.svelte";
-  import type { BudgetSummary } from "../domain";
+  import {
+    app,
+    handleMutation,
+    navigate,
+    openModal,
+    setMonth,
+    showToast,
+  } from "../store.svelte";
+  import type { BudgetForecastLine, BudgetSummary } from "../domain";
   import type { BudgetInput } from "../types";
 
   const data = $derived(app.data!);
@@ -49,7 +57,23 @@
   const dueCount = $derived(dueRecurrenceCount(data));
   const nextMonthIsReady = $derived(nextSummary.hasBudget);
   const forecast = $derived(budgetForecast(data, month));
-  const savedTotal = $derived(forecast.savingsTotal + forecast.provisionTotal);
+
+  function goalForecastLine(label: string, amount: number, color: string): BudgetForecastLine {
+    return {
+      key: `goal:${label}`,
+      label,
+      amount,
+      posted: 0,
+      planned: amount,
+      categoryId: null,
+      categoryName: "Objectif",
+      categoryColor: color,
+      source: "goal",
+      recurrenceId: null,
+      creditId: null,
+    };
+  }
+
   const previewGroups = $derived(
     [
       {
@@ -72,9 +96,37 @@
       },
       {
         key: "savings",
-        title: "Épargne automatique",
-        total: forecast.savingsTotal,
-        lines: forecast.savingsLines,
+        title: "Épargne de précaution",
+        total: summary.goals.savingsReserved,
+        lines: [
+          ...forecast.savingsLines,
+          ...(summary.goals.savingsTopUp > 0
+            ? [
+                goalForecastLine(
+                  "Objectif d’épargne de précaution",
+                  summary.goals.savingsTopUp,
+                  "#4b7c9b"
+                ),
+              ]
+            : []),
+        ],
+      },
+      {
+        key: "investment",
+        title: "Investissement",
+        total: summary.goals.investmentReserved,
+        lines: [
+          ...forecast.investmentLines,
+          ...(summary.goals.investmentTopUp > 0
+            ? [
+                goalForecastLine(
+                  "Objectif d’investissement",
+                  summary.goals.investmentTopUp,
+                  "#5f8771"
+                ),
+              ]
+            : []),
+        ],
       },
       {
         key: "provisions",
@@ -236,20 +288,21 @@
           <header class="budget-preview-head">
             <div>
               <p class="eyebrow">
-                {forecast.withholdingTotal > 0 ? "Budget du mois" : "Charges fixes"}
+                Budget du mois
               </p>
               <h2 id="budget-preview-title" class="section-title">
                 {forecast.withholdingTotal > 0
                   ? "Du brut au reste à vivre"
-                  : "Charges fixes et reste à vivre"}
+                  : "Charges, objectifs et reste à vivre"}
               </h2>
               <p class="section-sub">
                 {#if forecast.withholdingTotal > 0}
-                  Revenus bruts, prélèvements, charges fixes, épargne et provisions : le détail de
-                  ce qui reste à vivre.
+                  Revenus bruts, prélèvements, charges fixes, épargne, investissement et
+                  provisions : le détail de ce qui reste à vivre.
                 {:else}
-                  Charges fixes, épargne et provisions calculées depuis vos récurrences et vos
-                  crédits. Le budget variable se répartit à partir de ce reste à vivre.
+                  Charges fixes, épargne, investissement et provisions calculés depuis vos
+                  récurrences, vos crédits et vos objectifs. Le budget variable se répartit à
+                  partir de ce reste à vivre.
                 {/if}
               </p>
             </div>
@@ -275,13 +328,33 @@
               <strong>{forecast.fixedTotal > 0 ? `−${formatMoney(forecast.fixedTotal)}` : formatMoney(0)}</strong>
             </div>
             <div class="budget-waterfall-row">
-              <span>Épargne et provisions</span>
-              <strong>{savedTotal > 0 ? `−${formatMoney(savedTotal)}` : formatMoney(0)}</strong>
+              <span>Épargne de précaution</span>
+              <strong>
+                {summary.goals.savingsReserved > 0
+                  ? `−${formatMoney(summary.goals.savingsReserved)}`
+                  : formatMoney(0)}
+              </strong>
+            </div>
+            <div class="budget-waterfall-row">
+              <span>Investissement</span>
+              <strong>
+                {summary.goals.investmentReserved > 0
+                  ? `−${formatMoney(summary.goals.investmentReserved)}`
+                  : formatMoney(0)}
+              </strong>
+            </div>
+            <div class="budget-waterfall-row">
+              <span>Provisions</span>
+              <strong>
+                {forecast.provisionTotal > 0
+                  ? `−${formatMoney(forecast.provisionTotal)}`
+                  : formatMoney(0)}
+              </strong>
             </div>
             <div class="budget-waterfall-row budget-waterfall-row--total">
               <span>Reste à vivre</span>
-              <strong class:text-danger={forecast.disposable < 0}>
-                {formatMoney(forecast.disposable)}
+              <strong class:text-danger={summary.disposable < 0}>
+                {formatMoney(summary.disposable)}
               </strong>
             </div>
           </div>
@@ -419,6 +492,106 @@
     </div>
 
     <div class="stack">
+      <article class="panel goals-card" aria-labelledby="budget-goals-title">
+        <header class="section-head">
+          <div>
+            <p class="eyebrow">Objectifs</p>
+            <h2 class="section-title" id="budget-goals-title">Épargne et investissement</h2>
+          </div>
+          <button
+            class="text-link"
+            type="button"
+            aria-label="Régler les objectifs d’épargne et d’investissement"
+            onclick={() => navigate("settings")}
+          >
+            Régler
+          </button>
+        </header>
+
+        <section class="goal-block" aria-label="Épargne de précaution">
+          <div class="goal-head">
+            <h3>Épargne de précaution</h3>
+            <strong>
+              {formatMoney(summary.goals.emergencyBalance)} /
+              {formatMoney(summary.goals.emergencyTarget)}
+            </strong>
+          </div>
+          <div class="meter meter--thin" aria-hidden="true">
+            <span
+              style={`width: ${Math.max(0, Math.min(100, summary.goals.emergencyProgress))}%`}
+            ></span>
+          </div>
+          <p class="goal-meta">
+            {formatNumber(summary.goals.emergencyMonths, 0)} mois de
+            {formatMoney(summary.goals.emergencyMonthlyExpenses)} (charges fixes + budget variable).
+            {#if summary.goals.emergencyReached}
+              Objectif atteint.
+            {:else}
+              Il manque {formatMoney(summary.goals.emergencyRemaining)}.
+            {/if}
+          </p>
+          {#if summary.goals.savingsRate > 0 || summary.goals.savingsReserved > 0}
+            <p class="goal-meta">
+              Réservé ce mois-ci : {formatMoney(summary.goals.savingsReserved)}.
+              {#if summary.goals.savingsRate > 0}
+                Alimentation : {formatPercent(summary.goals.savingsRate, 1)} des revenus nets, soit
+                {formatMoney(summary.goals.savingsMonthlyGoal)} au maximum.
+              {/if}
+              {#if summary.goals.savingsTopUp > 0}
+                Dont {formatMoney(summary.goals.savingsTopUp)} à virer vers un compte d’épargne.
+              {/if}
+            </p>
+          {:else}
+            <p class="goal-meta">Aucun pourcentage d’alimentation défini.</p>
+          {/if}
+        </section>
+
+        <section class="goal-block" aria-label="Investissement">
+          <div class="goal-head">
+            <h3>Investissement</h3>
+            <strong>
+              {formatMoney(summary.goals.investmentPlanned)} /
+              {formatMoney(summary.goals.investmentMonthlyGoal)}
+            </strong>
+          </div>
+          {#if summary.goals.investmentMonthlyGoal > 0}
+            <div class="meter meter--thin" aria-hidden="true">
+              <span
+                style={`width: ${Math.min(
+                  100,
+                  (summary.goals.investmentPlanned /
+                    summary.goals.investmentMonthlyGoal) *
+                    100
+                )}%`}
+              ></span>
+            </div>
+            <p class="goal-meta">
+              {formatPercent(summary.goals.investmentRate, 1)} des revenus nets. Réservé au
+              budget : {formatMoney(summary.goals.investmentReserved)}.
+              {#if summary.goals.investmentShortfall > 0}
+                Plafonné par le disponible : {formatMoney(summary.goals.investmentPossible)} ; il
+                manque {formatMoney(summary.goals.investmentShortfall)}.
+              {/if}
+              {#if summary.goals.investmentTopUp > 0}
+                Dont {formatMoney(summary.goals.investmentTopUp)} à virer vers un placement.
+              {/if}
+            </p>
+          {:else}
+            <p class="goal-meta">
+              Aucun pourcentage d’investissement défini{#if summary.goals.investmentPlanned > 0},
+              mais des virements récurrents sont prévus ({formatMoney(
+                summary.goals.investmentPlanned
+              )}){/if}.
+            </p>
+          {/if}
+        </section>
+
+        <p class="goal-meta goals-note">
+          Les objectifs sont réservés après les charges fixes et les provisions, avant le budget
+          variable.
+        </p>
+      </article>
+
       <article class="panel next-month-card">
         <p class="eyebrow">{nextMonthName}</p>
         <h2 class="section-title">Préparer le mois prochain</h2>

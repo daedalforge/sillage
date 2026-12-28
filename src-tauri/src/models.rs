@@ -153,6 +153,9 @@ pub struct Settings {
     pub demo: bool,
     pub profile_name: String,
     pub default_account_id: Option<i64>,
+    pub emergency_savings_months: i64,
+    pub emergency_savings_rate: f64,
+    pub investment_rate: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -325,6 +328,14 @@ pub struct BudgetInput {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsInput {
     pub profile_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalsInput {
+    pub emergency_savings_months: i64,
+    pub emergency_savings_rate: f64,
+    pub investment_rate: f64,
 }
 
 #[derive(Debug, Deserialize)]

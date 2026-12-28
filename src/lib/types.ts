@@ -125,6 +125,9 @@ export interface Settings {
   demo: boolean;
   profileName: string;
   defaultAccountId: number | null;
+  emergencySavingsMonths: number;
+  emergencySavingsRate: number;
+  investmentRate: number;
 }
 
 export interface AppState {
@@ -263,6 +266,12 @@ export interface BudgetInput {
 
 export interface SettingsInput {
   profileName: string;
+}
+
+export interface GoalsInput {
+  emergencySavingsMonths: number;
+  emergencySavingsRate: number;
+  investmentRate: number;
 }
 
 export interface ResetInput {

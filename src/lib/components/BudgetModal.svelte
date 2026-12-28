@@ -4,6 +4,7 @@
   import {
     budgetSummary,
     categoriesOf,
+    computeBudgetGoals,
     formatMoney,
     formatMonthLong,
     formatNumber,
@@ -54,7 +55,6 @@
     withholdingRows.reduce((total, row) => total + (parseAmount(row.amount) ?? 0), 0)
   );
   const plannedIncome = $derived(parseAmount(expectedIncome) ?? 0);
-  const savedTotal = $derived(summary.savingsTotal + summary.provisionTotal);
   const hasWithholding = $derived(withholdingRows.length > 0);
   const localReference = $derived(
     plannedIncome > 0
@@ -63,9 +63,21 @@
         ? summary.recurringIncome
         : summary.actualIncome
   );
-  const localDisposable = $derived(
-    round2(localReference - plannedWithholding - summary.fixedTotal - savedTotal)
+  const localGoals = $derived(
+    computeBudgetGoals({
+      emergencyMonths: data.settings.emergencySavingsMonths,
+      savingsRate: data.settings.emergencySavingsRate,
+      investmentRate: data.settings.investmentRate,
+      netIncome: round2(localReference - plannedWithholding),
+      fixedTotal: summary.fixedTotal,
+      provisionTotal: summary.provisionTotal,
+      variableBudget: round2(plannedTotal),
+      emergencyBalance: summary.goals.emergencyBalance,
+      savingsPlanned: summary.savingsTotal,
+      investmentPlanned: summary.investmentTotal,
+    })
   );
+  const localDisposable = $derived(localGoals.disposable);
   const localMargin = $derived(round2(localDisposable - plannedTotal));
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -132,7 +144,7 @@
     </label>
     <p class="form-help">
       Le reste à vivre est calculé avec ce revenu{#if hasWithholding}, les prélèvements sur
-      revenu{/if}, les charges fixes et l’épargne automatique.
+      revenu{/if}, les charges fixes, les provisions et les objectifs d’épargne et d’investissement.
     </p>
 
     <div class="budget-form-facts">
@@ -140,7 +152,9 @@
         <div><span>Prélèvements sur revenu</span><strong>{plannedWithholding > 0 ? `−${formatMoney(plannedWithholding)}` : formatMoney(0)}</strong></div>
       {/if}
       <div><span>Charges fixes</span><strong>{formatMoney(summary.fixedTotal)}</strong></div>
-      <div><span>Épargne et provisions</span><strong>{formatMoney(savedTotal)}</strong></div>
+      <div><span>Épargne de précaution</span><strong>{formatMoney(localGoals.savingsReserved)}</strong></div>
+      <div><span>Investissement</span><strong>{formatMoney(localGoals.investmentReserved)}</strong></div>
+      <div><span>Provisions</span><strong>{formatMoney(summary.provisionTotal)}</strong></div>
       <div><span>Reste à vivre</span><strong>{formatMoney(localDisposable)}</strong></div>
     </div>
 

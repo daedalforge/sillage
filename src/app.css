@@ -1946,8 +1946,59 @@ svg {
 }
 
 .next-month-card,
-.watch-card {
+.watch-card,
+.goals-card {
   padding: 24px 24px 22px;
+}
+
+.goals-card .section-head {
+  margin-bottom: 14px;
+}
+
+.goals-card .section-title {
+  margin-top: 7px;
+}
+
+.goal-block + .goal-block {
+  padding-top: 16px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.goal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.goal-head h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.goal-head strong {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.goal-meta {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.goals-note {
+  padding-top: 14px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line-soft);
 }
 
 .next-month-card .section-title {
@@ -4628,6 +4679,15 @@ svg {
 
 .field-row .icon-button {
   margin-bottom: 1px;
+}
+
+.goal-fields {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.goal-fields .field {
+  flex: 0 1 150px;
 }
 
 .form-submit-row {

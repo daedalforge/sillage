@@ -1507,10 +1507,22 @@ fn load_settings(conn: &Connection) -> Result<Settings> {
         get_setting(conn, "profile_name")?.unwrap_or_else(|| "Mon espace".to_string());
     let default_account_id =
         get_setting(conn, "default_account_id")?.and_then(|value| value.parse::<i64>().ok());
+    let emergency_savings_months = get_setting(conn, "emergency_savings_months")?
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(6);
+    let emergency_savings_rate = get_setting(conn, "emergency_savings_rate")?
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(0.0);
+    let investment_rate = get_setting(conn, "investment_rate")?
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(0.0);
     Ok(Settings {
         demo,
         profile_name,
         default_account_id,
+        emergency_savings_months,
+        emergency_savings_rate,
+        investment_rate,
     })
 }
 
@@ -3192,6 +3204,38 @@ pub fn save_settings(conn: &mut Connection, input: SettingsInput) -> Result<()> 
     Ok(())
 }
 
+pub fn save_goals(conn: &mut Connection, input: GoalsInput) -> Result<()> {
+    if input.emergency_savings_months < 0 || input.emergency_savings_months > 120 {
+        bail!("Le nombre de mois d’épargne doit être compris entre 0 et 120.");
+    }
+    for (value, label) in [
+        (input.emergency_savings_rate, "Le taux d’épargne"),
+        (input.investment_rate, "Le taux d’investissement"),
+    ] {
+        if !value.is_finite() || !(0.0..=100.0).contains(&value) {
+            bail!("{label} doit être compris entre 0 et 100.");
+        }
+    }
+    let tx = conn.transaction()?;
+    set_setting(
+        &tx,
+        "emergency_savings_months",
+        &input.emergency_savings_months.to_string(),
+    )?;
+    set_setting(
+        &tx,
+        "emergency_savings_rate",
+        &round2(input.emergency_savings_rate).to_string(),
+    )?;
+    set_setting(
+        &tx,
+        "investment_rate",
+        &round2(input.investment_rate).to_string(),
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn set_default_account(conn: &mut Connection, id: Option<i64>) -> Result<()> {
     if let Some(account_id) = id {
         let account = fetch_account(conn, account_id)?;
@@ -3362,6 +3406,58 @@ mod tests {
             } else {
                 assert!((account.initial_balance - account.balance).abs() < 0.005);
             }
+        }
+    }
+
+    #[test]
+    fn savings_goals_are_saved_and_loaded_with_defaults() {
+        let mut conn = seeded_connection();
+        let defaults = state_of(&conn).settings;
+        assert_eq!(defaults.emergency_savings_months, 6);
+        assert_eq!(defaults.emergency_savings_rate, 0.0);
+        assert_eq!(defaults.investment_rate, 0.0);
+
+        save_goals(
+            &mut conn,
+            GoalsInput {
+                emergency_savings_months: 9,
+                emergency_savings_rate: 12.5,
+                investment_rate: 20.0,
+            },
+        )
+        .unwrap();
+        let saved = state_of(&conn).settings;
+        assert_eq!(saved.emergency_savings_months, 9);
+        assert_eq!(saved.emergency_savings_rate, 12.5);
+        assert_eq!(saved.investment_rate, 20.0);
+    }
+
+    #[test]
+    fn savings_goals_reject_out_of_range_values() {
+        let mut conn = seeded_connection();
+        for input in [
+            GoalsInput {
+                emergency_savings_months: -1,
+                emergency_savings_rate: 10.0,
+                investment_rate: 20.0,
+            },
+            GoalsInput {
+                emergency_savings_months: 121,
+                emergency_savings_rate: 10.0,
+                investment_rate: 20.0,
+            },
+            GoalsInput {
+                emergency_savings_months: 6,
+                emergency_savings_rate: 100.1,
+                investment_rate: 20.0,
+            },
+            GoalsInput {
+                emergency_savings_months: 6,
+                emergency_savings_rate: 10.0,
+                investment_rate: -0.1,
+            },
+        ] {
+            assert!(save_goals(&mut conn, input).is_err());
         }
     }
 

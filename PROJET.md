@@ -57,8 +57,9 @@ financière. Il peut être changé avant le développement.
 
 - Budget variable mensuel par catégorie de dépense. Les charges fixes récurrentes, les crédits
   et les virements récurrents vers l’épargne sont pré-calculés à part.
-- Vue du mois : revenus de référence, charges fixes, épargne et provisions, reste à vivre,
-  budget variable, marge non affectée, dépenses variables, restant et dépassements.
+- Vue du mois : revenus de référence, charges fixes, épargne, investissement et provisions,
+  reste à vivre, budget variable, marge non affectée, dépenses variables, restant et
+  dépassements.
 - Les prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des
   revenus bruts avant le reste à vivre : ils ne sont ni des charges fixes ni des dépenses
   variables.
@@ -69,6 +70,10 @@ financière. Il peut être changé avant le développement.
   anciens montants, puis le prochain enregistrement fige le budget variable.
 - Les transferts vers l’épargne et les remboursements de crédit sont traités explicitement
   pour ne pas fausser le reste à dépenser.
+- Objectifs réglables : cible d’épargne de précaution en mois de dépenses, part mensuelle des
+  revenus nets à épargner, et part des revenus nets à investir chaque mois. L’épargne de
+  précaution passe avant l’investissement, lui-même plafonné par ce qui reste après les charges
+  fixes et les provisions ; le budget variable se répartit ensuite.
 
 ### Comptes, actifs et passifs
 
@@ -121,7 +126,8 @@ financière. Il peut être changé avant le développement.
 - Agrégation bancaire automatique (DSP2, ouvertures de session, scraping).
 - Synchronisation cloud, application mobile, multi-utilisateur.
 - Cours de bourse en temps réel, passage d’ordres, fiscalité et déclaration.
-- Objectifs d’épargne dédiés (la projection et les budgets couvrent le besoin immédiat).
+- Objectifs d’épargne dédiés à un projet précis (la cible de précaution et l’objectif
+  d’investissement mensuel sont gérés dans les budgets et les réglages).
 - Règles d’auto-catégorisation, import d’autres formats bancaires, budgets annuels à reports complexes.
 - Report automatique des montants non dépensés d’un mois sur l’autre : les budgets v1 restent mensuels et simples.
 

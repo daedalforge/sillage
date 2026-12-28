@@ -2,6 +2,13 @@
   import { Download, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    budgetSummary,
+    computeBudgetGoals,
+    formatMoney,
+    formatNumber,
+    parseAmount,
+  } from "../domain";
+  import {
     app,
     checkForUpdates,
     handleMutation,
@@ -13,12 +20,48 @@
 
   const data = $derived(app.data!);
   let profileName = $state(data.settings.profileName);
+  let emergencyMonths = $state(formatNumber(data.settings.emergencySavingsMonths, 0));
+  let savingsRate = $state(formatNumber(data.settings.emergencySavingsRate, 2));
+  let investmentRate = $state(formatNumber(data.settings.investmentRate, 2));
+  let goalsError = $state("");
   let lastBackup = $state("");
   const updatePercent = $derived(
     app.updateTotal > 0
       ? Math.min(100, Math.round((app.updateDownloaded / app.updateTotal) * 100))
       : null
   );
+  const currentSummary = $derived(budgetSummary(data, data.currentMonth));
+  const goalsPreview = $derived.by(() => {
+    const months = parseAmount(emergencyMonths);
+    const savings = parseAmount(savingsRate);
+    const investment = parseAmount(investmentRate);
+    if (
+      months === null ||
+      !Number.isInteger(months) ||
+      months < 0 ||
+      months > 120 ||
+      savings === null ||
+      savings < 0 ||
+      savings > 100 ||
+      investment === null ||
+      investment < 0 ||
+      investment > 100
+    ) {
+      return null;
+    }
+    return computeBudgetGoals({
+      emergencyMonths: months,
+      savingsRate: savings,
+      investmentRate: investment,
+      netIncome: currentSummary.netIncome,
+      fixedTotal: currentSummary.fixedTotal,
+      provisionTotal: currentSummary.provisionTotal,
+      variableBudget: currentSummary.totalBudget,
+      emergencyBalance: currentSummary.goals.emergencyBalance,
+      savingsPlanned: currentSummary.savingsTotal,
+      investmentPlanned: currentSummary.investmentTotal,
+    });
+  });
 
   async function saveProfile(): Promise<void> {
     if (!profileName.trim()) {
@@ -27,6 +70,40 @@
     }
     const ok = await handleMutation(() => api.saveSettings({ profileName: profileName.trim() }));
     if (ok) showToast("Nom enregistré.");
+  }
+
+  async function saveGoals(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    goalsError = "";
+    const months = parseAmount(emergencyMonths);
+    const savings = parseAmount(savingsRate);
+    const investment = parseAmount(investmentRate);
+    if (months === null || !Number.isInteger(months) || months < 0 || months > 120) {
+      goalsError = "Le nombre de mois doit être un entier compris entre 0 et 120.";
+      return;
+    }
+    if (savings === null || savings < 0 || savings > 100) {
+      goalsError = "La part à épargner doit être comprise entre 0 et 100 %.";
+      return;
+    }
+    if (investment === null || investment < 0 || investment > 100) {
+      goalsError = "La part à investir doit être comprise entre 0 et 100 %.";
+      return;
+    }
+    const ok = await handleMutation(() =>
+      api.saveGoals({
+        emergencySavingsMonths: months,
+        emergencySavingsRate: savings,
+        investmentRate: investment,
+      })
+    );
+    if (ok) {
+      const saved = app.data!.settings;
+      emergencyMonths = formatNumber(saved.emergencySavingsMonths, 0);
+      savingsRate = formatNumber(saved.emergencySavingsRate, 2);
+      investmentRate = formatNumber(saved.investmentRate, 2);
+      showToast("Objectifs enregistrés.");
+    }
   }
 
   async function exportBackup(): Promise<void> {
@@ -54,6 +131,9 @@
       app.data = next;
       app.month = next.currentMonth;
       profileName = next.settings.profileName;
+      emergencyMonths = formatNumber(next.settings.emergencySavingsMonths, 0);
+      savingsRate = formatNumber(next.settings.emergencySavingsRate, 2);
+      investmentRate = formatNumber(next.settings.investmentRate, 2);
       lastBackup = "";
       showToast(isDemo ? "Données de démonstration rechargées." : "Espace vierge prêt. Ajoutez vos comptes pour commencer.");
     } catch (error) {
@@ -87,6 +167,110 @@
             <button class="btn btn--dark btn--sm" type="button" disabled={app.saving} onclick={() => void saveProfile()}>Enregistrer</button>
           </div>
         </div>
+      </article>
+
+      <article class="panel settings-panel">
+        <header class="section-head">
+          <div>
+            <h2 class="section-title">Objectifs d’épargne et d’investissement</h2>
+            <p class="section-sub">
+              Réservés avant le budget variable, après les charges fixes et les provisions.
+            </p>
+          </div>
+        </header>
+        <form onsubmit={saveGoals}>
+          <div class="settings-row">
+            <div class="settings-row-copy" id="goal-savings-help">
+              <strong>Épargne de précaution</strong>
+              <span>
+                Objectif en nombre de mois de charges fixes et de budget variable. La part à
+                épargner est calculée sur les revenus nets et réservée tant que la cible n’est pas
+                atteinte. Seuls les comptes de type épargne comptent.
+              </span>
+            </div>
+            <div class="field-row goal-fields">
+              <label class="field">
+                <span>Objectif d’épargne</span>
+                <span class="input-suffix">
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    bind:value={emergencyMonths}
+                    aria-describedby="goal-savings-help"
+                  />
+                  <span>mois</span>
+                </span>
+              </label>
+              <label class="field">
+                <span>À épargner</span>
+                <span class="input-suffix">
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    bind:value={savingsRate}
+                    aria-describedby="goal-savings-help"
+                  />
+                  <span>%</span>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-copy" id="goal-investment-help">
+              <strong>Investissement</strong>
+              <span>
+                Part des revenus nets à investir chaque mois, réservée après l’épargne de
+                précaution et limitée à ce qui reste après les charges fixes et les provisions.
+              </span>
+            </div>
+            <div class="field-row goal-fields">
+              <label class="field">
+                <span>À investir</span>
+                <span class="input-suffix">
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    bind:value={investmentRate}
+                    aria-describedby="goal-investment-help"
+                  />
+                  <span>%</span>
+                </span>
+              </label>
+            </div>
+          </div>
+          {#if goalsPreview}
+            <div class="budget-form-facts">
+              <div>
+                <span>Cible d’épargne</span>
+                <strong>{formatMoney(goalsPreview.emergencyTarget)}</strong>
+              </div>
+              <div>
+                <span>Épargne disponible</span>
+                <strong>{formatMoney(goalsPreview.emergencyBalance)}</strong>
+              </div>
+              <div>
+                <span>Investissement mensuel</span>
+                <strong>{formatMoney(goalsPreview.investmentMonthlyGoal)}</strong>
+              </div>
+              <div>
+                <span>Disponible avant budget variable</span>
+                <strong>{formatMoney(goalsPreview.disposable)}</strong>
+              </div>
+            </div>
+          {/if}
+          {#if goalsError}
+            <p class="form-error" role="alert">{goalsError}</p>
+          {/if}
+          <div class="form-submit-row">
+            <button class="btn btn--dark btn--sm" type="submit" disabled={app.saving}>
+              Enregistrer les objectifs
+            </button>
+          </div>
+        </form>
+        <p class="settings-note">
+          Les pourcentages à 0 désactivent l’alimentation correspondante. La cible en mois se
+          calcule sur les charges fixes et le budget variable du mois courant.
+        </p>
       </article>
 
       <article class="panel settings-panel">
