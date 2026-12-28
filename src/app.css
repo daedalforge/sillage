@@ -8019,6 +8019,154 @@ svg {
   margin: 0;
 }
 
+/* Export du bon de commande */
+.order-export-form > .section-sub {
+  margin-top: 0;
+}
+
+.order-export-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  margin-top: 16px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.order-export-summary div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.order-export-summary span {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.order-export-summary small {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.order-export-summary strong {
+  flex: 0 0 auto;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.order-export-formats {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 16px 0 0;
+  border: 0;
+}
+
+.order-export-formats legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.order-export-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.order-export-option:hover {
+  border-color: #b9c9be;
+}
+
+.order-export-option.is-selected {
+  background: var(--surface-muted);
+  border-color: var(--forest);
+}
+
+.order-export-option input {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 3px 0 0;
+  accent-color: var(--forest);
+}
+
+.order-export-option-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--ink-soft);
+  background: var(--surface-muted);
+  border-radius: 9px;
+}
+
+.order-export-option.is-selected .order-export-option-icon {
+  color: var(--forest);
+  background: #e4eee7;
+}
+
+.order-export-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.order-export-option-copy strong {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.order-export-option-copy small {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.order-export-formats:disabled .order-export-option {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.order-export-empty {
+  padding: 24px 12px;
+}
+
+.order-export-warning {
+  margin-top: 10px;
+  color: #8a5a2b;
+}
+
+.order-export-note strong {
+  color: var(--ink-soft);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
 .shop-order-qty,
 .shop-order-price {
   display: inline-flex;

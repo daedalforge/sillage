@@ -14,6 +14,7 @@
   import RecurrenceModal from "./lib/components/RecurrenceModal.svelte";
   import ShoppingLotModal from "./lib/components/ShoppingLotModal.svelte";
   import ShoppingMealModal from "./lib/components/ShoppingMealModal.svelte";
+  import ShoppingOrderExportModal from "./lib/components/ShoppingOrderExportModal.svelte";
   import ShoppingProductDetailModal from "./lib/components/ShoppingProductDetailModal.svelte";
   import ShoppingProductModal from "./lib/components/ShoppingProductModal.svelte";
   import ShoppingRecipeDetailModal from "./lib/components/ShoppingRecipeDetailModal.svelte";
@@ -155,6 +156,8 @@
       dayIndex={app.modal.dayIndex}
       meal={app.modal.meal}
     />
+  {:else if app.modal?.type === "shopping-order-export"}
+    <ShoppingOrderExportModal startDate={app.modal.startDate} />
   {/if}
   <Toast />
 {/if}

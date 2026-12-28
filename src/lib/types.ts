@@ -419,4 +419,5 @@ export type ModalState =
   | { type: "shopping-meal"; weekStart: string; dayIndex: number; meal: MenuMeal }
   | { type: "shopping-recipe"; recipeId?: number }
   | { type: "shopping-recipe-detail"; recipeId: number; weekStart: string }
-  | { type: "shopping-slot"; weekStart: string; dayIndex: number; meal: MenuMeal };
+  | { type: "shopping-slot"; weekStart: string; dayIndex: number; meal: MenuMeal }
+  | { type: "shopping-order-export"; startDate: string };

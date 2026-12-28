@@ -2908,6 +2908,7 @@ name = "sillage"
 version = "0.24.1"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "chrono",
  "rusqlite",
  "serde",

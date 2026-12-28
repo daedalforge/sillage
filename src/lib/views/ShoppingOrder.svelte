@@ -6,6 +6,7 @@
     CircleCheck,
     ClipboardList,
     Copy,
+    FileDown,
     Plus,
     RotateCcw,
     Trash,
@@ -15,7 +16,6 @@
   import {
     formatQuantity,
     pluralUnit,
-    quantityLabel,
     receivePurchaseOrder,
     storeColor,
     storePrices,
@@ -23,6 +23,7 @@
     weekRangeLabel,
     weekShift,
   } from "../shopping";
+  import { buildOrderText } from "../orderExport";
   import {
     clearOrderOverrides,
     getWeeklyOrder,
@@ -31,7 +32,7 @@
     UNASSIGNED_STORE,
     type WeeklyOrderRow,
   } from "../shoppingOrder";
-  import { app, showToast, updateShopping } from "../store.svelte";
+  import { app, openModal, showToast, updateShopping } from "../store.svelte";
   import type { ShoppingOrderOverride, ShoppingState } from "../types";
 
   let { shopping, today }: { shopping: ShoppingState; today: string } = $props();
@@ -205,35 +206,8 @@
     cancelAdd();
   }
 
-  function buildOrderText(): string {
-    if (!order.rows.length) return "";
-    const lines = [`Bon de commande — ${rangeLabel}`, "7 jours", ""];
-    for (const group of order.groups) {
-      const count = `${group.items.length} ${plural(group.items.length, "article", "articles")}`;
-      const total = group.unpriced > 0
-        ? `${formatMoney(group.total, 2)} + ${group.unpriced} sans prix`
-        : formatMoney(group.total, 2);
-      lines.push(`${group.store} — ${count} · ${total}`);
-      for (const item of group.items) {
-        const price = item.unitPrice === null
-          ? "prix inconnu"
-          : `${formatMoney(item.unitPrice, 2)} / ${item.product.unit}`;
-        const cost = item.unitPrice === null ? "" : ` — ${formatMoney(item.cost, 2)}`;
-        lines.push(`- ${item.product.name} : ${quantityLabel(item.product, item.need)} (${price}${cost})`);
-      }
-      lines.push("");
-    }
-    lines.push(`Total : ${formatMoney(order.total, 2)}`);
-    if (order.unpriced > 0) {
-      lines.push(
-        `${order.unpriced} produit${order.unpriced > 1 ? "s" : ""} sans prix connu${order.unpriced > 1 ? " ne sont pas comptés" : " n’est pas compté"} dans le total.`
-      );
-    }
-    return lines.join("\n");
-  }
-
   async function copyOrder(): Promise<void> {
-    const text = buildOrderText();
+    const text = order.rows.length ? buildOrderText(order, rangeLabel) : "";
     if (!text) {
       showToast("Rien à commander sur cette période.");
       return;
@@ -368,6 +342,14 @@
           </button>
         {/if}
         {#if order.rows.length > 0}
+          <button
+            class="btn btn--soft btn--sm"
+            type="button"
+            disabled={app.saving || validating}
+            onclick={() => openModal({ type: "shopping-order-export", startDate })}
+          >
+            <FileDown size={14} strokeWidth={1.8} aria-hidden="true" />Exporter
+          </button>
           <button class="btn btn--soft btn--sm" type="button" onclick={() => void copyOrder()}>
             <Copy size={14} strokeWidth={1.8} aria-hidden="true" />Copier le bon
           </button>

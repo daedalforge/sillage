@@ -145,7 +145,8 @@ financière. Il peut être changé avant le développement.
   prévus sur la période, et regroupe les besoins par enseigne. Sa validation crée un achat
   événementiel par ligne chiffrée. Avant validation, ses lignes sont modifiables par
   enseigne : suppression, ajout, quantité à commander et prix unitaire ; les adaptations
-  sont effacées après la validation.
+  sont effacées après la validation. Le bon peut être copié ou exporté avant validation en
+  PDF, image PNG ou texte, dans un fichier lisible sur téléphone.
 - Produits, lots, recettes et menus sont modifiables et conservés dans la base locale.
 
 ### Projection

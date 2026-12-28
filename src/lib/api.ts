@@ -55,4 +55,6 @@ export const api = {
   saveShopping: (shopping: ShoppingState): Promise<AppState> =>
     invoke("save_shopping", { shopping }),
   exportBackup: (): Promise<string> => invoke("export_backup"),
+  saveOrderExport: (filename: string, data: string): Promise<string> =>
+    invoke("save_order_export", { filename, data }),
 };

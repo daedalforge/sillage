@@ -1,6 +1,7 @@
 mod db;
 mod models;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
     EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, RecurrenceInput,
@@ -8,7 +9,7 @@ use models::{
 };
 use rusqlite::Connection;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
@@ -16,6 +17,7 @@ pub struct DbState {
     conn: Mutex<Connection>,
     db_path: PathBuf,
     backup_dir: PathBuf,
+    export_dir: PathBuf,
 }
 
 fn lock_connection(db: &DbState) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
@@ -217,6 +219,76 @@ fn export_backup(db: State<'_, DbState>) -> Result<String, String> {
     db::export_backup(&conn, &db.backup_dir).map_err(|error| error.to_string())
 }
 
+fn decode_export_data(data: &str) -> Result<Vec<u8>, String> {
+    BASE64
+        .decode(data.trim())
+        .map_err(|_| "Le contenu de l’export est invalide.".to_string())
+}
+
+fn export_filename(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let cleaned: String = base
+        .chars()
+        .filter(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "bon-de-commande.txt".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn unique_export_path(dir: &Path, filename: &str) -> PathBuf {
+    let candidate = dir.join(filename);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let (stem, extension) = match filename.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
+        _ => (filename, String::new()),
+    };
+    let mut counter = 2;
+    loop {
+        let candidate = dir.join(format!("{stem}-{counter}{extension}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
+fn write_export_file(export_dir: &Path, filename: &str, data: &str) -> Result<String, String> {
+    let bytes = decode_export_data(data)?;
+    if bytes.is_empty() {
+        return Err("Le fichier exporté est vide.".to_string());
+    }
+    fs::create_dir_all(export_dir).map_err(|error| {
+        format!(
+            "Création du dossier d’export impossible ({}) : {error}",
+            export_dir.display()
+        )
+    })?;
+    let path = unique_export_path(export_dir, &export_filename(filename));
+    fs::write(&path, bytes).map_err(|error| {
+        format!(
+            "Écriture du fichier exporté impossible ({}) : {error}",
+            path.display()
+        )
+    })?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn save_order_export(
+    filename: String,
+    data: String,
+    db: State<'_, DbState>,
+) -> Result<String, String> {
+    write_export_file(&db.export_dir, &filename, &data)
+}
+
 #[tauri::command]
 fn save_shopping(shopping: ShoppingState, db: State<'_, DbState>) -> Result<AppState, String> {
     run_mutation(&db, |conn| db::save_shopping(conn, shopping))
@@ -238,10 +310,15 @@ pub fn run() {
                 .document_dir()
                 .unwrap_or_else(|_| data_dir.clone());
             let backup_dir = documents_dir.join("Sillage").join("Sauvegardes");
+            let export_dir = app
+                .path()
+                .download_dir()
+                .unwrap_or_else(|_| documents_dir.join("Sillage"));
             app.manage(DbState {
                 conn: Mutex::new(conn),
                 db_path,
                 backup_dir,
+                export_dir,
             });
             Ok(())
         })
@@ -279,7 +356,62 @@ pub fn run() {
             reset_data,
             save_shopping,
             export_backup,
+            save_order_export,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Sillage");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!("sillage-export-{name}-{stamp}"))
+    }
+
+    #[test]
+    fn ecrit_un_export_dans_le_dossier_choisi() {
+        let dir = temp_dir("write");
+        let result = write_export_file(&dir, "bon-de-commande-2026-12-28.txt", "SGVsbG8=").unwrap();
+        let path = PathBuf::from(&result);
+        assert_eq!(path.parent(), Some(dir.as_path()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "Hello");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn ajoute_un_suffixe_sans_ecraser_un_export_existant() {
+        let dir = temp_dir("unique");
+        let first = write_export_file(&dir, "bon.pdf", "SGVsbG8=").unwrap();
+        let second = write_export_file(&dir, "bon.pdf", "V29ybGQ=").unwrap();
+        assert!(first.ends_with("bon.pdf"));
+        assert!(second.ends_with("bon-2.pdf"));
+        assert_eq!(fs::read_to_string(second).unwrap(), "World");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn neutralise_les_chemins_dans_le_nom_de_fichier() {
+        let dir = temp_dir("traversal");
+        let result = write_export_file(&dir, "../../evasion.txt", "SGVsbG8=").unwrap();
+        let path = PathBuf::from(result);
+        assert_eq!(path.parent(), Some(dir.as_path()));
+        assert!(path.ends_with("evasion.txt"));
+        assert!(path.starts_with(&dir));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn refuse_un_contenu_invalide_ou_vide() {
+        let dir = temp_dir("invalid");
+        assert!(write_export_file(&dir, "bon.pdf", "%%%").is_err());
+        assert!(write_export_file(&dir, "bon.pdf", "").is_err());
+        assert!(!dir.exists());
+    }
 }

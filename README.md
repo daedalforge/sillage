@@ -67,6 +67,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   achats par enseigne dans un seul document. Avant validation, ses lignes sont modifiables
   enseigne par enseigne : suppression, ajout d’une ligne, quantité à commander et prix
   unitaire. Ces adaptations sont effacées une fois le bon validé.
+  Avant validation, le bon peut être copié ou **exporté au format PDF, image PNG ou
+  texte** dans un fichier lisible sur téléphone (dossier des téléchargements, sans
+  écraser un export existant). L’export ne valide rien : les adaptations restent
+  modifiables dans l’application.
   Le stock fonctionne comme un **journal d’événements append-only** : un achat, un repas validé,
   une consommation, une perte, un inventaire ou une mise à zéro crée un événement par produit.
   La quantité d’un lot est toujours la somme de ses événements ; une annulation ajoute une
