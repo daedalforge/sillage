@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Maquette Sillage : section Shopping, gestion du stock et des lots, prévision des courses du mois.">
+  <meta name="description" content="Maquette Sillage : section Shopping, stock, lots par enseigne, menus, recettes et prévision des courses du mois.">
   <title>Sillage — maquette shopping</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
@@ -203,7 +203,7 @@
 
     .shop-hero-stats {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       margin-top: 20px;
       padding-top: 17px;
       border-top: 1px dashed rgba(242, 247, 238, 0.18);
@@ -246,13 +246,20 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      margin-top: 19px;
       padding: 0;
       color: var(--lime);
       font-size: 12px;
       font-weight: 500;
       background: transparent;
       border: 0;
+    }
+
+    .shop-hero-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 9px 18px;
+      margin-top: 19px;
     }
 
     .shop-hero-link svg {
@@ -1167,6 +1174,537 @@
       white-space: nowrap;
     }
 
+    .shop-menu-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .shop-menu-side {
+      position: sticky;
+      top: 20px;
+      padding: 22px 24px;
+    }
+
+    .shop-menu-side .shop-panel-title {
+      font-size: 23px;
+    }
+
+    .shop-menu-side-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .shop-menu-side-head .btn {
+      flex: 0 0 auto;
+    }
+
+    .shop-gap-label {
+      display: block;
+      margin-top: 16px;
+      color: var(--muted);
+      font-size: 10.5px;
+    }
+
+    .shop-gap-figure {
+      margin-top: 4px;
+      font-family: var(--font-display);
+      font-size: 42px;
+      font-weight: 500;
+      line-height: 0.96;
+      letter-spacing: -0.04em;
+      white-space: nowrap;
+    }
+
+    .shop-gap-sub {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    .shop-menu-coverage {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 10px 11px;
+      margin-top: 13px;
+      color: #255d40;
+      font-size: 10.5px;
+      line-height: 1.4;
+      background: var(--positive-soft);
+      border-radius: 11px;
+    }
+
+    .shop-menu-coverage.is-warning {
+      color: var(--warning);
+      background: var(--warning-soft);
+    }
+
+    .shop-menu-coverage svg {
+      flex: 0 0 auto;
+      width: 14px;
+      height: 14px;
+      margin-top: 1px;
+      stroke-width: 1.8;
+    }
+
+    .shop-menu-gap-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding: 0;
+      margin: 9px 0 0;
+      list-style: none;
+    }
+
+    .shop-menu-gap-item {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: start;
+    }
+
+    .shop-menu-gap-copy strong {
+      display: block;
+      color: var(--ink-soft);
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.3;
+    }
+
+    .shop-menu-gap-copy small {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1.35;
+    }
+
+    .shop-menu-gap-price {
+      color: var(--ink);
+      font-size: 11.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .shop-menu-gap-price small {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 400;
+    }
+
+    .shop-menu-cheapest-note {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding-top: 12px;
+      margin-top: 14px;
+      color: var(--muted);
+      font-size: 10.5px;
+      line-height: 1.4;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .shop-menu-cheapest-note svg {
+      flex: 0 0 auto;
+      width: 14px;
+      height: 14px;
+      margin-top: 1px;
+      color: var(--positive);
+      stroke-width: 1.8;
+    }
+
+    .shop-menu-table {
+      min-width: 600px;
+      table-layout: fixed;
+    }
+
+    .shop-menu-table th:nth-child(1),
+    .shop-menu-table td:nth-child(1) {
+      width: 88px;
+    }
+
+    .shop-menu-table th:nth-child(4),
+    .shop-menu-table td:nth-child(4) {
+      width: 82px;
+    }
+
+    .shop-menu-table td {
+      padding-top: 9px;
+      padding-bottom: 9px;
+      vertical-align: middle;
+    }
+
+    .shop-menu-day strong {
+      display: block;
+      color: var(--ink);
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.2;
+    }
+
+    .shop-menu-day span {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+    }
+
+    .shop-menu-day-cost {
+      color: var(--ink);
+      font-size: 11.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .shop-menu-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      width: 100%;
+      padding: 8px 10px;
+      color: var(--ink);
+      font-size: 11.5px;
+      line-height: 1.3;
+      text-align: left;
+      background: var(--surface-raised);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .shop-menu-slot:hover {
+      background: var(--lime-soft);
+      border-color: #c4d49b;
+    }
+
+    .shop-menu-slot-name {
+      font-weight: 500;
+    }
+
+    .shop-menu-slot-meta {
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .shop-menu-slot.is-empty {
+      color: var(--muted);
+      background: transparent;
+      border-style: dashed;
+    }
+
+    .shop-menu-slot.is-empty:hover {
+      color: var(--forest);
+      background: var(--lime-soft);
+    }
+
+    .shop-menu-slot-empty {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+    }
+
+    .shop-menu-slot-empty svg {
+      width: 13px;
+      height: 13px;
+      stroke-width: 1.8;
+    }
+
+    .shop-recipes-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+
+    .shop-recipe-card {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-width: 0;
+      padding: 16px;
+      background: var(--surface-raised);
+      border: 1px solid var(--line-soft);
+      border-radius: 16px;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .shop-recipe-card:hover {
+      border-color: #c7d5c3;
+      box-shadow: 0 12px 26px -24px rgba(15, 40, 28, 0.45);
+    }
+
+    .shop-recipe-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .shop-recipe-icon {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      color: var(--forest);
+      background: var(--lime-soft);
+      border-radius: 10px;
+    }
+
+    .shop-recipe-icon svg {
+      width: 17px;
+      height: 17px;
+      stroke-width: 1.7;
+    }
+
+    .shop-recipe-card h3 {
+      margin-top: 2px;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 500;
+      line-height: 1.06;
+      letter-spacing: -0.025em;
+    }
+
+    .shop-recipe-card > p {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .shop-recipe-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px 11px;
+      color: var(--ink-soft);
+      font-size: 10.5px;
+    }
+
+    .shop-recipe-meta span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .shop-recipe-meta svg {
+      width: 13px;
+      height: 13px;
+      stroke-width: 1.8;
+    }
+
+    .shop-recipe-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 10px;
+      margin-top: auto;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .shop-recipe-use {
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .shop-recipe-foot .link-button {
+      font-size: 11.5px;
+    }
+
+    .shop-dialog--wide {
+      width: min(640px, calc(100% - 32px));
+    }
+
+    .shop-recipe-ingredients {
+      padding: 0;
+      margin: 0;
+      border: 0;
+    }
+
+    .shop-recipe-ingredients legend {
+      padding: 0;
+      margin-bottom: 5px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .shop-recipe-ingredient-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 150px 30px;
+      gap: 8px;
+      margin-top: 4px;
+      color: var(--faint);
+      font-size: 9.5px;
+    }
+
+    .shop-ingredient-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 150px 30px;
+      gap: 8px;
+      align-items: center;
+      margin-top: 7px;
+    }
+
+    .shop-ingredient-row .field {
+      gap: 0;
+    }
+
+    .shop-ingredient-row .field select {
+      height: 36px;
+      font-size: 11.5px;
+    }
+
+    .shop-ingredient-row .input-suffix {
+      height: 36px;
+    }
+
+    .shop-ingredient-row .input-suffix input {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+      height: 34px;
+      font-size: 11.5px;
+    }
+
+    .shop-ingredient-row .input-suffix span {
+      flex: 0 0 auto;
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .shop-ingredient-row .icon-button {
+      width: 30px;
+      height: 30px;
+      justify-self: end;
+      color: var(--muted);
+    }
+
+    .shop-ingredient-row .icon-button:hover {
+      color: var(--negative);
+      background: var(--negative-soft);
+    }
+
+    .shop-recipe-add {
+      margin-top: 10px;
+    }
+
+    .shop-slot-options {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 15px;
+    }
+
+    .shop-recipe-option {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      width: 100%;
+      padding: 10px 12px;
+      color: var(--ink);
+      text-align: left;
+      background: var(--surface-raised);
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+
+    .shop-recipe-option:hover {
+      background: var(--lime-soft);
+      border-color: #c4d49b;
+    }
+
+    .shop-recipe-option.is-current {
+      background: var(--lime-soft);
+      border-color: var(--forest);
+    }
+
+    .shop-recipe-option-icon {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      color: var(--forest);
+      background: var(--surface-muted);
+      border-radius: 9px;
+    }
+
+    .shop-recipe-option.is-current .shop-recipe-option-icon {
+      background: var(--lime);
+    }
+
+    .shop-recipe-option-icon svg {
+      width: 16px;
+      height: 16px;
+      stroke-width: 1.7;
+    }
+
+    .shop-recipe-option-copy {
+      min-width: 0;
+    }
+
+    .shop-recipe-option-copy strong {
+      display: block;
+      overflow: hidden;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.3;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .shop-recipe-option-copy small {
+      display: block;
+      margin-top: 2px;
+      overflow: hidden;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1.35;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .shop-recipe-option-cost {
+      color: var(--ink);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .shop-recipe-option-cost small {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 9.5px;
+    }
+
+    .shop-slot-dialog .dialog-actions {
+      margin-top: 16px;
+    }
+
+    .shop-recipe-ingredient-status {
+      color: var(--positive);
+      font-size: 10px;
+    }
+
+    .shop-recipe-ingredient-status.is-missing {
+      color: var(--negative);
+    }
+
     .shop-drawer {
       position: fixed;
       inset: 0 0 0 auto;
@@ -1482,11 +2020,13 @@
 
     @media (max-width: 1180px) {
       .shop-overview-grid,
-      .shop-plan-layout {
+      .shop-plan-layout,
+      .shop-menu-layout {
         grid-template-columns: 1fr;
       }
 
-      .shop-plan-side {
+      .shop-plan-side,
+      .shop-menu-side {
         position: static;
       }
     }
@@ -1552,6 +2092,11 @@
         grid-template-columns: 1fr;
       }
 
+      .shop-recipe-ingredient-head,
+      .shop-ingredient-row {
+        grid-template-columns: minmax(0, 1fr) 112px 30px;
+      }
+
       .shop-tabs {
         width: 100%;
       }
@@ -1588,7 +2133,10 @@
       .shop-tab,
       .shop-hero-meter > span,
       .shop-hero-link svg,
-      .shop-table tbody tr {
+      .shop-table tbody tr,
+      .shop-menu-slot,
+      .shop-recipe-card,
+      .shop-recipe-option {
         transition: none;
       }
 
@@ -1687,7 +2235,7 @@
       <header class="topbar">
         <div class="topbar-copy">
           <h1>Shopping</h1>
-          <p class="topbar-subtitle">Le stock, les prix et les courses du mois.</p>
+          <p class="topbar-subtitle">Le stock, les menus et les courses du mois.</p>
         </div>
         <div class="topbar-actions">
           <span class="shop-month-chip">
@@ -1708,6 +2256,7 @@
           <button class="shop-tab" id="tab-overview" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">Vue d’ensemble</button>
           <button class="shop-tab" id="tab-products" type="button" role="tab" aria-selected="false" aria-controls="panel-products" tabindex="-1" data-tab="products">Produits</button>
           <button class="shop-tab" id="tab-lots" type="button" role="tab" aria-selected="false" aria-controls="panel-lots" tabindex="-1" data-tab="lots">Lots &amp; prix</button>
+          <button class="shop-tab" id="tab-menus" type="button" role="tab" aria-selected="false" aria-controls="panel-menus" tabindex="-1" data-tab="menus">Menus</button>
           <button class="shop-tab" id="tab-plan" type="button" role="tab" aria-selected="false" aria-controls="panel-plan" tabindex="-1" data-tab="plan">À acheter</button>
         </nav>
 
@@ -1804,6 +2353,40 @@
               </div>
             </div>
             <div id="comparator-results"></div>
+          </section>
+        </section>
+
+        <section class="shop-panel" id="panel-menus" role="tabpanel" aria-labelledby="tab-menus" tabindex="0" hidden>
+          <div class="stat-strip" id="menu-stats" aria-label="Statistiques des menus"></div>
+
+          <div class="shop-menu-layout">
+            <section class="panel shop-list-panel" aria-labelledby="menu-week-title">
+              <div class="shop-list-head">
+                <div>
+                  <p class="eyebrow">Semaine du 28 décembre</p>
+                  <h2 class="shop-panel-title" id="menu-week-title">Menus de la semaine</h2>
+                  <p class="shop-panel-sub">Choisissez un repas pour changer de recette. Le stock et les prix s’ajustent tout de suite.</p>
+                </div>
+                <span class="result-count" id="menu-week-count" aria-live="polite"></span>
+              </div>
+              <div id="menu-week-wrap"></div>
+            </section>
+
+            <aside class="panel shop-card shop-menu-side" id="menu-gaps" aria-label="Ce qu’il manque pour les menus"></aside>
+          </div>
+
+          <section class="panel shop-list-panel" aria-labelledby="recipes-title">
+            <div class="shop-list-head">
+              <div>
+                <p class="eyebrow">Bibliothèque</p>
+                <h2 class="shop-panel-title" id="recipes-title">Recettes</h2>
+                <p class="shop-panel-sub">Le coût par portion utilise le meilleur prix connu pour chaque ingrédient.</p>
+              </div>
+              <button class="btn btn--outline btn--sm" type="button" id="add-recipe">
+                <i data-lucide="plus" aria-hidden="true"></i>Ajouter une recette
+              </button>
+            </div>
+            <div id="recipes-grid"></div>
           </section>
         </section>
 
@@ -1956,6 +2539,86 @@
     </form>
   </dialog>
 
+  <dialog class="dialog shop-dialog shop-dialog--wide" id="recipe-dialog" aria-labelledby="recipe-dialog-title">
+    <form class="shop-form" id="recipe-form">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow" id="recipe-dialog-eyebrow">Nouvelle recette</p>
+          <h2 id="recipe-dialog-title">Ajouter une recette</h2>
+        </div>
+        <button class="icon-button" type="button" data-close-dialog aria-label="Fermer">
+          <i data-lucide="x" aria-hidden="true"></i>
+        </button>
+      </header>
+      <input type="hidden" id="recipe-id">
+      <div class="shop-form-body">
+        <label class="field">
+          <span>Nom de la recette</span>
+          <input id="recipe-name" type="text" placeholder="Ex. Pâtes à la tomate" required autocomplete="off">
+        </label>
+        <div class="shop-form-grid">
+          <label class="field">
+            <span>Type</span>
+            <select id="recipe-kind" required>
+              <option value="Plat">Plat</option>
+              <option value="Dessert">Dessert</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Portions</span>
+            <span class="input-suffix">
+              <input id="recipe-servings" type="number" min="1" step="1" value="2" required aria-label="Nombre de portions">
+              <span>parts</span>
+            </span>
+          </label>
+        </div>
+        <label class="field">
+          <span>Description <em>facultatif</em></span>
+          <textarea id="recipe-description" rows="2" placeholder="Une idée simple à cuisiner cette semaine…"></textarea>
+        </label>
+        <fieldset class="shop-recipe-ingredients">
+          <legend>Ingrédients</legend>
+          <div class="shop-recipe-ingredient-head" aria-hidden="true">
+            <span>Ingrédient</span>
+            <span>Quantité</span>
+            <span></span>
+          </div>
+          <div id="recipe-ingredients"></div>
+          <button class="btn btn--soft btn--sm shop-recipe-add" type="button" id="recipe-add-ingredient">
+            <i data-lucide="plus" aria-hidden="true"></i>Ajouter un ingrédient
+          </button>
+        </fieldset>
+        <div class="shop-lot-total">
+          <span>Coût estimé de la recette</span>
+          <strong id="recipe-total">0,00 €</strong>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn--outline" type="button" data-close-dialog>Annuler</button>
+        <button class="btn btn--primary" type="submit" id="recipe-submit">Ajouter la recette</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog shop-dialog shop-slot-dialog" id="slot-dialog" aria-labelledby="slot-dialog-title">
+    <div class="shop-form">
+      <header class="dialog-head">
+        <div>
+          <p class="eyebrow" id="slot-dialog-eyebrow">Lundi 28 · Midi</p>
+          <h2 id="slot-dialog-title">Choisir une recette</h2>
+        </div>
+        <button class="icon-button" type="button" data-close-dialog aria-label="Fermer">
+          <i data-lucide="x" aria-hidden="true"></i>
+        </button>
+      </header>
+      <div class="shop-slot-options" id="slot-recipe-options"></div>
+      <div class="dialog-actions">
+        <button class="btn btn--outline" type="button" data-close-dialog>Annuler</button>
+        <button class="btn btn--soft" type="button" id="slot-clear">Retirer ce repas</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="dialog shop-dialog shop-confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
     <div class="shop-form">
       <header class="dialog-head">
@@ -1977,6 +2640,10 @@
 
   <dialog class="shop-drawer" id="product-drawer" aria-labelledby="drawer-title">
     <div id="drawer-content"></div>
+  </dialog>
+
+  <dialog class="shop-drawer" id="recipe-drawer" aria-labelledby="recipe-drawer-title">
+    <div id="recipe-drawer-content"></div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -2072,6 +2739,107 @@
         { id: 37, productId: "gel", store: "Carrefour Market", qty: 0, price: 2.9, date: "2026-09-22", expiry: "2028-01-31" },
       ];
 
+      const RECIPES = [
+        {
+          id: "pates-tomate",
+          name: "Pâtes à la tomate",
+          kind: "Plat",
+          servings: 2,
+          description: "Un plat de semaine simple, avec des tomates concassées et un filet d’huile d’olive.",
+          ingredients: [
+            { productId: "pates", qty: 0.5 },
+            { productId: "tomates", qty: 1 },
+            { productId: "huile", qty: 0.05 },
+          ],
+        },
+        {
+          id: "riz-tomate",
+          name: "Riz aux tomates",
+          kind: "Plat",
+          servings: 2,
+          description: "Un riz crémeux cuit directement avec les tomates et un peu d’huile.",
+          ingredients: [
+            { productId: "riz", qty: 0.5 },
+            { productId: "tomates", qty: 0.75 },
+            { productId: "huile", qty: 0.05 },
+          ],
+        },
+        {
+          id: "oeufs-brouilles",
+          name: "Œufs brouillés",
+          kind: "Plat",
+          servings: 2,
+          description: "Trois œufs et une noix de beurre, prêts en quelques minutes.",
+          ingredients: [
+            { productId: "oeufs", qty: 0.5 },
+            { productId: "beurre", qty: 0.3 },
+          ],
+        },
+        {
+          id: "gratin-pates",
+          name: "Gratin de pâtes au lait",
+          kind: "Plat",
+          servings: 2,
+          description: "Des pâtes fondantes au lait, avec tomates et beurre pour un dîner réconfortant.",
+          ingredients: [
+            { productId: "pates", qty: 0.5 },
+            { productId: "lait", qty: 1 },
+            { productId: "beurre", qty: 0.3 },
+            { productId: "tomates", qty: 0.5 },
+          ],
+        },
+        {
+          id: "pates-beurre",
+          name: "Pâtes au beurre",
+          kind: "Plat",
+          servings: 2,
+          description: "Le classique du placard, sans viande et sans détour.",
+          ingredients: [
+            { productId: "pates", qty: 0.5 },
+            { productId: "beurre", qty: 0.4 },
+          ],
+        },
+        {
+          id: "riz-au-lait",
+          name: "Riz au lait",
+          kind: "Dessert",
+          servings: 2,
+          description: "Un dessert doux à base de riz, de lait et d’une noix de beurre.",
+          ingredients: [
+            { productId: "riz", qty: 0.25 },
+            { productId: "lait", qty: 2 },
+            { productId: "beurre", qty: 0.2 },
+          ],
+        },
+      ];
+
+      const MENU_DAYS = [
+        { id: "lun", label: "Lundi", date: "28 déc." },
+        { id: "mar", label: "Mardi", date: "29 déc." },
+        { id: "mer", label: "Mercredi", date: "30 déc." },
+        { id: "jeu", label: "Jeudi", date: "31 déc." },
+        { id: "ven", label: "Vendredi", date: "1 janv." },
+        { id: "sam", label: "Samedi", date: "2 janv." },
+        { id: "dim", label: "Dimanche", date: "3 janv." },
+      ];
+
+      const MENU_SLOTS = [
+        { id: "lun-midi", dayId: "lun", meal: "Midi", recipeId: "pates-tomate" },
+        { id: "lun-soir", dayId: "lun", meal: "Soir", recipeId: "oeufs-brouilles" },
+        { id: "mar-midi", dayId: "mar", meal: "Midi", recipeId: "riz-tomate" },
+        { id: "mar-soir", dayId: "mar", meal: "Soir", recipeId: "gratin-pates" },
+        { id: "mer-midi", dayId: "mer", meal: "Midi", recipeId: "pates-beurre" },
+        { id: "mer-soir", dayId: "mer", meal: "Soir", recipeId: "oeufs-brouilles" },
+        { id: "jeu-midi", dayId: "jeu", meal: "Midi", recipeId: "pates-tomate" },
+        { id: "jeu-soir", dayId: "jeu", meal: "Soir", recipeId: "riz-au-lait" },
+        { id: "ven-midi", dayId: "ven", meal: "Midi", recipeId: null },
+        { id: "ven-soir", dayId: "ven", meal: "Soir", recipeId: null },
+        { id: "sam-midi", dayId: "sam", meal: "Midi", recipeId: "gratin-pates" },
+        { id: "sam-soir", dayId: "sam", meal: "Soir", recipeId: "oeufs-brouilles" },
+        { id: "dim-midi", dayId: "dim", meal: "Midi", recipeId: "pates-tomate" },
+        { id: "dim-soir", dayId: "dim", meal: "Soir", recipeId: "pates-beurre" },
+      ];
+
       const state = {
         tab: "overview",
         productSearch: "",
@@ -2083,6 +2851,8 @@
         budget: 180,
         overrides: new Map(),
         drawerProductId: null,
+        recipeDrawerId: null,
+        slotDialogId: null,
         confirmAction: null,
       };
 
@@ -2095,6 +2865,13 @@
       const confirmActionButton = document.getElementById("confirm-action");
       const productDrawer = document.getElementById("product-drawer");
       const drawerContent = document.getElementById("drawer-content");
+      const recipeDialog = document.getElementById("recipe-dialog");
+      const recipeForm = document.getElementById("recipe-form");
+      const recipeDrawer = document.getElementById("recipe-drawer");
+      const recipeDrawerContent = document.getElementById("recipe-drawer-content");
+      const slotDialog = document.getElementById("slot-dialog");
+      const slotRecipeOptions = document.getElementById("slot-recipe-options");
+      const slotClearButton = document.getElementById("slot-clear");
       const toast = document.getElementById("toast");
       let toastTimer = null;
 
@@ -2312,6 +3089,148 @@
         };
       }
 
+      function recipeById(recipeId) {
+        return RECIPES.find((recipe) => recipe.id === recipeId);
+      }
+
+      function menuDayById(dayId) {
+        return MENU_DAYS.find((day) => day.id === dayId);
+      }
+
+      function menuSlotById(slotId) {
+        return MENU_SLOTS.find((slot) => slot.id === slotId);
+      }
+
+      function recipeUsageCount(recipeId) {
+        return MENU_SLOTS.filter((slot) => slot.recipeId === recipeId).length;
+      }
+
+      function foodProducts() {
+        return PRODUCTS.filter((product) => product.category === "food");
+      }
+
+      function recipeCost(recipe) {
+        if (!recipe) return 0;
+        return recipe.ingredients.reduce((total, ingredient) => {
+          const product = productById(ingredient.productId);
+          const best = product ? recommendation(product.id) : null;
+          return total + (best ? ingredient.qty * best.price : 0);
+        }, 0);
+      }
+
+      function recipeCostPerPortion(recipe) {
+        if (!recipe || recipe.servings <= 0) return 0;
+        return recipeCost(recipe) / recipe.servings;
+      }
+
+      function aggregateMenuDemand() {
+        const demand = new Map();
+        for (const slot of MENU_SLOTS) {
+          if (!slot.recipeId) continue;
+          const recipe = recipeById(slot.recipeId);
+          if (!recipe) continue;
+          for (const ingredient of recipe.ingredients) {
+            if (!productById(ingredient.productId)) continue;
+            demand.set(ingredient.productId, (demand.get(ingredient.productId) || 0) + ingredient.qty);
+          }
+        }
+        return demand;
+      }
+
+      function menuMissingItems() {
+        const demand = aggregateMenuDemand();
+        const items = [];
+        for (const [productId, need] of demand) {
+          const product = productById(productId);
+          if (!product) continue;
+          const stock = stockOf(productId);
+          const difference = need - stock;
+          if (difference <= 1e-9) continue;
+          const toBuy = Math.max(1, Math.ceil(difference - 1e-9));
+          const prices = storePrices(productId);
+          const best = prices[0] || null;
+          const worst = prices[prices.length - 1] || null;
+          items.push({
+            product,
+            need,
+            stock,
+            toBuy,
+            best,
+            worst,
+            cost: best ? toBuy * best.price : 0,
+            worstCost: worst ? toBuy * worst.price : 0,
+          });
+        }
+        return items.sort((left, right) => right.cost - left.cost || left.product.name.localeCompare(right.product.name, "fr"));
+      }
+
+      function menuSummary() {
+        const demand = aggregateMenuDemand();
+        const items = menuMissingItems();
+        const plannedCount = MENU_SLOTS.filter((slot) => slot.recipeId && recipeById(slot.recipeId)).length;
+        let totalCost = 0;
+        for (const [productId, need] of demand) {
+          const best = recommendation(productId);
+          if (best) totalCost += need * best.price;
+        }
+        const missingCost = items.reduce((total, item) => total + item.cost, 0);
+        const savings = items.reduce((total, item) => total + Math.max(0, item.worstCost - item.cost), 0);
+        return {
+          plannedCount,
+          totalSlots: MENU_SLOTS.length,
+          totalCost,
+          missingItems: items,
+          missingCount: items.length,
+          missingCost,
+          savings,
+          unpriced: items.filter((item) => !item.best).length,
+          usedProducts: demand.size,
+        };
+      }
+
+      function menuPlanCoverage(items) {
+        const planByProduct = new Map(
+          getPlanRows()
+            .filter((row) => row.included)
+            .map((row) => [row.product.id, row.qty])
+        );
+        let remainingCount = 0;
+        let remainingCost = 0;
+        for (const item of items) {
+          const planned = planByProduct.get(item.product.id) || 0;
+          const remaining = Math.max(0, item.toBuy - planned);
+          if (remaining > 0) {
+            remainingCount += remaining;
+            remainingCost += remaining * (item.best ? item.best.price : 0);
+          }
+        }
+        return { remainingCount, remainingCost, covered: remainingCount === 0 };
+      }
+
+      function menuStoreGroups(items) {
+        const groups = STORES
+          .map((store) => {
+            const storeItems = items.filter((item) => item.best && item.best.store === store.name);
+            return {
+              store: store.name,
+              color: store.color,
+              items: storeItems,
+              total: storeItems.reduce((total, item) => total + item.cost, 0),
+            };
+          })
+          .filter((group) => group.items.length);
+        const unpriced = items.filter((item) => !item.best);
+        if (unpriced.length) {
+          groups.push({
+            store: "Prix à renseigner",
+            color: "#7d8b82",
+            items: unpriced,
+            total: 0,
+          });
+        }
+        return groups;
+      }
+
       function setOverride(productId, patch) {
         const current = state.overrides.get(productId) || {};
         state.overrides.set(productId, { ...current, ...patch });
@@ -2338,6 +3257,7 @@
         const stats = inventoryStats();
         const rows = getPlanRows();
         const summary = planSummary(rows);
+        const menu = menuSummary();
         const groups = groupRowsByStore(rows);
         const overBudget = summary.total > state.budget;
         const ratio = Math.min(100, Math.max(0, summary.ratio));
@@ -2454,13 +3374,20 @@
                 <div class="shop-hero-stats">
                   <div class="shop-hero-stat"><span>Valeur du stock</span><strong>${formatEuro(stats.value)}</strong></div>
                   <div class="shop-hero-stat"><span>Produits suivis</span><strong>${stats.count}</strong></div>
+                  <div class="shop-hero-stat"><span>Repas planifiés</span><strong>${menu.plannedCount}</strong></div>
                   <div class="shop-hero-stat"><span>À acheter</span><strong>${rows.length}</strong></div>
                 </div>
                 ${splitMarkup}
-                <button class="shop-hero-link" type="button" data-go-tab="plan">
-                  Voir la liste de courses
-                  <i data-lucide="arrow-right" aria-hidden="true"></i>
-                </button>
+                <div class="shop-hero-links">
+                  <button class="shop-hero-link" type="button" data-go-tab="plan">
+                    Voir la liste de courses
+                    <i data-lucide="arrow-right" aria-hidden="true"></i>
+                  </button>
+                  <button class="shop-hero-link" type="button" data-go-tab="menus">
+                    Voir les menus
+                    <i data-lucide="arrow-right" aria-hidden="true"></i>
+                  </button>
+                </div>
               </section>
 
               <section class="panel shop-card" aria-labelledby="stock-category-title">
@@ -2811,6 +3738,211 @@
         </div>`;
       }
 
+      function renderMenuStats(summary) {
+        const container = document.getElementById("menu-stats");
+        container.innerHTML = `
+          <div class="stat">
+            <span>Repas planifiés</span>
+            <strong>${summary.plannedCount}</strong>
+            <small>sur ${summary.totalSlots} créneaux</small>
+          </div>
+          <div class="stat">
+            <span>Coût de la semaine</span>
+            <strong>${formatEuro(summary.totalCost)}</strong>
+            <small>au meilleur prix</small>
+          </div>
+          <div class="stat">
+            <span>Ingrédients manquants</span>
+            <strong>${summary.missingCount}</strong>
+            <small>sur ${summary.usedProducts} ingrédient${summary.usedProducts > 1 ? "s" : ""} utilisés</small>
+          </div>
+          <div class="stat">
+            <span>À acheter</span>
+            <strong>${formatEuro(summary.missingCost)}</strong>
+            <small>par rapport au stock</small>
+          </div>`;
+      }
+
+      function menuSlotMarkup(slot, day) {
+        const recipe = slot.recipeId ? recipeById(slot.recipeId) : null;
+        if (!recipe) {
+          return `<button class="shop-menu-slot is-empty" type="button" data-menu-slot="${slot.id}" aria-label="Choisir une recette pour le ${escapeHtml(day.label.toLowerCase())} ${escapeHtml(slot.meal.toLowerCase())}">
+            <span class="shop-menu-slot-empty"><i data-lucide="plus" aria-hidden="true"></i>Choisir une recette</span>
+          </button>`;
+        }
+        return `<button class="shop-menu-slot" type="button" data-menu-slot="${slot.id}" aria-label="Modifier le repas du ${escapeHtml(day.label.toLowerCase())} ${escapeHtml(slot.meal.toLowerCase())} : ${escapeHtml(recipe.name)}">
+          <span class="shop-menu-slot-name">${escapeHtml(recipe.name)}</span>
+          <span class="shop-menu-slot-meta">${recipe.servings} portion${recipe.servings > 1 ? "s" : ""}</span>
+        </button>`;
+      }
+
+      function renderMenuWeek(summary) {
+        const container = document.getElementById("menu-week-wrap");
+        const count = document.getElementById("menu-week-count");
+        count.textContent = `${summary.plannedCount} repas sur ${summary.totalSlots}`;
+
+        container.innerHTML = `<div class="shop-table-wrap">
+          <table class="shop-table shop-menu-table">
+            <thead>
+              <tr>
+                <th scope="col">Jour</th>
+                <th scope="col">Midi</th>
+                <th scope="col">Soir</th>
+                <th scope="col" class="num">Coût</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${MENU_DAYS.map((day) => {
+                const daySlots = MENU_SLOTS.filter((slot) => slot.dayId === day.id);
+                const midday = daySlots.find((slot) => slot.meal === "Midi");
+                const evening = daySlots.find((slot) => slot.meal === "Soir");
+                const dayCost = daySlots.reduce((total, slot) => {
+                  const recipe = slot.recipeId ? recipeById(slot.recipeId) : null;
+                  return total + (recipe ? recipeCost(recipe) : 0);
+                }, 0);
+                return `<tr>
+                  <td>
+                    <div class="shop-menu-day">
+                      <strong>${escapeHtml(day.label)}</strong>
+                      <span>${escapeHtml(day.date)}</span>
+                    </div>
+                  </td>
+                  <td>${midday ? menuSlotMarkup(midday, day) : ""}</td>
+                  <td>${evening ? menuSlotMarkup(evening, day) : ""}</td>
+                  <td class="num"><span class="shop-menu-day-cost">${formatEuro(dayCost)}</span></td>
+                </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>`;
+      }
+
+      function renderMenuSide(summary) {
+        const container = document.getElementById("menu-gaps");
+        const groups = menuStoreGroups(summary.missingItems);
+        const copy = groups.length
+          ? `<button class="btn btn--soft btn--sm" type="button" data-copy-menu-list><i data-lucide="copy" aria-hidden="true"></i>Copier</button>`
+          : "";
+        const head = `<div class="shop-menu-side-head">
+          <div>
+            <p class="eyebrow">Stock &amp; menus</p>
+            <h2 class="shop-panel-title">Ce qu’il manque</h2>
+          </div>
+          ${copy}
+        </div>`;
+
+        if (summary.plannedCount === 0) {
+          container.innerHTML = `${head}
+            <div class="empty-state">
+              <span class="empty-icon"><i data-lucide="chef-hat" aria-hidden="true"></i></span>
+              <strong>Aucun repas planifié</strong>
+              <span>Choisissez une recette dans la semaine pour vérifier le stock et les prix.</span>
+            </div>`;
+          return;
+        }
+
+        if (summary.missingCount === 0) {
+          container.innerHTML = `${head}
+            <div class="empty-state">
+              <span class="empty-icon"><i data-lucide="circle-check" aria-hidden="true"></i></span>
+              <strong>Tous les ingrédients sont en stock</strong>
+              <span>Aucun achat supplémentaire n’est nécessaire pour ces menus.</span>
+            </div>`;
+          return;
+        }
+
+        const coverage = menuPlanCoverage(summary.missingItems);
+        const groupsMarkup = groups.map((group) => {
+          const itemWord = group.items.length > 1 ? "articles" : "article";
+          const headMarkup = group.store === "Prix à renseigner"
+            ? "<strong>Prix à renseigner</strong>"
+            : `<strong>${storeBadge(group.store)}</strong>`;
+          return `<section class="shop-cart-group">
+            <div class="shop-cart-group-head">
+              ${headMarkup}
+              <span>${group.items.length} ${itemWord} · ${formatEuro(group.total)}</span>
+            </div>
+            <ul class="shop-menu-gap-list">
+              ${group.items.map((item) => `<li class="shop-menu-gap-item">
+                <div class="shop-menu-gap-copy">
+                  <strong>${escapeHtml(item.product.name)}</strong>
+                  <small>Besoin ${escapeHtml(quantityLabel(item.product, item.need))} · stock ${escapeHtml(quantityLabel(item.product, item.stock))}</small>
+                </div>
+                <div class="shop-menu-gap-price">
+                  ${escapeHtml(quantityLabel(item.product, item.toBuy))}
+                  <small>${formatEuro(item.cost)}</small>
+                </div>
+              </li>`).join("")}
+            </ul>
+          </section>`;
+        }).join("");
+
+        container.innerHTML = `${head}
+          <span class="shop-gap-label">À acheter au meilleur prix</span>
+          <p class="shop-gap-figure">${formatEuro(summary.missingCost)}</p>
+          <p class="shop-gap-sub">${summary.missingCount} ingrédient${summary.missingCount > 1 ? "s" : ""} manque${summary.missingCount > 1 ? "nt" : ""} pour ${summary.plannedCount} repas. Le prix retenu est le plus bas connu par enseigne.</p>
+          <div class="shop-menu-coverage${coverage.covered ? "" : " is-warning"}">
+            <i data-lucide="${coverage.covered ? "circle-check" : "triangle-alert"}" aria-hidden="true"></i>
+            <span>${coverage.covered
+              ? "Le plan du mois prévoit déjà ces achats."
+              : `Il reste ${formatEuro(coverage.remainingCost)} à ajouter au plan du mois.`}</span>
+          </div>
+          ${groupsMarkup}
+          ${summary.savings > 0
+            ? `<div class="shop-menu-cheapest-note"><i data-lucide="sparkles" aria-hidden="true"></i><span>${formatEuro(summary.savings)} d’économie en choisissant le moins cher par ingrédient.</span></div>`
+            : ""}
+          ${summary.unpriced
+            ? `<div class="shop-menu-cheapest-note"><i data-lucide="info" aria-hidden="true"></i><span>${summary.unpriced > 1
+              ? `${summary.unpriced} ingrédients sans prix connu ne sont pas chiffrés.`
+              : "1 ingrédient sans prix connu n’est pas chiffré."}</span></div>`
+            : ""}`;
+      }
+
+      function renderRecipes() {
+        const container = document.getElementById("recipes-grid");
+        if (!RECIPES.length) {
+          container.innerHTML = `<div class="empty-state">
+            <span class="empty-icon"><i data-lucide="chef-hat" aria-hidden="true"></i></span>
+            <strong>Aucune recette pour l’instant</strong>
+            <span>Créez une recette pour composer vos menus de la semaine.</span>
+            <button class="btn btn--primary btn--sm" type="button" data-new-recipe><i data-lucide="plus" aria-hidden="true"></i>Ajouter une recette</button>
+          </div>`;
+          return;
+        }
+
+        container.innerHTML = `<div class="shop-recipes-grid">
+          ${RECIPES.map((recipe) => {
+            const usage = recipeUsageCount(recipe.id);
+            const ingredientCount = recipe.ingredients.length;
+            return `<article class="shop-recipe-card">
+              <div class="shop-recipe-head">
+                <span class="shop-recipe-icon"><i data-lucide="chef-hat" aria-hidden="true"></i></span>
+                <span class="shop-pill shop-pill--muted">${escapeHtml(recipe.kind)}</span>
+              </div>
+              <h3>${escapeHtml(recipe.name)}</h3>
+              ${recipe.description ? `<p>${escapeHtml(recipe.description)}</p>` : ""}
+              <div class="shop-recipe-meta">
+                <span><i data-lucide="users" aria-hidden="true"></i>${recipe.servings} portion${recipe.servings > 1 ? "s" : ""}</span>
+                <span><i data-lucide="scale" aria-hidden="true"></i>${formatEuro(recipeCostPerPortion(recipe))} / portion</span>
+                <span>${ingredientCount} ingrédient${ingredientCount > 1 ? "s" : ""}</span>
+              </div>
+              <div class="shop-recipe-foot">
+                <span class="shop-recipe-use">${usage ? `Dans ${usage} menu${usage > 1 ? "s" : ""}` : "Pas encore au menu"}</span>
+                <button class="link-button" type="button" data-open-recipe="${recipe.id}" aria-label="Voir la recette ${escapeHtml(recipe.name)}">Voir <i data-lucide="chevron-right" aria-hidden="true"></i></button>
+              </div>
+            </article>`;
+          }).join("")}
+        </div>`;
+      }
+
+      function renderMenus() {
+        const summary = menuSummary();
+        renderMenuStats(summary);
+        renderMenuWeek(summary);
+        renderMenuSide(summary);
+        renderRecipes();
+      }
+
       function renderPlanSummary(rows, summary) {
         const container = document.getElementById("plan-summary");
         const overBudget = summary.total > state.budget;
@@ -3009,6 +4141,7 @@
         renderLotStats();
         renderLotResults();
         renderComparator();
+        renderMenus();
         renderPlan();
         refreshIcons();
       }
@@ -3115,6 +4248,276 @@
           </div>
         </div>`;
         refreshIcons();
+      }
+
+      function renderRecipeDrawer() {
+        const recipe = recipeById(state.recipeDrawerId);
+        if (!recipe) {
+          recipeDrawerContent.innerHTML = "";
+          return;
+        }
+        const totalCost = recipeCost(recipe);
+        const perPortion = recipeCostPerPortion(recipe);
+        const usage = recipeUsageCount(recipe.id);
+        const ingredients = recipe.ingredients
+          .map((ingredient) => {
+            const product = productById(ingredient.productId);
+            if (!product) return null;
+            const best = recommendation(product.id);
+            const stock = stockOf(product.id);
+            return {
+              product,
+              qty: ingredient.qty,
+              best,
+              stock,
+              inStock: stock >= ingredient.qty - 1e-9,
+              cost: best ? ingredient.qty * best.price : 0,
+            };
+          })
+          .filter(Boolean);
+        const ingredientsMarkup = ingredients.length
+          ? ingredients.map((ingredient) => `<div class="shop-detail-lot">
+              <div class="shop-detail-lot-main">
+                <div class="shop-product">
+                  ${productMark(ingredient.product)}
+                  <div class="shop-product-copy">
+                    <strong>${escapeHtml(ingredient.product.name)}</strong>
+                    <small>${escapeHtml(quantityLabel(ingredient.product, ingredient.qty))}${ingredient.best ? ` · ${formatEuro(ingredient.best.price)} / ${escapeHtml(ingredient.product.unit)}` : ""}</small>
+                  </div>
+                </div>
+              </div>
+              <div class="shop-detail-lot-side">
+                <strong>${ingredient.best ? formatEuro(ingredient.cost) : "—"}</strong>
+                <small class="${ingredient.inStock ? "shop-recipe-ingredient-status" : "shop-recipe-ingredient-status is-missing"}">
+                  ${ingredient.inStock
+                    ? "En stock"
+                    : `Manque ${escapeHtml(quantityLabel(ingredient.product, Math.max(0, ingredient.qty - ingredient.stock)))}`}
+                </small>
+              </div>
+            </div>`).join("")
+          : `<div class="empty-state">
+              <span class="empty-icon"><i data-lucide="chef-hat" aria-hidden="true"></i></span>
+              <strong>Aucun ingrédient</strong>
+              <span>Modifiez la recette pour lui ajouter des ingrédients.</span>
+            </div>`;
+
+        recipeDrawerContent.innerHTML = `<div class="shop-drawer-body">
+          <header class="shop-drawer-head">
+            <div>
+              <p class="eyebrow">Recette · ${escapeHtml(recipe.kind)}</p>
+              <h2 id="recipe-drawer-title">${escapeHtml(recipe.name)}</h2>
+            </div>
+            <div class="shop-drawer-head-actions">
+              <button class="icon-button" type="button" data-delete-recipe="${recipe.id}" aria-label="Supprimer la recette ${escapeHtml(recipe.name)}"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+              <button class="icon-button" type="button" data-close-dialog aria-label="Fermer"><i data-lucide="x" aria-hidden="true"></i></button>
+            </div>
+          </header>
+
+          <div class="shop-facts">
+            <div class="shop-fact">
+              <span>Type</span>
+              <strong>${escapeHtml(recipe.kind)}</strong>
+              <small>${ingredients.length} ingrédient${ingredients.length > 1 ? "s" : ""}</small>
+            </div>
+            <div class="shop-fact">
+              <span>Portions</span>
+              <strong>${recipe.servings}</strong>
+              <small>à partager</small>
+            </div>
+            <div class="shop-fact">
+              <span>Coût par portion</span>
+              <strong>${formatEuro(perPortion)}</strong>
+              <small>au meilleur prix</small>
+            </div>
+            <div class="shop-fact">
+              <span>Menus prévus</span>
+              <strong>${usage}</strong>
+              <small>dans la semaine</small>
+            </div>
+          </div>
+
+          <div class="shop-drawer-need">
+            <div>
+              <p class="eyebrow">Coût de la recette</p>
+              <strong>${formatEuro(totalCost)}</strong>
+              <p>${formatEuro(perPortion)} par portion · ${recipe.servings} portion${recipe.servings > 1 ? "s" : ""}</p>
+            </div>
+          </div>
+
+          <section aria-labelledby="recipe-ingredients-title">
+            <div class="shop-drawer-section-head">
+              <h3 id="recipe-ingredients-title">Ingrédients</h3>
+            </div>
+            <div class="shop-detail-list">${ingredientsMarkup}</div>
+          </section>
+
+          ${recipe.description ? `<p class="shop-panel-sub">${escapeHtml(recipe.description)}</p>` : ""}
+
+          <div class="shop-drawer-actions">
+            <button class="btn btn--outline btn--block" type="button" data-edit-recipe="${recipe.id}"><i data-lucide="pencil" aria-hidden="true"></i>Modifier la recette</button>
+          </div>
+        </div>`;
+        refreshIcons();
+      }
+
+      function openRecipeDrawer(recipeId) {
+        if (!recipeById(recipeId)) return;
+        state.recipeDrawerId = recipeId;
+        renderRecipeDrawer();
+        if (!recipeDrawer.open) recipeDrawer.showModal();
+      }
+
+      function recipeIngredientRowMarkup(ingredient = {}) {
+        const selectedId = ingredient.productId || "";
+        const products = foodProducts();
+        if (selectedId && !products.some((product) => product.id === selectedId)) {
+          const current = productById(selectedId);
+          if (current) products.push(current);
+        }
+        const selectedProduct = productById(selectedId);
+        const qty = ingredient.qty ?? 1;
+        const unit = selectedProduct ? unitFor(selectedProduct, qty) : "unité";
+        return `<div class="shop-ingredient-row">
+          <label class="field">
+            <span class="sr-only">Ingrédient</span>
+            <select data-ingredient-product required aria-label="Ingrédient">
+              <option value="" disabled ${selectedId ? "" : "selected"}>Choisir un ingrédient</option>
+              ${products.map((product) => `<option value="${escapeHtml(product.id)}" ${product.id === selectedId ? "selected" : ""}>${escapeHtml(product.name)}</option>`).join("")}
+            </select>
+          </label>
+          <label class="field">
+            <span class="sr-only">Quantité</span>
+            <span class="input-suffix">
+              <input type="number" min="0.01" step="0.01" value="${qty}" data-ingredient-qty required aria-label="Quantité de l’ingrédient">
+              <span data-ingredient-unit>${escapeHtml(unit)}</span>
+            </span>
+          </label>
+          <button class="icon-button" type="button" data-remove-ingredient aria-label="Retirer cet ingrédient"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+        </div>`;
+      }
+
+      function updateRecipeCostPreview() {
+        const rows = Array.from(document.querySelectorAll("#recipe-ingredients .shop-ingredient-row"));
+        let total = 0;
+        for (const row of rows) {
+          const select = row.querySelector("[data-ingredient-product]");
+          const qtyInput = row.querySelector("[data-ingredient-qty]");
+          const unit = row.querySelector("[data-ingredient-unit]");
+          const product = select ? productById(select.value) : null;
+          const qty = qtyInput ? parseNumber(qtyInput.value) : NaN;
+          if (!product) {
+            if (unit) unit.textContent = "unité";
+            continue;
+          }
+          if (unit) {
+            unit.textContent = Number.isFinite(qty) && qty > 1 ? product.unitPlural : product.unit;
+          }
+          const best = recommendation(product.id);
+          if (best && Number.isFinite(qty) && qty > 0) {
+            total += qty * best.price;
+          }
+        }
+        document.getElementById("recipe-total").textContent = formatEuro(total);
+      }
+
+      function renderRecipeIngredientRows(ingredients) {
+        const container = document.getElementById("recipe-ingredients");
+        const list = ingredients && ingredients.length ? ingredients : [{ productId: "", qty: 1 }];
+        container.innerHTML = list.map((ingredient) => recipeIngredientRowMarkup(ingredient)).join("");
+        updateRecipeCostPreview();
+        refreshIcons();
+      }
+
+      function openRecipeDialog(recipeId = null) {
+        if (!recipeId && !foodProducts().length) {
+          showToast("Ajoutez d’abord un produit alimentaire.");
+          return;
+        }
+        const recipe = recipeId ? recipeById(recipeId) : null;
+        recipeForm.reset();
+        document.getElementById("recipe-name").setCustomValidity("");
+        document.getElementById("recipe-id").value = recipe ? recipe.id : "";
+        document.getElementById("recipe-dialog-eyebrow").textContent = recipe ? "Modifier la recette" : "Nouvelle recette";
+        document.getElementById("recipe-dialog-title").textContent = recipe ? "Modifier la recette" : "Ajouter une recette";
+        document.getElementById("recipe-submit").textContent = recipe ? "Enregistrer les modifications" : "Ajouter la recette";
+        if (recipe) {
+          document.getElementById("recipe-name").value = recipe.name;
+          document.getElementById("recipe-kind").value = recipe.kind;
+          document.getElementById("recipe-servings").value = recipe.servings;
+          document.getElementById("recipe-description").value = recipe.description || "";
+          renderRecipeIngredientRows(recipe.ingredients);
+        } else {
+          renderRecipeIngredientRows([{ productId: "", qty: 1 }]);
+        }
+        recipeDialog.showModal();
+        window.setTimeout(() => document.getElementById("recipe-name").focus(), 40);
+      }
+
+      function openSlotDialog(slotId) {
+        const slot = menuSlotById(slotId);
+        if (!slot) return;
+        if (!RECIPES.length) {
+          showToast("Créez d’abord une recette.");
+          openRecipeDialog();
+          return;
+        }
+        state.slotDialogId = slotId;
+        const day = menuDayById(slot.dayId);
+        const current = slot.recipeId;
+        document.getElementById("slot-dialog-eyebrow").textContent = `${day.label} ${day.date} · ${slot.meal}`;
+        slotRecipeOptions.innerHTML = RECIPES.map((recipe) => `<button class="shop-recipe-option${recipe.id === current ? " is-current" : ""}" type="button" data-pick-recipe="${recipe.id}">
+          <span class="shop-recipe-option-icon"><i data-lucide="chef-hat" aria-hidden="true"></i></span>
+          <span class="shop-recipe-option-copy">
+            <strong>${escapeHtml(recipe.name)}</strong>
+            <small>${escapeHtml(recipe.description || `${recipe.ingredients.length} ingrédient${recipe.ingredients.length > 1 ? "s" : ""}`)}</small>
+          </span>
+          <span class="shop-recipe-option-cost">${formatEuro(recipeCostPerPortion(recipe))}<small>/ portion</small></span>
+        </button>`).join("");
+        slotClearButton.hidden = !current;
+        refreshIcons();
+        slotDialog.showModal();
+      }
+
+      function assignSlotRecipe(slotId, recipeId) {
+        const slot = menuSlotById(slotId);
+        if (!slot || !recipeById(recipeId)) return;
+        slot.recipeId = recipeId;
+        slotDialog.close();
+        renderAll();
+        showToast("Menu mis à jour.");
+      }
+
+      function clearSlot(slotId) {
+        const slot = menuSlotById(slotId);
+        if (!slot) return;
+        slot.recipeId = null;
+        slotDialog.close();
+        renderAll();
+        showToast("Repas retiré du menu.");
+      }
+
+      function requestDeleteRecipe(recipeId) {
+        const recipe = recipeById(recipeId);
+        if (!recipe) return;
+        const usage = recipeUsageCount(recipeId);
+        askConfirm({
+          title: "Supprimer cette recette ?",
+          message: usage
+            ? `La recette sera aussi retirée de ${usage} menu${usage > 1 ? "s" : ""}.`
+            : "La recette sera retirée de la bibliothèque.",
+          label: "Supprimer la recette",
+          onConfirm: () => {
+            const index = RECIPES.findIndex((item) => item.id === recipeId);
+            if (index >= 0) RECIPES.splice(index, 1);
+            for (const slot of MENU_SLOTS) {
+              if (slot.recipeId === recipeId) slot.recipeId = null;
+            }
+            state.recipeDrawerId = null;
+            if (recipeDrawer.open) recipeDrawer.close();
+            renderAll();
+            showToast("Recette supprimée.");
+          },
+        });
       }
 
       function pluralizeUnit(unit) {
@@ -3273,6 +4676,13 @@
       function requestDeleteProduct(productId) {
         const product = productById(productId);
         if (!product) return;
+        const usedByRecipes = RECIPES.filter((recipe) =>
+          recipe.ingredients.some((ingredient) => ingredient.productId === productId)
+        );
+        if (usedByRecipes.length) {
+          showToast(`Ce produit est utilisé dans ${usedByRecipes.length} recette${usedByRecipes.length > 1 ? "s" : ""}. Retirez-le des recettes avant de le supprimer.`);
+          return;
+        }
         const count = lotsForProduct(productId).length;
         askConfirm({
           title: "Supprimer ce produit ?",
@@ -3337,7 +4747,7 @@
       }
 
       const tabButtons = Array.from(document.querySelectorAll(".shop-tab"));
-      const tabIds = ["overview", "products", "lots", "plan"];
+      const tabIds = ["overview", "products", "lots", "menus", "plan"];
 
       function switchTab(tabId, focus = false) {
         const target = tabIds.includes(tabId) ? tabId : "overview";
@@ -3371,6 +4781,7 @@
 
       document.getElementById("open-product").addEventListener("click", () => openProductDialog());
       document.getElementById("open-lot").addEventListener("click", () => openLotDialog());
+      document.getElementById("add-recipe").addEventListener("click", () => openRecipeDialog());
 
       document.addEventListener("click", (event) => {
         const closeButton = event.target.closest("[data-close-dialog]");
@@ -3434,6 +4845,42 @@
           return;
         }
 
+        const menuSlotButton = event.target.closest("[data-menu-slot]");
+        if (menuSlotButton) {
+          openSlotDialog(menuSlotButton.dataset.menuSlot);
+          return;
+        }
+
+        const openRecipeButton = event.target.closest("[data-open-recipe]");
+        if (openRecipeButton) {
+          openRecipeDrawer(openRecipeButton.dataset.openRecipe);
+          return;
+        }
+
+        const newRecipeButton = event.target.closest("[data-new-recipe]");
+        if (newRecipeButton) {
+          openRecipeDialog();
+          return;
+        }
+
+        const editRecipeButton = event.target.closest("[data-edit-recipe]");
+        if (editRecipeButton) {
+          openRecipeDialog(editRecipeButton.dataset.editRecipe);
+          return;
+        }
+
+        const deleteRecipeButton = event.target.closest("[data-delete-recipe]");
+        if (deleteRecipeButton) {
+          requestDeleteRecipe(deleteRecipeButton.dataset.deleteRecipe);
+          return;
+        }
+
+        const pickRecipeButton = event.target.closest("[data-pick-recipe]");
+        if (pickRecipeButton) {
+          assignSlotRecipe(state.slotDialogId, pickRecipeButton.dataset.pickRecipe);
+          return;
+        }
+
         const resetProductButton = event.target.closest("[data-reset-product-filters]");
         if (resetProductButton) {
           resetProductFilters();
@@ -3460,6 +4907,29 @@
           copyText(list).then((copied) => {
             showToast(copied ? "Liste de courses copiée." : "La copie est indisponible dans cet aperçu.");
           });
+          return;
+        }
+
+        const copyMenuButton = event.target.closest("[data-copy-menu-list]");
+        if (copyMenuButton) {
+          const summary = menuSummary();
+          const groups = menuStoreGroups(summary.missingItems);
+          if (!groups.length) {
+            showToast("Aucun ingrédient chiffré à copier.");
+            return;
+          }
+          const lines = ["Courses pour les menus — semaine du 28 décembre", ""];
+          for (const group of groups) {
+            lines.push(`${group.store} — ${formatEuro(group.total)}`);
+            for (const item of group.items) {
+              lines.push(`- ${item.product.name} : ${quantityLabel(item.product, item.toBuy)}`);
+            }
+            lines.push("");
+          }
+          lines.push(`Total : ${formatEuro(summary.missingCost)}`);
+          copyText(lines.join("\n")).then((copied) => {
+            showToast(copied ? "Liste des menus copiée." : "La copie est indisponible dans cet aperçu.");
+          });
         }
       });
 
@@ -3471,6 +4941,14 @@
 
       productDrawer.addEventListener("close", () => {
         state.drawerProductId = null;
+      });
+
+      recipeDrawer.addEventListener("close", () => {
+        state.recipeDrawerId = null;
+      });
+
+      slotDialog.addEventListener("close", () => {
+        state.slotDialogId = null;
       });
 
       confirmDialog.addEventListener("close", () => {
@@ -3492,6 +4970,50 @@
         updateLotTotal();
       });
       document.getElementById("lot-product").addEventListener("change", updateLotProductHint);
+      document.getElementById("recipe-name").addEventListener("input", (event) => {
+        event.target.setCustomValidity("");
+      });
+
+      document.getElementById("recipe-ingredients").addEventListener("input", (event) => {
+        if (event.target.matches("[data-ingredient-product], [data-ingredient-qty]")) {
+          updateRecipeCostPreview();
+        }
+      });
+      document.getElementById("recipe-ingredients").addEventListener("change", (event) => {
+        if (event.target.matches("[data-ingredient-product], [data-ingredient-qty]")) {
+          updateRecipeCostPreview();
+        }
+      });
+      document.getElementById("recipe-ingredients").addEventListener("click", (event) => {
+        const removeButton = event.target.closest("[data-remove-ingredient]");
+        if (!removeButton) return;
+        const row = removeButton.closest(".shop-ingredient-row");
+        const rows = document.querySelectorAll("#recipe-ingredients .shop-ingredient-row");
+        if (rows.length <= 1) {
+          showToast("Une recette a besoin d’au moins un ingrédient.");
+          return;
+        }
+        if (row) row.remove();
+        updateRecipeCostPreview();
+      });
+
+      document.getElementById("recipe-add-ingredient").addEventListener("click", () => {
+        if (!foodProducts().length) {
+          showToast("Ajoutez d’abord un produit alimentaire.");
+          return;
+        }
+        const container = document.getElementById("recipe-ingredients");
+        container.insertAdjacentHTML("beforeend", recipeIngredientRowMarkup({}));
+        refreshIcons();
+        updateRecipeCostPreview();
+        const rows = container.querySelectorAll(".shop-ingredient-row");
+        const lastRow = rows[rows.length - 1];
+        if (lastRow) lastRow.querySelector("[data-ingredient-product]")?.focus();
+      });
+
+      slotClearButton.addEventListener("click", () => {
+        if (state.slotDialogId) clearSlot(state.slotDialogId);
+      });
 
       productForm.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -3603,6 +5125,69 @@
         showToast(editing ? "Lot modifié." : "Lot ajouté.");
       });
 
+      recipeForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const recipeId = document.getElementById("recipe-id").value;
+        const nameInput = document.getElementById("recipe-name");
+        const name = nameInput.value.trim();
+        if (!name) {
+          nameInput.setCustomValidity("Indiquez le nom de la recette.");
+          nameInput.reportValidity();
+          return;
+        }
+        const duplicate = RECIPES.some((recipe) => recipe.id !== recipeId && normalize(recipe.name) === normalize(name));
+        if (duplicate) {
+          nameInput.setCustomValidity("Une recette porte déjà ce nom.");
+          nameInput.reportValidity();
+          return;
+        }
+        const servingsValue = parseNumber(document.getElementById("recipe-servings").value);
+        if (!Number.isFinite(servingsValue) || servingsValue < 1) {
+          showToast("La recette doit prévoir au moins une portion.");
+          return;
+        }
+        const kind = document.getElementById("recipe-kind").value;
+        const description = document.getElementById("recipe-description").value.trim();
+        const rows = Array.from(document.querySelectorAll("#recipe-ingredients .shop-ingredient-row"));
+        const merged = new Map();
+        for (const row of rows) {
+          const select = row.querySelector("[data-ingredient-product]");
+          const qtyInput = row.querySelector("[data-ingredient-qty]");
+          const productId = select ? select.value : "";
+          const qty = qtyInput ? parseNumber(qtyInput.value) : NaN;
+          if (!productId || !productById(productId)) {
+            if (select) select.focus();
+            showToast("Choisissez un ingrédient pour chaque ligne.");
+            return;
+          }
+          if (!Number.isFinite(qty) || qty <= 0) {
+            if (qtyInput) qtyInput.focus();
+            showToast("Chaque ingrédient doit avoir une quantité positive.");
+            return;
+          }
+          merged.set(productId, (merged.get(productId) || 0) + qty);
+        }
+        if (!merged.size) {
+          showToast("Ajoutez au moins un ingrédient.");
+          return;
+        }
+        const ingredients = Array.from(merged, ([productId, qty]) => ({ productId, qty }));
+        let targetId = recipeId;
+        if (recipeId) {
+          const existing = recipeById(recipeId);
+          if (!existing) return;
+          Object.assign(existing, { name, kind, servings: Math.round(servingsValue), description, ingredients });
+        } else {
+          targetId = `recette-${Date.now()}`;
+          while (recipeById(targetId)) targetId = `${targetId}-1`;
+          RECIPES.push({ id: targetId, name, kind, servings: Math.round(servingsValue), description, ingredients });
+        }
+        recipeDialog.close();
+        renderAll();
+        if (recipeDrawer.open && state.recipeDrawerId === targetId) renderRecipeDrawer();
+        showToast(recipeId ? "Recette modifiée." : "Recette ajoutée.");
+      });
+
       document.getElementById("confirm-action").addEventListener("click", () => {
         const action = state.confirmAction;
         state.confirmAction = null;
@@ -3698,6 +5283,11 @@
       switchTab(tabIds.includes(requestedTab) ? requestedTab : "overview");
       renderAll();
       window.requestAnimationFrame(revealActiveNavigation);
+      let navRevealTimer = null;
+      window.addEventListener("resize", () => {
+        window.clearTimeout(navRevealTimer);
+        navRevealTimer = window.setTimeout(revealActiveNavigation, 140);
+      });
     })();
   </script>
 </body>
