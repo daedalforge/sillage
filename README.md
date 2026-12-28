@@ -22,7 +22,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   enregistrées. Une dépense récurrente peut être marquée comme charge fixe ou dépense variable
   pour le calcul du reste à vivre et la séparation du budget variable. Une récurrence peut
   aussi être créée directement depuis une opération déjà saisie : ses champs sont repris et
-  l’opération d’origine y est rattachée sans être dupliquée.
+  l’opération d’origine y est rattachée sans être dupliquée. De même, une opération déjà
+  enregistrée à la date d’une échéance est rattachée automatiquement à sa récurrence : elle
+  n’est ni proposée une seconde fois ni comptée dans les dépenses variables si la récurrence
+  est une charge fixe.
 - **Budgets** : budget variable par catégorie, dépenses variables, reste à dépenser,
   dépassements, préparation du mois suivant, reprise du mois précédent. Les charges fixes
   récurrentes, les crédits, l’épargne automatique et les provisions sont pré-calculés à partir

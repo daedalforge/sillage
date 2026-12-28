@@ -589,6 +589,7 @@ pub fn init_database(conn: &mut Connection) -> Result<()> {
         tx.commit()?;
     }
     migrate_recurring_transactions(conn)?;
+    reconcile_recurrence_occurrences(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -609,6 +610,7 @@ pub fn reset_data(conn: &mut Connection, mode: &str) -> Result<()> {
     set_setting(&tx, "initialized", "1")?;
     tx.commit()?;
     migrate_recurring_transactions(conn)?;
+    reconcile_recurrence_occurrences(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -2684,6 +2686,7 @@ pub fn save_transaction(conn: &mut Connection, input: TransactionInput) -> Resul
         transaction.id = insert_transaction(&tx, &transaction)?;
     }
     apply_side_effects(&tx, &transaction, 1.0)?;
+    reconcile_recurrence_occurrences(&tx)?;
     refresh_current_snapshot(&tx)?;
     tx.commit()?;
     Ok(())
@@ -2803,6 +2806,7 @@ pub fn import_transactions(conn: &mut Connection, input: ImportInput) -> Result<
             params![round2(inserted_net), account_id],
         )?;
     }
+    reconcile_recurrence_occurrences(&tx)?;
     refresh_current_snapshot(&tx)?;
     tx.commit()?;
     Ok(())
@@ -2953,6 +2957,7 @@ pub fn save_recurrence(conn: &mut Connection, input: RecurrenceInput) -> Result<
             )?;
         }
     }
+    reconcile_recurrence_occurrences(&tx)?;
     tx.commit()?;
     Ok(())
 }
@@ -2990,6 +2995,75 @@ fn next_recurrence_state(recurrence: &Recurrence) -> Result<(String, bool)> {
         None => true,
     };
     Ok((next_date, active))
+}
+
+fn reconcile_recurrence_occurrences(conn: &Connection) -> Result<()> {
+    let recurrences = query_recurrences(conn)?;
+    for recurrence in recurrences {
+        if !recurrence.active {
+            continue;
+        }
+        let mut next_date = recurrence.next_date.clone();
+        let mut active = recurrence.active;
+        loop {
+            if !active {
+                break;
+            }
+            if let Some(end_date) = recurrence.end_date.as_deref() {
+                if next_date.as_str() > end_date {
+                    break;
+                }
+            }
+            let candidate: Option<i64> = conn
+                .query_row(
+                    "SELECT id FROM transactions
+                     WHERE recurrence_id IS NULL
+                       AND date = ?1
+                       AND kind = ?2
+                       AND label = ?3
+                       AND ABS(amount - ?4) < 0.005
+                       AND category_id IS ?5
+                       AND account_id = ?6
+                       AND to_account_id IS ?7
+                       AND to_envelope_id IS ?8
+                       AND credit_id IS ?9
+                     ORDER BY id
+                     LIMIT 1",
+                    params![
+                        next_date,
+                        recurrence.kind,
+                        recurrence.label,
+                        recurrence.amount,
+                        recurrence.category_id,
+                        recurrence.account_id,
+                        recurrence.to_account_id,
+                        recurrence.to_envelope_id,
+                        recurrence.credit_id,
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(transaction_id) = candidate else {
+                break;
+            };
+            conn.execute(
+                "UPDATE transactions SET recurrence_id = ?1, recurring = 1 WHERE id = ?2",
+                params![recurrence.id, transaction_id],
+            )?;
+            let mut state = recurrence.clone();
+            state.next_date = next_date;
+            let (advanced, next_active) = next_recurrence_state(&state)?;
+            next_date = advanced;
+            active = next_active;
+        }
+        if next_date != recurrence.next_date || active != recurrence.active {
+            conn.execute(
+                "UPDATE recurrences SET next_date = ?1, active = ?2 WHERE id = ?3",
+                params![next_date, if active { 1 } else { 0 }, recurrence.id],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn post_next_occurrence(conn: &Connection, recurrence: &Recurrence) -> Result<Recurrence> {
@@ -4333,6 +4407,136 @@ mod tests {
             .unwrap();
         assert_eq!(linked.recurrence_id, Some(recurrence.id));
         assert!(linked.recurring);
+    }
+
+    #[test]
+    fn recorded_operation_is_linked_to_its_pending_recurrence() {
+        let mut conn = seeded_connection();
+        let mut recurrence = recurrence_input("Assurance test", "2027-02-15");
+        recurrence.amount = 123.45;
+        save_recurrence(&mut conn, recurrence).unwrap();
+
+        let mut operation = expense("Assurance test", 123.45, 1, 1, None);
+        operation.date = "2027-02-15".to_string();
+        save_transaction(&mut conn, operation).unwrap();
+
+        let after = state_of(&conn);
+        let stored = after
+            .recurrences
+            .iter()
+            .find(|recurrence| recurrence.label == "Assurance test")
+            .unwrap();
+        let linked = after
+            .transactions
+            .iter()
+            .find(|transaction| transaction.label == "Assurance test")
+            .unwrap();
+        assert_eq!(linked.recurrence_id, Some(stored.id));
+        assert!(linked.recurring);
+        assert_eq!(stored.next_date, "2027-03-15");
+    }
+
+    #[test]
+    fn a_new_recurrence_adopts_an_operation_already_recorded_on_its_due_date() {
+        let mut conn = seeded_connection();
+        let mut operation = expense("Échéance déjà saisie", 88.0, 1, 1, None);
+        operation.date = "2027-01-20".to_string();
+        save_transaction(&mut conn, operation).unwrap();
+        let transaction_id = state_of(&conn)
+            .transactions
+            .iter()
+            .find(|transaction| transaction.label == "Échéance déjà saisie")
+            .unwrap()
+            .id;
+
+        let mut recurrence = recurrence_input("Échéance déjà saisie", "2027-01-20");
+        recurrence.amount = 88.0;
+        save_recurrence(&mut conn, recurrence).unwrap();
+
+        let after = state_of(&conn);
+        let stored = after
+            .recurrences
+            .iter()
+            .find(|recurrence| recurrence.label == "Échéance déjà saisie")
+            .unwrap();
+        let linked = after
+            .transactions
+            .iter()
+            .find(|transaction| transaction.id == transaction_id)
+            .unwrap();
+        assert_eq!(linked.recurrence_id, Some(stored.id));
+        assert!(linked.recurring);
+        assert_eq!(stored.next_date, "2027-02-20");
+    }
+
+    #[test]
+    fn startup_links_operations_already_recorded_for_several_due_dates() {
+        let mut conn = seeded_connection();
+        let mut recurrence = recurrence_input("Loyer rapproché", "2027-03-10");
+        recurrence.amount = 99.9;
+        save_recurrence(&mut conn, recurrence).unwrap();
+
+        for date in ["2027-03-10", "2027-04-10"] {
+            let input = TransactionInput {
+                id: None,
+                date: date.to_string(),
+                label: "Loyer rapproché".to_string(),
+                amount: 99.9,
+                kind: "expense".to_string(),
+                category_id: Some(1),
+                account_id: 1,
+                to_account_id: None,
+                to_envelope_id: None,
+                credit_id: None,
+                note: String::new(),
+                recurring: false,
+            };
+            let transaction = transaction_from_input(0, &input);
+            insert_transaction(&conn, &transaction).unwrap();
+        }
+        init_database(&mut conn).unwrap();
+
+        let after = state_of(&conn);
+        let stored = after
+            .recurrences
+            .iter()
+            .find(|recurrence| recurrence.label == "Loyer rapproché")
+            .unwrap();
+        assert_eq!(stored.next_date, "2027-05-10");
+        let linked: Vec<_> = after
+            .transactions
+            .iter()
+            .filter(|transaction| transaction.label == "Loyer rapproché")
+            .collect();
+        assert_eq!(linked.len(), 2);
+        assert!(linked.iter().all(
+            |transaction| transaction.recurrence_id == Some(stored.id) && transaction.recurring
+        ));
+    }
+
+    #[test]
+    fn reconciliation_ignores_operations_that_do_not_match_the_recurrence() {
+        let mut conn = seeded_connection();
+        let recurrence = recurrence_input("Abonnement test", "2027-02-15");
+        save_recurrence(&mut conn, recurrence).unwrap();
+
+        let mut operation = expense("Abonnement test", 90.0, 1, 1, None);
+        operation.date = "2027-02-15".to_string();
+        save_transaction(&mut conn, operation).unwrap();
+
+        let after = state_of(&conn);
+        let stored = after
+            .recurrences
+            .iter()
+            .find(|recurrence| recurrence.label == "Abonnement test")
+            .unwrap();
+        assert_eq!(stored.next_date, "2027-02-15");
+        let unlinked = after
+            .transactions
+            .iter()
+            .find(|transaction| transaction.label == "Abonnement test")
+            .unwrap();
+        assert_eq!(unlinked.recurrence_id, None);
     }
 
     #[test]
