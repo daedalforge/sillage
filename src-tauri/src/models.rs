@@ -166,6 +166,84 @@ pub struct Settings {
     pub investment_rate: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShoppingProduct {
+    pub id: i64,
+    pub name: String,
+    pub category: String,
+    pub unit: String,
+    pub unit_plural: String,
+    pub consumption: f64,
+    pub safety: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShoppingLot {
+    pub id: i64,
+    pub product_id: i64,
+    pub store: String,
+    pub quantity: f64,
+    pub unit_price: f64,
+    pub purchase_date: String,
+    #[serde(default)]
+    pub expiry_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeIngredient {
+    pub product_id: i64,
+    pub quantity: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recipe {
+    pub id: i64,
+    pub name: String,
+    pub kind: String,
+    pub servings: f64,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub ingredients: Vec<RecipeIngredient>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuSlot {
+    pub week_start: String,
+    pub day_index: i64,
+    pub meal: String,
+    pub recipe_id: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShoppingPlanOverride {
+    pub month: String,
+    pub product_id: i64,
+    #[serde(default)]
+    pub quantity: Option<f64>,
+    #[serde(default)]
+    pub store: Option<String>,
+    #[serde(default = "default_true")]
+    pub included: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShoppingState {
+    pub products: Vec<ShoppingProduct>,
+    pub lots: Vec<ShoppingLot>,
+    pub recipes: Vec<Recipe>,
+    pub menu_slots: Vec<MenuSlot>,
+    pub monthly_budget: f64,
+    pub plan_overrides: Vec<ShoppingPlanOverride>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppState {
@@ -179,6 +257,7 @@ pub struct AppState {
     pub credits: Vec<Credit>,
     pub envelopes: Vec<Envelope>,
     pub snapshots: Vec<Snapshot>,
+    pub shopping: ShoppingState,
     pub settings: Settings,
     pub database_path: String,
     pub backup_directory: String,

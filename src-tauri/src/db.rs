@@ -1,8 +1,8 @@
 use crate::models::*;
 use anyhow::{bail, Context, Result};
-use chrono::{Duration, Local, Months, NaiveDate};
+use chrono::{Datelike, Duration, Local, Months, NaiveDate, Weekday};
 use rusqlite::{params, Connection, OptionalExtension};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -134,6 +134,11 @@ CREATE TABLE IF NOT EXISTS month_goals (
 CREATE TABLE IF NOT EXISTS net_worth_snapshots (
   month TEXT PRIMARY KEY,
   value REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS shopping_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  payload TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
@@ -520,6 +525,7 @@ fn clear_all(conn: &Connection) -> Result<()> {
          DELETE FROM credits;
          DELETE FROM accounts;
          DELETE FROM categories;
+         DELETE FROM shopping_state;
          DELETE FROM settings;",
     )?;
     Ok(())
@@ -597,6 +603,7 @@ pub fn init_database(conn: &mut Connection) -> Result<()> {
     }
     migrate_recurring_transactions(conn)?;
     reconcile_recurrence_occurrences(conn)?;
+    ensure_shopping_state(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -613,11 +620,13 @@ pub fn reset_data(conn: &mut Connection, mode: &str) -> Result<()> {
         insert_default_categories(&tx)?;
         set_setting(&tx, "demo_mode", "0")?;
         set_setting(&tx, "profile_name", "Mon espace")?;
+        write_shopping(&tx, &ShoppingState::default())?;
     }
     set_setting(&tx, "initialized", "1")?;
     tx.commit()?;
     migrate_recurring_transactions(conn)?;
     reconcile_recurrence_occurrences(conn)?;
+    ensure_shopping_state(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -1286,6 +1295,9 @@ fn insert_demo(conn: &Connection) -> Result<()> {
         )?;
     }
 
+    let shopping = demo_shopping_state();
+    validate_shopping(&shopping)?;
+    write_shopping(conn, &shopping)?;
     initialize_initial_balances(conn)?;
     Ok(())
 }
@@ -1546,6 +1558,755 @@ fn load_settings(conn: &Connection) -> Result<Settings> {
     })
 }
 
+fn query_shopping(conn: &Connection) -> Result<ShoppingState> {
+    let payload: Option<String> = conn
+        .query_row(
+            "SELECT payload FROM shopping_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match payload {
+        Some(payload) => {
+            serde_json::from_str(&payload).context("lecture des données Shopping impossible")
+        }
+        None => Ok(ShoppingState::default()),
+    }
+}
+
+fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
+    let mut product_ids = HashSet::new();
+    let mut product_names = HashSet::new();
+    for product in &shopping.products {
+        if product.id <= 0 || !product_ids.insert(product.id) {
+            bail!("Un identifiant de produit est invalide ou en double.");
+        }
+        let name = product.name.trim();
+        if name.is_empty() {
+            bail!("Le nom d’un produit est obligatoire.");
+        }
+        if !product_names.insert(name.to_lowercase()) {
+            bail!("Deux produits portent le même nom.");
+        }
+        if !matches!(product.category.as_str(), "food" | "hygiene" | "home") {
+            bail!("Catégorie de produit inconnue.");
+        }
+        if product.unit.trim().is_empty() || product.unit_plural.trim().is_empty() {
+            bail!("L’unité d’un produit est obligatoire.");
+        }
+        validate_finite_non_negative(product.consumption, "La consommation prévue")?;
+        validate_finite_non_negative(product.safety, "Le seuil de sécurité")?;
+    }
+
+    let product_by_id: BTreeMap<i64, &ShoppingProduct> = shopping
+        .products
+        .iter()
+        .map(|product| (product.id, product))
+        .collect();
+    let mut lot_ids = HashSet::new();
+    for lot in &shopping.lots {
+        if lot.id <= 0 || !lot_ids.insert(lot.id) {
+            bail!("Un identifiant de lot est invalide ou en double.");
+        }
+        if !product_by_id.contains_key(&lot.product_id) {
+            bail!("Un lot référence un produit inconnu.");
+        }
+        if lot.store.trim().is_empty() {
+            bail!("L’enseigne d’un lot est obligatoire.");
+        }
+        validate_finite_non_negative(lot.quantity, "La quantité d’un lot")?;
+        validate_finite_non_negative(lot.unit_price, "Le prix unitaire d’un lot")?;
+        validate_date(&lot.purchase_date)?;
+        if let Some(expiry) = &lot.expiry_date {
+            validate_date(expiry)?;
+        }
+    }
+
+    let mut recipe_ids = HashSet::new();
+    let mut recipe_names = HashSet::new();
+    for recipe in &shopping.recipes {
+        if recipe.id <= 0 || !recipe_ids.insert(recipe.id) {
+            bail!("Un identifiant de recette est invalide ou en double.");
+        }
+        let name = recipe.name.trim();
+        if name.is_empty() {
+            bail!("Le nom d’une recette est obligatoire.");
+        }
+        if !recipe_names.insert(name.to_lowercase()) {
+            bail!("Deux recettes portent le même nom.");
+        }
+        if !matches!(recipe.kind.as_str(), "plat" | "dessert") {
+            bail!("Type de recette inconnu.");
+        }
+        if !recipe.servings.is_finite() || recipe.servings < 1.0 {
+            bail!("Une recette doit prévoir au moins une portion.");
+        }
+        if recipe.ingredients.is_empty() {
+            bail!("Une recette doit contenir au moins un ingrédient.");
+        }
+        let mut ingredient_products = HashSet::new();
+        for ingredient in &recipe.ingredients {
+            let Some(product) = product_by_id.get(&ingredient.product_id) else {
+                bail!("Un ingrédient de recette référence un produit inconnu.");
+            };
+            if product.category != "food" {
+                bail!("Les ingrédients d’une recette doivent être des produits alimentaires.");
+            }
+            if !ingredient_products.insert(ingredient.product_id) {
+                bail!("Un ingrédient est présent deux fois dans une recette.");
+            }
+            if !ingredient.quantity.is_finite() || ingredient.quantity <= 0.0 {
+                bail!("La quantité d’un ingrédient doit être positive.");
+            }
+        }
+    }
+
+    let mut menu_keys = HashSet::new();
+    for slot in &shopping.menu_slots {
+        let week_start = NaiveDate::parse_from_str(&slot.week_start, "%Y-%m-%d")
+            .map_err(|_| anyhow::anyhow!("Date de semaine invalide : {}", slot.week_start))?;
+        if week_start.weekday() != Weekday::Mon {
+            bail!("Une semaine de menus doit commencer un lundi.");
+        }
+        if !(0..=6).contains(&slot.day_index) {
+            bail!("Jour de menu invalide.");
+        }
+        if !matches!(slot.meal.as_str(), "lunch" | "dinner") {
+            bail!("Repas de menu inconnu.");
+        }
+        if !recipe_ids.contains(&slot.recipe_id) {
+            bail!("Un menu référence une recette inconnue.");
+        }
+        if !menu_keys.insert((slot.week_start.clone(), slot.day_index, slot.meal.clone())) {
+            bail!("Un menu contient deux plats sur le même créneau.");
+        }
+    }
+
+    validate_finite_non_negative(shopping.monthly_budget, "Le budget courses")?;
+    let mut override_keys = HashSet::new();
+    for plan_override in &shopping.plan_overrides {
+        validate_month(&plan_override.month)?;
+        if !product_by_id.contains_key(&plan_override.product_id) {
+            bail!("Une adaptation du plan référence un produit inconnu.");
+        }
+        if let Some(quantity) = plan_override.quantity {
+            validate_finite_non_negative(quantity, "La quantité du plan")?;
+        }
+        if let Some(store) = &plan_override.store {
+            if store.trim().is_empty() {
+                bail!("L’enseigne d’une adaptation du plan est obligatoire.");
+            }
+        }
+        if !override_keys.insert((plan_override.month.clone(), plan_override.product_id)) {
+            bail!("Un produit est adapté deux fois pour le même mois.");
+        }
+    }
+    Ok(())
+}
+
+fn write_shopping(conn: &Connection, shopping: &ShoppingState) -> Result<()> {
+    let payload =
+        serde_json::to_string(shopping).context("écriture des données Shopping impossible")?;
+    conn.execute(
+        "INSERT INTO shopping_state(id, payload) VALUES (1, ?1)
+         ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
+        params![payload],
+    )
+    .context("enregistrement des données Shopping impossible")?;
+    Ok(())
+}
+
+pub fn save_shopping(conn: &mut Connection, shopping: ShoppingState) -> Result<()> {
+    validate_shopping(&shopping)?;
+    let tx = conn.transaction()?;
+    write_shopping(&tx, &shopping)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn current_week_start() -> String {
+    let today = Local::now().date_naive();
+    let offset = today.weekday().num_days_from_monday() as i64;
+    (today - Duration::days(offset))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+fn demo_shopping_state() -> ShoppingState {
+    let week_start = current_week_start();
+    let products = vec![
+        ShoppingProduct {
+            id: 1,
+            name: "Café en grains 500 g".to_string(),
+            category: "food".to_string(),
+            unit: "paquet".to_string(),
+            unit_plural: "paquets".to_string(),
+            consumption: 2.0,
+            safety: 2.0,
+        },
+        ShoppingProduct {
+            id: 2,
+            name: "Lait demi-écrémé 1 L".to_string(),
+            category: "food".to_string(),
+            unit: "brique".to_string(),
+            unit_plural: "briques".to_string(),
+            consumption: 14.0,
+            safety: 6.0,
+        },
+        ShoppingProduct {
+            id: 3,
+            name: "Pâtes complètes 500 g".to_string(),
+            category: "food".to_string(),
+            unit: "paquet".to_string(),
+            unit_plural: "paquets".to_string(),
+            consumption: 3.0,
+            safety: 3.0,
+        },
+        ShoppingProduct {
+            id: 4,
+            name: "Riz basmati 1 kg".to_string(),
+            category: "food".to_string(),
+            unit: "paquet".to_string(),
+            unit_plural: "paquets".to_string(),
+            consumption: 1.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 5,
+            name: "Huile d’olive vierge 75 cl".to_string(),
+            category: "food".to_string(),
+            unit: "bouteille".to_string(),
+            unit_plural: "bouteilles".to_string(),
+            consumption: 2.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 6,
+            name: "Tomates concassées 400 g".to_string(),
+            category: "food".to_string(),
+            unit: "boîte".to_string(),
+            unit_plural: "boîtes".to_string(),
+            consumption: 4.0,
+            safety: 2.0,
+        },
+        ShoppingProduct {
+            id: 7,
+            name: "Beurre doux 250 g".to_string(),
+            category: "food".to_string(),
+            unit: "plaquette".to_string(),
+            unit_plural: "plaquettes".to_string(),
+            consumption: 2.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 8,
+            name: "Œufs plein air × 6".to_string(),
+            category: "food".to_string(),
+            unit: "boîte".to_string(),
+            unit_plural: "boîtes".to_string(),
+            consumption: 2.0,
+            safety: 2.0,
+        },
+        ShoppingProduct {
+            id: 9,
+            name: "Yaourts nature 125 g".to_string(),
+            category: "food".to_string(),
+            unit: "pot".to_string(),
+            unit_plural: "pots".to_string(),
+            consumption: 12.0,
+            safety: 4.0,
+        },
+        ShoppingProduct {
+            id: 10,
+            name: "Thé vert 20 sachets".to_string(),
+            category: "food".to_string(),
+            unit: "boîte".to_string(),
+            unit_plural: "boîtes".to_string(),
+            consumption: 1.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 11,
+            name: "Papier toilette 12 rouleaux".to_string(),
+            category: "hygiene".to_string(),
+            unit: "paquet".to_string(),
+            unit_plural: "paquets".to_string(),
+            consumption: 1.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 12,
+            name: "Dentifrice 75 ml".to_string(),
+            category: "hygiene".to_string(),
+            unit: "tube".to_string(),
+            unit_plural: "tubes".to_string(),
+            consumption: 1.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 13,
+            name: "Shampoing 400 ml".to_string(),
+            category: "hygiene".to_string(),
+            unit: "flacon".to_string(),
+            unit_plural: "flacons".to_string(),
+            consumption: 1.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 14,
+            name: "Savon de Marseille 100 g".to_string(),
+            category: "hygiene".to_string(),
+            unit: "savon".to_string(),
+            unit_plural: "savons".to_string(),
+            consumption: 1.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 15,
+            name: "Lessive 30 lavages".to_string(),
+            category: "home".to_string(),
+            unit: "bidon".to_string(),
+            unit_plural: "bidons".to_string(),
+            consumption: 0.5,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 16,
+            name: "Éponges × 3".to_string(),
+            category: "home".to_string(),
+            unit: "paquet".to_string(),
+            unit_plural: "paquets".to_string(),
+            consumption: 0.5,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 17,
+            name: "Sacs-poubelle 20 L".to_string(),
+            category: "home".to_string(),
+            unit: "rouleau".to_string(),
+            unit_plural: "rouleaux".to_string(),
+            consumption: 1.0,
+            safety: 1.0,
+        },
+        ShoppingProduct {
+            id: 18,
+            name: "Gel douche 250 ml".to_string(),
+            category: "hygiene".to_string(),
+            unit: "flacon".to_string(),
+            unit_plural: "flacons".to_string(),
+            consumption: 1.0,
+            safety: 1.0,
+        },
+    ];
+    let lots = vec![
+        (
+            1,
+            1,
+            "E.Leclerc",
+            1.0,
+            6.9,
+            "2026-11-28",
+            Some("2027-08-31"),
+        ),
+        (
+            2,
+            1,
+            "Carrefour Market",
+            0.0,
+            6.7,
+            "2026-10-12",
+            Some("2027-07-15"),
+        ),
+        (
+            3,
+            2,
+            "E.Leclerc",
+            4.0,
+            1.05,
+            "2026-12-18",
+            Some("2027-01-06"),
+        ),
+        (
+            4,
+            2,
+            "Carrefour Market",
+            2.0,
+            1.12,
+            "2026-12-15",
+            Some("2027-01-08"),
+        ),
+        (5, 2, "Monoprix", 0.0, 1.3, "2026-11-20", Some("2027-01-02")),
+        (
+            6,
+            3,
+            "E.Leclerc",
+            2.0,
+            1.2,
+            "2026-12-04",
+            Some("2028-03-31"),
+        ),
+        (
+            7,
+            3,
+            "Carrefour Market",
+            0.0,
+            1.15,
+            "2026-11-05",
+            Some("2028-02-28"),
+        ),
+        (
+            8,
+            4,
+            "E.Leclerc",
+            1.0,
+            2.6,
+            "2026-12-09",
+            Some("2028-09-30"),
+        ),
+        (
+            9,
+            4,
+            "Carrefour Market",
+            0.0,
+            2.85,
+            "2026-11-10",
+            Some("2028-08-31"),
+        ),
+        (
+            10,
+            5,
+            "Monoprix",
+            1.0,
+            11.2,
+            "2026-11-22",
+            Some("2027-12-31"),
+        ),
+        (
+            11,
+            5,
+            "Carrefour Market",
+            0.0,
+            9.6,
+            "2026-10-20",
+            Some("2027-11-30"),
+        ),
+        (
+            12,
+            6,
+            "E.Leclerc",
+            2.0,
+            1.05,
+            "2026-12-12",
+            Some("2028-06-30"),
+        ),
+        (
+            13,
+            6,
+            "Carrefour Market",
+            1.0,
+            1.15,
+            "2026-11-30",
+            Some("2028-05-31"),
+        ),
+        (
+            14,
+            7,
+            "Carrefour Market",
+            1.0,
+            2.3,
+            "2026-12-17",
+            Some("2027-01-12"),
+        ),
+        (
+            15,
+            7,
+            "E.Leclerc",
+            0.0,
+            2.45,
+            "2026-11-25",
+            Some("2027-01-20"),
+        ),
+        (
+            16,
+            8,
+            "E.Leclerc",
+            1.0,
+            2.15,
+            "2026-12-14",
+            Some("2027-01-04"),
+        ),
+        (
+            17,
+            8,
+            "Carrefour Market",
+            0.0,
+            2.35,
+            "2026-12-03",
+            Some("2027-01-02"),
+        ),
+        (
+            18,
+            9,
+            "E.Leclerc",
+            6.0,
+            0.42,
+            "2026-12-10",
+            Some("2027-01-05"),
+        ),
+        (
+            19,
+            9,
+            "Carrefour Market",
+            2.0,
+            0.45,
+            "2026-12-08",
+            Some("2027-01-07"),
+        ),
+        (
+            20,
+            10,
+            "E.Leclerc",
+            3.0,
+            2.95,
+            "2026-11-18",
+            Some("2028-12-31"),
+        ),
+        (
+            21,
+            10,
+            "Monoprix",
+            2.0,
+            2.8,
+            "2026-10-22",
+            Some("2028-11-30"),
+        ),
+        (22, 11, "E.Leclerc", 1.0, 6.1, "2026-12-02", None),
+        (23, 11, "Carrefour Market", 2.0, 5.8, "2026-11-15", None),
+        (
+            24,
+            12,
+            "E.Leclerc",
+            1.0,
+            2.25,
+            "2026-12-06",
+            Some("2028-04-30"),
+        ),
+        (
+            25,
+            12,
+            "Carrefour Market",
+            0.0,
+            2.4,
+            "2026-11-01",
+            Some("2028-03-31"),
+        ),
+        (
+            26,
+            13,
+            "E.Leclerc",
+            0.0,
+            4.1,
+            "2026-10-16",
+            Some("2028-05-31"),
+        ),
+        (
+            27,
+            13,
+            "Monoprix",
+            0.0,
+            3.9,
+            "2026-09-28",
+            Some("2028-04-30"),
+        ),
+        (
+            28,
+            14,
+            "E.Leclerc",
+            3.0,
+            1.35,
+            "2026-11-08",
+            Some("2029-06-30"),
+        ),
+        (
+            29,
+            14,
+            "Biocoop",
+            2.0,
+            1.8,
+            "2026-10-25",
+            Some("2029-05-31"),
+        ),
+        (30, 15, "Carrefour Market", 1.0, 14.2, "2026-11-27", None),
+        (31, 15, "E.Leclerc", 0.0, 14.6, "2026-10-14", None),
+        (32, 16, "E.Leclerc", 1.0, 1.2, "2026-12-01", None),
+        (33, 16, "Carrefour Market", 0.0, 1.35, "2026-11-03", None),
+        (34, 17, "E.Leclerc", 0.0, 3.6, "2026-10-18", None),
+        (35, 17, "Carrefour Market", 0.0, 3.9, "2026-09-30", None),
+        (
+            36,
+            18,
+            "E.Leclerc",
+            0.0,
+            2.6,
+            "2026-10-05",
+            Some("2028-02-28"),
+        ),
+        (
+            37,
+            18,
+            "Carrefour Market",
+            0.0,
+            2.9,
+            "2026-09-22",
+            Some("2028-01-31"),
+        ),
+    ]
+    .into_iter()
+    .map(
+        |(id, product_id, store, quantity, unit_price, purchase_date, expiry_date)| ShoppingLot {
+            id,
+            product_id,
+            store: store.to_string(),
+            quantity,
+            unit_price,
+            purchase_date: purchase_date.to_string(),
+            expiry_date: expiry_date.map(str::to_string),
+        },
+    )
+    .collect();
+    let recipes = vec![
+        Recipe {
+            id: 1,
+            name: "Pâtes à la tomate".to_string(),
+            kind: "plat".to_string(),
+            servings: 2.0,
+            description: "Un plat de semaine simple, avec des tomates concassées et un filet d’huile d’olive.".to_string(),
+            ingredients: vec![
+                RecipeIngredient { product_id: 3, quantity: 0.5 },
+                RecipeIngredient { product_id: 6, quantity: 1.0 },
+                RecipeIngredient { product_id: 5, quantity: 0.05 },
+            ],
+        },
+        Recipe {
+            id: 2,
+            name: "Riz aux tomates".to_string(),
+            kind: "plat".to_string(),
+            servings: 2.0,
+            description: "Un riz crémeux cuit directement avec les tomates et un peu d’huile.".to_string(),
+            ingredients: vec![
+                RecipeIngredient { product_id: 4, quantity: 0.5 },
+                RecipeIngredient { product_id: 6, quantity: 0.75 },
+                RecipeIngredient { product_id: 5, quantity: 0.05 },
+            ],
+        },
+        Recipe {
+            id: 3,
+            name: "Œufs brouillés".to_string(),
+            kind: "plat".to_string(),
+            servings: 2.0,
+            description: "Trois œufs et une noix de beurre, prêts en quelques minutes.".to_string(),
+            ingredients: vec![
+                RecipeIngredient { product_id: 8, quantity: 0.5 },
+                RecipeIngredient { product_id: 7, quantity: 0.3 },
+            ],
+        },
+        Recipe {
+            id: 4,
+            name: "Gratin de pâtes au lait".to_string(),
+            kind: "plat".to_string(),
+            servings: 2.0,
+            description: "Des pâtes fondantes au lait, avec tomates et beurre pour un dîner réconfortant.".to_string(),
+            ingredients: vec![
+                RecipeIngredient { product_id: 3, quantity: 0.5 },
+                RecipeIngredient { product_id: 2, quantity: 1.0 },
+                RecipeIngredient { product_id: 7, quantity: 0.3 },
+                RecipeIngredient { product_id: 6, quantity: 0.5 },
+            ],
+        },
+        Recipe {
+            id: 5,
+            name: "Pâtes au beurre".to_string(),
+            kind: "plat".to_string(),
+            servings: 2.0,
+            description: "Le classique du placard, sans viande et sans détour.".to_string(),
+            ingredients: vec![
+                RecipeIngredient { product_id: 3, quantity: 0.5 },
+                RecipeIngredient { product_id: 7, quantity: 0.4 },
+            ],
+        },
+        Recipe {
+            id: 6,
+            name: "Riz au lait".to_string(),
+            kind: "dessert".to_string(),
+            servings: 2.0,
+            description: "Un dessert doux à base de riz, de lait et d’une noix de beurre.".to_string(),
+            ingredients: vec![
+                RecipeIngredient { product_id: 4, quantity: 0.25 },
+                RecipeIngredient { product_id: 2, quantity: 2.0 },
+                RecipeIngredient { product_id: 7, quantity: 0.2 },
+            ],
+        },
+    ];
+    let mut menu_slots = Vec::new();
+    for (day_index, lunch, dinner) in [
+        (0_i64, Some(1_i64), Some(3_i64)),
+        (1, Some(2), Some(4)),
+        (2, Some(5), Some(3)),
+        (3, Some(1), Some(6)),
+        (4, None, None),
+        (5, Some(4), Some(3)),
+        (6, Some(1), Some(5)),
+    ] {
+        if let Some(recipe_id) = lunch {
+            menu_slots.push(MenuSlot {
+                week_start: week_start.clone(),
+                day_index,
+                meal: "lunch".to_string(),
+                recipe_id,
+            });
+        }
+        if let Some(recipe_id) = dinner {
+            menu_slots.push(MenuSlot {
+                week_start: week_start.clone(),
+                day_index,
+                meal: "dinner".to_string(),
+                recipe_id,
+            });
+        }
+    }
+    ShoppingState {
+        products,
+        lots,
+        recipes,
+        menu_slots,
+        monthly_budget: 180.0,
+        plan_overrides: Vec::new(),
+    }
+}
+
+fn shopping_state_exists(conn: &Connection) -> Result<bool> {
+    Ok(conn
+        .query_row("SELECT 1 FROM shopping_state WHERE id = 1", [], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
+fn ensure_shopping_state(conn: &mut Connection) -> Result<()> {
+    if shopping_state_exists(conn)? {
+        return Ok(());
+    }
+    let state = if load_settings(conn)?.demo {
+        demo_shopping_state()
+    } else {
+        ShoppingState::default()
+    };
+    validate_shopping(&state)?;
+    let tx = conn.transaction()?;
+    write_shopping(&tx, &state)?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn load_state(
     conn: &Connection,
     database_path: &Path,
@@ -1563,6 +2324,7 @@ pub fn load_state(
         credits: query_credits(conn)?,
         envelopes: query_envelopes(conn)?,
         snapshots: query_snapshots(conn)?,
+        shopping: query_shopping(conn)?,
         settings: load_settings(conn)?,
         database_path: database_path.to_string_lossy().to_string(),
         backup_directory: backup_directory.to_string_lossy().to_string(),
@@ -3461,6 +4223,91 @@ mod tests {
                 assert!((account.initial_balance - account.balance).abs() < 0.005);
             }
         }
+    }
+
+    #[test]
+    fn shopping_demo_seed_contains_stock_recipes_and_menu() {
+        let conn = seeded_connection();
+        let state = state_of(&conn);
+        let shopping = &state.shopping;
+
+        assert_eq!(shopping.products.len(), 18);
+        assert_eq!(shopping.lots.len(), 37);
+        assert_eq!(shopping.recipes.len(), 6);
+        assert_eq!(shopping.menu_slots.len(), 12);
+        assert_eq!(shopping.monthly_budget, 180.0);
+        assert!(shopping.plan_overrides.is_empty());
+        assert!(shopping
+            .menu_slots
+            .iter()
+            .all(|slot| slot.week_start == current_week_start()));
+        validate_shopping(shopping).unwrap();
+
+        let stock_value: f64 = shopping
+            .lots
+            .iter()
+            .map(|lot| lot.quantity * lot.unit_price)
+            .sum();
+        assert!((stock_value - 98.11).abs() < 0.005);
+    }
+
+    #[test]
+    fn shopping_state_round_trips_and_is_validated() {
+        let mut conn = seeded_connection();
+        let mut shopping = state_of(&conn).shopping;
+        shopping.monthly_budget = 210.0;
+        shopping.plan_overrides.push(ShoppingPlanOverride {
+            month: "2026-12".to_string(),
+            product_id: 1,
+            quantity: Some(4.0),
+            store: Some("Carrefour Market".to_string()),
+            included: false,
+        });
+        save_shopping(&mut conn, shopping.clone()).unwrap();
+
+        let loaded = state_of(&conn).shopping;
+        assert_eq!(loaded.monthly_budget, 210.0);
+        let plan_override = loaded.plan_overrides.first().unwrap();
+        assert_eq!(plan_override.product_id, 1);
+        assert_eq!(plan_override.quantity, Some(4.0));
+        assert_eq!(plan_override.store.as_deref(), Some("Carrefour Market"));
+        assert!(!plan_override.included);
+
+        let mut invalid = shopping.clone();
+        invalid.lots[0].product_id = 999;
+        assert!(save_shopping(&mut conn, invalid).is_err());
+
+        let mut non_food_recipe = shopping.clone();
+        non_food_recipe.recipes[0].ingredients[0].product_id = 11;
+        assert!(save_shopping(&mut conn, non_food_recipe).is_err());
+
+        let mut duplicate_slot = shopping;
+        duplicate_slot.menu_slots.push(MenuSlot {
+            week_start: current_week_start(),
+            day_index: 0,
+            meal: "lunch".to_string(),
+            recipe_id: 1,
+        });
+        assert!(save_shopping(&mut conn, duplicate_slot).is_err());
+    }
+
+    #[test]
+    fn shopping_state_is_seeded_for_existing_demo_and_cleared_for_blank() {
+        let mut conn = seeded_connection();
+        conn.execute("DELETE FROM shopping_state", []).unwrap();
+        init_database(&mut conn).unwrap();
+        assert_eq!(state_of(&conn).shopping.products.len(), 18);
+
+        reset_data(&mut conn, "blank").unwrap();
+        let shopping = state_of(&conn).shopping;
+        assert!(shopping.products.is_empty());
+        assert!(shopping.lots.is_empty());
+        assert!(shopping.recipes.is_empty());
+        assert!(shopping.menu_slots.is_empty());
+        assert_eq!(shopping.monthly_budget, 0.0);
+
+        reset_data(&mut conn, "demo").unwrap();
+        assert_eq!(state_of(&conn).shopping.products.len(), 18);
     }
 
     #[test]

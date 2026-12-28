@@ -10,6 +10,7 @@
     Repeat2,
     Settings,
     ShieldCheck,
+    ShoppingBasket,
     Tags,
     TrendingUp,
     Wallet,
@@ -30,6 +31,7 @@
     investissements: ChartCandlestick,
     credits: CreditCard,
     categories: Tags,
+    shopping: ShoppingBasket,
     settings: Settings,
   };
 
@@ -37,6 +39,19 @@
   const profileInitials = $derived(initials(profileName));
   const profileLabel = $derived(app.data?.settings.demo ? "Données de démonstration" : "Données locales");
   const dueCount = $derived(app.data ? dueRecurrenceCount(app.data) : 0);
+
+  let navElement: HTMLElement;
+
+  $effect(() => {
+    void app.view;
+    if (!navElement || !window.matchMedia("(max-width: 940px)").matches) return;
+    const active = navElement.querySelector<HTMLElement>(".nav-item.is-active");
+    if (!active) return;
+    const navRect = navElement.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    navElement.scrollLeft +=
+      activeRect.left - navRect.left - (navRect.width - activeRect.width) / 2;
+  });
 </script>
 
 <aside class="sidebar" aria-label="Navigation principale">
@@ -54,7 +69,7 @@
     </span>
   </button>
 
-  <nav class="nav" aria-label="Vues">
+  <nav class="nav" aria-label="Vues" bind:this={navElement}>
     {#each NAV_GROUPS as group}
       <div class="nav-group">
         <p class="nav-group-label">{group.label}</p>

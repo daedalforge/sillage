@@ -3,6 +3,9 @@ export type AccountKind = "checking" | "savings" | "cash" | "vehicle" | "propert
 export type TransactionKind = "expense" | "income" | "transfer";
 export type EnvelopeKind = "pea" | "av" | "cto" | "other" | "provision";
 export type RecurrenceFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
+export type ShoppingCategory = "food" | "hygiene" | "home";
+export type RecipeKind = "plat" | "dessert";
+export type MenuMeal = "lunch" | "dinner";
 
 export type ViewId =
   | "dashboard"
@@ -14,6 +17,7 @@ export type ViewId =
   | "comptes"
   | "investissements"
   | "credits"
+  | "shopping"
   | "categories"
   | "settings";
 
@@ -136,6 +140,64 @@ export interface Settings {
   investmentRate: number;
 }
 
+export interface ShoppingProduct {
+  id: number;
+  name: string;
+  category: ShoppingCategory;
+  unit: string;
+  unitPlural: string;
+  consumption: number;
+  safety: number;
+}
+
+export interface ShoppingLot {
+  id: number;
+  productId: number;
+  store: string;
+  quantity: number;
+  unitPrice: number;
+  purchaseDate: string;
+  expiryDate: string | null;
+}
+
+export interface RecipeIngredient {
+  productId: number;
+  quantity: number;
+}
+
+export interface Recipe {
+  id: number;
+  name: string;
+  kind: RecipeKind;
+  servings: number;
+  description: string;
+  ingredients: RecipeIngredient[];
+}
+
+export interface MenuSlot {
+  weekStart: string;
+  dayIndex: number;
+  meal: MenuMeal;
+  recipeId: number;
+}
+
+export interface ShoppingPlanOverride {
+  month: string;
+  productId: number;
+  quantity: number | null;
+  store: string | null;
+  included: boolean;
+}
+
+export interface ShoppingState {
+  products: ShoppingProduct[];
+  lots: ShoppingLot[];
+  recipes: Recipe[];
+  menuSlots: MenuSlot[];
+  monthlyBudget: number;
+  planOverrides: ShoppingPlanOverride[];
+}
+
 export interface AppState {
   categories: Category[];
   accounts: Account[];
@@ -147,6 +209,7 @@ export interface AppState {
   credits: Credit[];
   envelopes: Envelope[];
   snapshots: Snapshot[];
+  shopping: ShoppingState;
   settings: Settings;
   databasePath: string;
   backupDirectory: string;
@@ -301,4 +364,10 @@ export type ModalState =
   | { type: "credit-schedule"; credit: Credit }
   | { type: "envelope"; envelope?: Envelope; presetKind?: EnvelopeKind }
   | { type: "budget"; month: string }
-  | { type: "month-goals"; month: string };
+  | { type: "month-goals"; month: string }
+  | { type: "shopping-product"; productId?: number }
+  | { type: "shopping-product-detail"; productId: number }
+  | { type: "shopping-lot"; lotId?: number; presetProductId?: number }
+  | { type: "shopping-recipe"; recipeId?: number }
+  | { type: "shopping-recipe-detail"; recipeId: number; weekStart: string }
+  | { type: "shopping-slot"; weekStart: string; dayIndex: number; meal: MenuMeal };

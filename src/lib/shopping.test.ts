@@ -1,0 +1,435 @@
+import { describe, expect, it } from "vitest";
+import {
+  assignedSlotCount,
+  averageUnitPrice,
+  cloneShoppingState,
+  coverageLabel,
+  emptyShoppingState,
+  formatQuantity,
+  getMenuCoverage,
+  getMenuGaps,
+  getMenuSummary,
+  getPlanRows,
+  getPlanSummary,
+  groupMenuGapsByStore,
+  groupPlanRowsByStore,
+  menuDemand,
+  menuSlotFor,
+  needOf,
+  nextId,
+  pluralizeUnitName,
+  pluralUnit,
+  quantityLabel,
+  recipeCost,
+  recipeCostPerPortion,
+  recipeKindLabel,
+  recipeUsageCount,
+  shoppingCategoryColor,
+  shoppingCategoryLabel,
+  shoppingStats,
+  statusOf,
+  stockOf,
+  stockValueOf,
+  storeColor,
+  storePrices,
+  weekDaysFor,
+  weekRangeLabel,
+  weekShift,
+  weekStartOf,
+} from "./shopping";
+import type {
+  MenuSlot,
+  Recipe,
+  ShoppingLot,
+  ShoppingProduct,
+  ShoppingState,
+} from "./types";
+
+const WEEK = "2026-12-28";
+
+function product(overrides: Partial<ShoppingProduct> & { id: number }): ShoppingProduct {
+  return {
+    name: `Produit ${overrides.id}`,
+    category: "food",
+    unit: "unité",
+    unitPlural: "unités",
+    consumption: 0,
+    safety: 0,
+    ...overrides,
+  };
+}
+
+function lot(overrides: Partial<ShoppingLot> & { id: number; productId: number }): ShoppingLot {
+  return {
+    store: "E.Leclerc",
+    quantity: 0,
+    unitPrice: 1,
+    purchaseDate: "2026-12-01",
+    expiryDate: null,
+    ...overrides,
+  };
+}
+
+function recipe(
+  overrides: Partial<Recipe> & { id: number; ingredients: Recipe["ingredients"] }
+): Recipe {
+  return {
+    name: `Recette ${overrides.id}`,
+    kind: "plat",
+    servings: 2,
+    description: "",
+    ...overrides,
+  };
+}
+
+function slot(dayIndex: number, recipeId: number, meal: MenuSlot["meal"] = "lunch"): MenuSlot {
+  return { weekStart: WEEK, dayIndex, meal, recipeId };
+}
+
+function state(): ShoppingState {
+  return {
+    products: [
+      product({
+        id: 1,
+        name: "Café en grains 500 g",
+        unit: "paquet",
+        unitPlural: "paquets",
+        consumption: 2,
+        safety: 2,
+      }),
+      product({
+        id: 2,
+        name: "Lait demi-écrémé 1 L",
+        unit: "brique",
+        unitPlural: "briques",
+        consumption: 4,
+        safety: 2,
+      }),
+      product({
+        id: 3,
+        name: "Pâtes complètes 500 g",
+        unit: "paquet",
+        unitPlural: "paquets",
+        consumption: 2,
+        safety: 2,
+      }),
+      product({
+        id: 4,
+        name: "Tomates concassées 400 g",
+        unit: "boîte",
+        unitPlural: "boîtes",
+        consumption: 2,
+        safety: 1,
+      }),
+      product({
+        id: 5,
+        name: "Shampoing 400 ml",
+        category: "hygiene",
+        unit: "flacon",
+        unitPlural: "flacons",
+        consumption: 1,
+        safety: 1,
+      }),
+      product({
+        id: 6,
+        name: "Lessive 30 lavages",
+        category: "home",
+        unit: "bidon",
+        unitPlural: "bidons",
+        consumption: 1,
+        safety: 1,
+      }),
+    ],
+    lots: [
+      lot({ id: 1, productId: 1, store: "E.Leclerc", quantity: 1, unitPrice: 6.9 }),
+      lot({ id: 2, productId: 1, store: "Carrefour Market", unitPrice: 6.7 }),
+      lot({ id: 3, productId: 2, store: "E.Leclerc", quantity: 2, unitPrice: 1.05 }),
+      lot({ id: 4, productId: 3, store: "E.Leclerc", quantity: 1, unitPrice: 1.2 }),
+      lot({ id: 5, productId: 3, store: "Carrefour Market", quantity: 1, unitPrice: 1.15 }),
+      lot({ id: 6, productId: 4, store: "E.Leclerc", quantity: 1, unitPrice: 1.05 }),
+      lot({ id: 7, productId: 5, store: "Carrefour Market", unitPrice: 3.9 }),
+      lot({ id: 8, productId: 5, store: "E.Leclerc", unitPrice: 4.1 }),
+    ],
+    recipes: [
+      recipe({
+        id: 1,
+        name: "Pâtes au lait",
+        ingredients: [
+          { productId: 3, quantity: 0.5 },
+          { productId: 2, quantity: 1 },
+        ],
+      }),
+      recipe({
+        id: 2,
+        name: "Café au lait",
+        ingredients: [
+          { productId: 1, quantity: 1 },
+          { productId: 2, quantity: 1 },
+        ],
+      }),
+    ],
+    menuSlots: [
+      slot(0, 1),
+      slot(1, 1),
+      slot(2, 1),
+      slot(3, 1),
+      slot(4, 2),
+      slot(5, 2),
+      slot(6, 2),
+    ],
+    monthlyBudget: 40,
+    planOverrides: [],
+  };
+}
+
+describe("shopping stock and prices", () => {
+  it("calcule le stock, la valeur, le prix moyen et les statuts", () => {
+    const shopping = state();
+    const cafe = shopping.products[0];
+    expect(stockOf(shopping, 1)).toBe(1);
+    expect(stockValueOf(shopping, 1)).toBeCloseTo(6.9);
+    expect(averageUnitPrice(shopping, 1)).toBeCloseTo(6.9);
+    expect(needOf(shopping, cafe)).toBe(3);
+    expect(statusOf(shopping, cafe)).toEqual({ key: "low", label: "Sous le seuil" });
+    expect(statusOf(shopping, shopping.products[1])).toEqual({
+      key: "need",
+      label: "À acheter",
+    });
+    expect(statusOf(shopping, shopping.products[4])).toEqual({
+      key: "rupture",
+      label: "Rupture",
+    });
+    expect(averageUnitPrice(shopping, 6)).toBeNull();
+    expect(coverageLabel(shopping, cafe)).toBe("≈ 15 jours");
+    expect(coverageLabel(shopping, shopping.products[4])).toBe("0 jour");
+    expect(shoppingStats(shopping)).toEqual({
+      productCount: 6,
+      stockValue: 12.4,
+      lowCount: 1,
+      ruptureCount: 2,
+      toBuyCount: 6,
+    });
+  });
+
+  it("utilise le lot épuisé comme prix connu et trie les enseignes", () => {
+    const shopping = state();
+    expect(storePrices(shopping, 1)).toEqual([
+      { store: "Carrefour Market", unitPrice: 6.7 },
+      { store: "E.Leclerc", unitPrice: 6.9 },
+    ]);
+    expect(storePrices(shopping, 6)).toEqual([]);
+    expect(statusOf(shopping, shopping.products[2]).label).toBe("À acheter");
+  });
+});
+
+describe("shopping plan", () => {
+  it("calcule les besoins, le budget et les prix par enseigne", () => {
+    const shopping = state();
+    const summary = getPlanSummary(shopping, "2026-12");
+    expect(summary.rows).toHaveLength(6);
+    expect(summary.total).toBeCloseTo(36.5);
+    expect(summary.remaining).toBeCloseTo(3.5);
+    expect(summary.ratio).toBeCloseTo(91.25);
+    expect(summary.unpriced).toBe(1);
+    expect(summary.included).toBe(6);
+
+    const groups = groupPlanRowsByStore(summary.rows);
+    expect(groups.map((group) => group.store)).toEqual(["Carrefour Market", "E.Leclerc"]);
+    expect(groups[0].total).toBeCloseTo(30.2);
+    expect(groups[1].total).toBeCloseTo(6.3);
+  });
+
+  it("applique les surcharges de quantité, d'enseigne et d'inclusion", () => {
+    const shopping = state();
+    shopping.monthlyBudget = 50;
+    shopping.planOverrides = [
+      {
+        month: "2026-12",
+        productId: 1,
+        quantity: 5,
+        store: "E.Leclerc",
+        included: true,
+      },
+      {
+        month: "2026-12",
+        productId: 2,
+        quantity: null,
+        store: "Monoprix",
+        included: true,
+      },
+      {
+        month: "2026-12",
+        productId: 3,
+        quantity: null,
+        store: null,
+        included: false,
+      },
+    ];
+    const summary = getPlanSummary(shopping, "2026-12");
+    const cafe = summary.rows.find((row) => row.product.id === 1)!;
+    const milk = summary.rows.find((row) => row.product.id === 2)!;
+    expect(cafe.quantity).toBe(5);
+    expect(cafe.store).toBe("E.Leclerc");
+    expect(cafe.unitPrice).toBeCloseTo(6.9);
+    expect(cafe.cost).toBeCloseTo(34.5);
+    expect(milk.store).toBe("E.Leclerc");
+    expect(milk.quantity).toBe(4);
+    expect(summary.rows.find((row) => row.product.id === 3)?.included).toBe(false);
+    expect(summary.total).toBeCloseTo(48.6);
+    expect(summary.remaining).toBeCloseTo(1.4);
+    expect(summary.included).toBe(5);
+    expect(summary.unpriced).toBe(1);
+    expect(summary.ratio).toBeCloseTo(97.2);
+
+    const groups = groupPlanRowsByStore(summary.rows);
+    expect(groups.map((group) => group.store)).toEqual(["E.Leclerc", "Carrefour Market"]);
+    expect(groups[0].total).toBeCloseTo(40.8);
+    expect(groups[1].total).toBeCloseTo(7.8);
+  });
+
+  it("gère un budget nul et une ligne sans prix", () => {
+    const shopping = state();
+    shopping.monthlyBudget = 0;
+    const summary = getPlanSummary(shopping, "2026-12");
+    expect(summary.ratio).toBe(100);
+    expect(summary.unpriced).toBe(1);
+    expect(getPlanRows(shopping, "2026-12")).toHaveLength(6);
+  });
+});
+
+describe("recipes and weekly menus", () => {
+  it("calcule le coût d'une recette et sa présence dans la semaine", () => {
+    const shopping = state();
+    expect(recipeCost(shopping, shopping.recipes[0])).toBeCloseTo(1.625);
+    expect(recipeCostPerPortion(shopping, shopping.recipes[0])).toBeCloseTo(0.8125);
+    expect(recipeUsageCount(shopping, 1, WEEK)).toBe(4);
+    expect(recipeUsageCount(shopping, 2, WEEK)).toBe(3);
+    expect(recipeUsageCount(shopping, 1, weekShift(WEEK, 1))).toBe(0);
+    expect(assignedSlotCount(shopping, WEEK)).toBe(7);
+    expect(menuSlotFor(shopping, WEEK, 0, "lunch")?.recipeId).toBe(1);
+    expect(menuSlotFor(shopping, WEEK, 0, "dinner")).toBeUndefined();
+  });
+
+  it("calcule les manques, le coût et l'économie des menus", () => {
+    const shopping = state();
+    const demand = menuDemand(shopping, WEEK);
+    expect(demand.get(1)).toBe(3);
+    expect(demand.get(2)).toBe(7);
+    expect(demand.get(3)).toBe(2);
+
+    const gaps = getMenuGaps(shopping, WEEK);
+    expect(gaps).toHaveLength(2);
+    expect(gaps[0].product.id).toBe(1);
+    expect(gaps[0].toBuy).toBe(2);
+    expect(gaps[0].best).toEqual({ store: "Carrefour Market", unitPrice: 6.7 });
+    expect(gaps[0].cost).toBeCloseTo(13.4);
+    expect(gaps[1].product.id).toBe(2);
+    expect(gaps[1].toBuy).toBe(5);
+    expect(gaps[1].cost).toBeCloseTo(5.25);
+
+    const summary = getMenuSummary(shopping, WEEK);
+    expect(summary.plannedCount).toBe(7);
+    expect(summary.totalSlots).toBe(14);
+    expect(summary.totalCost).toBeCloseTo(29.75);
+    expect(summary.missingCount).toBe(2);
+    expect(summary.missingCost).toBeCloseTo(18.65);
+    expect(summary.savings).toBeCloseTo(0.4);
+    expect(summary.unpriced).toBe(0);
+    expect(summary.usedProducts).toBe(3);
+
+    const groups = groupMenuGapsByStore(gaps);
+    expect(groups.map((group) => group.store)).toEqual(["Carrefour Market", "E.Leclerc"]);
+    expect(groups[0].total).toBeCloseTo(13.4);
+    expect(groups[1].total).toBeCloseTo(5.25);
+  });
+
+  it("vérifie la couverture des menus par le plan du mois", () => {
+    const shopping = state();
+    expect(getMenuCoverage(shopping, WEEK, "2026-12")).toEqual({
+      uncoveredItems: 1,
+      remainingCost: 1.05,
+      covered: false,
+    });
+
+    shopping.planOverrides = [
+      {
+        month: "2026-12",
+        productId: 2,
+        quantity: 5,
+        store: null,
+        included: true,
+      },
+    ];
+    expect(getMenuCoverage(shopping, WEEK, "2026-12")).toEqual({
+      uncoveredItems: 0,
+      remainingCost: 0,
+      covered: true,
+    });
+  });
+});
+
+describe("shopping calendar and helpers", () => {
+  it("calcule les semaines, les jours et les libellés", () => {
+    expect(weekStartOf("2026-12-28")).toBe("2026-12-28");
+    expect(weekStartOf("2026-12-30")).toBe("2026-12-28");
+    expect(weekStartOf("2027-01-03")).toBe("2026-12-28");
+    expect(weekShift("2026-12-28", 1)).toBe("2027-01-04");
+    const days = weekDaysFor("2026-12-28");
+    expect(days).toHaveLength(7);
+    expect(days[0]).toEqual({
+      index: 0,
+      iso: "2026-12-28",
+      label: "Lundi",
+      shortDate: "28 déc.",
+    });
+    expect(days[6].label).toBe("Dimanche");
+    expect(days[6].shortDate).toBe("3 janv.");
+    expect(weekRangeLabel("2026-12-07")).toBe("7 décembre – 13 décembre");
+    expect(weekRangeLabel("2026-12-28")).toBe("28 décembre 2026 – 3 janvier 2027");
+  });
+
+  it("formate les quantités, les unités et les libellés métier", () => {
+    const shopping = state();
+    const cafe = shopping.products[0];
+    expect(formatQuantity(1.5)).toBe("1,5");
+    expect(formatQuantity(0.05)).toBe("0,05");
+    expect(pluralUnit(cafe, 1)).toBe("paquet");
+    expect(pluralUnit(cafe, 2)).toBe("paquets");
+    expect(pluralUnit(cafe, 0.5)).toBe("paquet");
+    expect(pluralizeUnitName("boîte")).toBe("boîtes");
+    expect(pluralizeUnitName("poids")).toBe("poids");
+    expect(quantityLabel(cafe, 2)).toBe("2 paquets");
+    expect(quantityLabel(cafe, 0.5)).toBe("0,5 paquet");
+    expect(shoppingCategoryLabel("food")).toBe("Alimentation");
+    expect(shoppingCategoryLabel("hygiene")).toBe("Hygiène");
+    expect(shoppingCategoryLabel("home")).toBe("Maison");
+    expect(shoppingCategoryColor("food")).toBe("#5f8c53");
+    expect(shoppingCategoryColor("hygiene")).toBe("#4b7c9b");
+    expect(shoppingCategoryColor("home")).toBe("#a4713e");
+    expect(recipeKindLabel("plat")).toBe("Plat");
+    expect(recipeKindLabel("dessert")).toBe("Dessert");
+    expect(storeColor("E.Leclerc")).toBe("#2f5f9f");
+    expect(storeColor("Biocoop")).toBe("#3c7a4d");
+    expect(storeColor("Ma boutique")).toMatch(/^#/);
+  });
+
+  it("clone l'état et calcule les identifiants suivants", () => {
+    const shopping = state();
+    expect(emptyShoppingState()).toEqual({
+      products: [],
+      lots: [],
+      recipes: [],
+      menuSlots: [],
+      monthlyBudget: 0,
+      planOverrides: [],
+    });
+    expect(nextId(shopping.products)).toBe(7);
+    expect(nextId(shopping.lots)).toBe(9);
+    expect(nextId(shopping.recipes)).toBe(3);
+    const copy = cloneShoppingState(shopping);
+    copy.monthlyBudget = 999;
+    copy.products[0].name = "Autre";
+    expect(shopping.monthlyBudget).toBe(40);
+    expect(shopping.products[0].name).toBe("Café en grains 500 g");
+  });
+});

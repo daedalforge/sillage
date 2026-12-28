@@ -120,6 +120,22 @@ financière. Il peut être changé avant le développement.
 - Le PEA est suivi avec ses supports (ETF, actions, liquidités) ; l’assurance vie avec
   ses supports (fonds en euros, ETF, SCPI…). Les cours ne sont pas récupérés en direct.
 
+### Shopping et menus
+
+- Produits du quotidien en trois familles : alimentation, hygiène et maison.
+- Lots par enseigne : chaque lot porte une quantité, un prix unitaire et une date d’achat.
+  Le stock, la valeur du stock et le prix moyen d’un produit sont calculés à partir des lots.
+- Consommation prévue et seuil de sécurité par produit. Le besoin du mois additionne les deux,
+  retire le stock et arrondit à l’unité supérieure.
+- Plan d’achats mensuel : meilleur prix unitaire connu par enseigne, budget courses, lignes
+  incluses ou exclues et quantités ajustables. Les achats sont regroupés par enseigne.
+- Recettes maison avec ingrédients, portions et coût par portion. Les menus se planifient par
+  semaine, midi et soir.
+- Pour un menu, l’application calcule les ingrédients manquants par rapport au stock, indique
+  quoi acheter et où au meilleur prix, puis vérifie si le plan d’achats du mois couvre déjà ces
+  besoins.
+- Produits, lots, recettes et menus sont modifiables et conservés dans la base locale.
+
 ### Projection
 
 - Horizon 12 mois en v1, avec trois scénarios : prudent, réaliste, volontariste.
@@ -159,13 +175,15 @@ Ces éléments peuvent devenir des versions suivantes sans changer le modèle de
 | Comptes | Tous les comptes et biens, leur valeur, un virement interne rapide. |
 | Investissements | PEA et assurance vie, valeurs, versements, performance et supports. |
 | Crédits | Capital restant dû, mensualités, taux, fin de chaque crédit. |
+| Shopping | Le stock, les lots par enseigne, les menus, les recettes et les courses du mois. |
 | Catégories | Les catégories de dépenses et de revenus, leurs budgets et leur usage. |
 
 Les captures de la maquette sont dans [`maquette/captures/`](maquette/captures/).
 Maquette de validation du panneau Épargne et investissement (budget fixé, recommandation sur les
 seuls objectifs) : [`maquette/epargne-investissement.html`](maquette/epargne-investissement.html).
-Maquette de validation de la section Shopping (stock, lots par enseigne, menus, recettes et
-prévision des achats du mois) : [`maquette/shopping.html`](maquette/shopping.html).
+La section Shopping (stock, lots par enseigne, menus, recettes et prévision des achats du mois)
+est implémentée ; sa maquette de référence reste disponible :
+[`maquette/shopping.html`](maquette/shopping.html).
 
 ## 5. Direction technique recommandée
 

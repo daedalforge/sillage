@@ -4,7 +4,7 @@ mod models;
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
     EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, RecurrenceInput,
-    ResetInput, SettingsInput, SupportInput, TransactionInput,
+    ResetInput, SettingsInput, ShoppingState, SupportInput, TransactionInput,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -209,6 +209,11 @@ fn export_backup(db: State<'_, DbState>) -> Result<String, String> {
     db::export_backup(&conn, &db.backup_dir).map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn save_shopping(shopping: ShoppingState, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::save_shopping(conn, shopping))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -263,6 +268,7 @@ pub fn run() {
             save_month_goals,
             set_default_account,
             reset_data,
+            save_shopping,
             export_backup,
         ])
         .run(tauri::generate_context!())

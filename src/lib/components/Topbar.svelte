@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight, Plus, Search } from "@lucide/svelte";
+  import { ChevronLeft, ChevronRight, Package, Plus, Search } from "@lucide/svelte";
   import { VIEW_META } from "../navigation";
   import { app, navigate, openModal, setMonth } from "../store.svelte";
   import { formatMonthLong, monthShift } from "../domain";
@@ -51,11 +51,20 @@
         </button>
       </div>
     {/if}
-    <button class="icon-button" type="button" aria-label="Rechercher une opération" title="Rechercher (Ctrl K)" onclick={focusOperationsSearch}>
-      <Search size={17} strokeWidth={1.75} aria-hidden="true" />
-    </button>
-    <button class="btn btn--primary" type="button" aria-haspopup="dialog" onclick={() => openModal({ type: "transaction" })}>
-      <Plus size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter une opération</span>
-    </button>
+    {#if app.view === "shopping"}
+      <button class="btn btn--outline" type="button" aria-haspopup="dialog" onclick={() => openModal({ type: "shopping-product" })}>
+        <Package size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter un produit</span>
+      </button>
+      <button class="btn btn--primary" type="button" aria-haspopup="dialog" onclick={() => openModal({ type: "shopping-lot" })}>
+        <Plus size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter un lot</span>
+      </button>
+    {:else}
+      <button class="icon-button" type="button" aria-label="Rechercher une opération" title="Rechercher (Ctrl K)" onclick={focusOperationsSearch}>
+        <Search size={17} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      <button class="btn btn--primary" type="button" aria-haspopup="dialog" onclick={() => openModal({ type: "transaction" })}>
+        <Plus size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter une opération</span>
+      </button>
+    {/if}
   </div>
 </header>

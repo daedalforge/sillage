@@ -12,6 +12,12 @@
   import ImportModal from "./lib/components/ImportModal.svelte";
   import MonthGoalsModal from "./lib/components/MonthGoalsModal.svelte";
   import RecurrenceModal from "./lib/components/RecurrenceModal.svelte";
+  import ShoppingLotModal from "./lib/components/ShoppingLotModal.svelte";
+  import ShoppingProductDetailModal from "./lib/components/ShoppingProductDetailModal.svelte";
+  import ShoppingProductModal from "./lib/components/ShoppingProductModal.svelte";
+  import ShoppingRecipeDetailModal from "./lib/components/ShoppingRecipeDetailModal.svelte";
+  import ShoppingRecipeModal from "./lib/components/ShoppingRecipeModal.svelte";
+  import ShoppingSlotModal from "./lib/components/ShoppingSlotModal.svelte";
   import TransactionModal from "./lib/components/TransactionModal.svelte";
   import UpdateBanner from "./lib/components/UpdateBanner.svelte";
   import { app, loadApp, retryLoad } from "./lib/store.svelte";
@@ -26,6 +32,7 @@
   import ProjectionView from "./lib/views/ProjectionView.svelte";
   import RecurrencesView from "./lib/views/RecurrencesView.svelte";
   import SettingsView from "./lib/views/SettingsView.svelte";
+  import ShoppingView from "./lib/views/ShoppingView.svelte";
 
   onMount(() => {
     void loadApp();
@@ -83,6 +90,8 @@
           <InvestissementsView />
         {:else if app.view === "credits"}
           <CreditsView />
+        {:else if app.view === "shopping"}
+          <ShoppingView />
         {:else if app.view === "categories"}
           <CategoriesView />
         {:else if app.view === "settings"}
@@ -120,6 +129,22 @@
     <BudgetModal month={app.modal.month} />
   {:else if app.modal?.type === "month-goals"}
     <MonthGoalsModal month={app.modal.month} />
+  {:else if app.modal?.type === "shopping-product"}
+    <ShoppingProductModal productId={app.modal.productId} />
+  {:else if app.modal?.type === "shopping-product-detail"}
+    <ShoppingProductDetailModal productId={app.modal.productId} />
+  {:else if app.modal?.type === "shopping-lot"}
+    <ShoppingLotModal lotId={app.modal.lotId} presetProductId={app.modal.presetProductId} />
+  {:else if app.modal?.type === "shopping-recipe"}
+    <ShoppingRecipeModal recipeId={app.modal.recipeId} />
+  {:else if app.modal?.type === "shopping-recipe-detail"}
+    <ShoppingRecipeDetailModal recipeId={app.modal.recipeId} weekStart={app.modal.weekStart} />
+  {:else if app.modal?.type === "shopping-slot"}
+    <ShoppingSlotModal
+      weekStart={app.modal.weekStart}
+      dayIndex={app.modal.dayIndex}
+      meal={app.modal.meal}
+    />
   {/if}
   <Toast />
 {/if}

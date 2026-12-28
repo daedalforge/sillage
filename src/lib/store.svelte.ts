@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { VIEW_META } from "./navigation";
-import type { AppState, ModalState, ViewId } from "./types";
+import { cloneShoppingState, emptyShoppingState } from "./shopping";
+import type { AppState, ModalState, ShoppingState, ViewId } from "./types";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 
@@ -225,6 +226,18 @@ export async function handleMutation(action: () => Promise<AppState>): Promise<b
   } finally {
     app.saving = false;
   }
+}
+
+export async function updateShopping(
+  mutate: (shopping: ShoppingState) => void,
+  successMessage?: string
+): Promise<boolean> {
+  if (!app.data) return false;
+  const shopping = cloneShoppingState(app.data.shopping ?? emptyShoppingState());
+  mutate(shopping);
+  const ok = await handleMutation(() => api.saveShopping(shopping));
+  if (ok && successMessage) showToast(successMessage);
+  return ok;
 }
 
 export function closeModalAfterSuccess(): void {

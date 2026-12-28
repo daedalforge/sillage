@@ -4,8 +4,8 @@
 
 ![Vue d’ensemble de Sillage](captures/dashboard.png)
 
-Sillage est une application de bureau locale pour suivre son budget, ses comptes et son
-patrimoine. Un fichier SQLite contient toutes les données ; aucun serveur, aucun compte
+Sillage est une application de bureau locale pour suivre son budget, ses comptes, ses courses
+et son patrimoine. Un fichier SQLite contient toutes les données ; aucun serveur, aucun compte
 bancaire et aucune synchronisation ne sont nécessaires.
 
 ## Ce que fait l’application
@@ -52,6 +52,13 @@ bancaire et aucune synchronisation ne sont nécessaires.
   d’investissement ; l’application propose une recommandation qui complète d’abord l’épargne de
   précaution, puis l’investissement avec ce qui reste. Les comptes d’épargne disponibles
   mesurent la progression, sans double compte des virements récurrents.
+- **Shopping** : stock des produits du quotidien (alimentation, hygiène, maison), lots par
+  enseigne avec quantité et prix unitaire, valeur du stock, prix moyen et seuil de sécurité.
+  Le plan du mois calcule le besoin, retient le prix le plus bas connu par enseigne et le
+  compare au budget courses. Les menus hebdomadaires reposent sur des recettes maison :
+  l’application calcule les ingrédients manquants, indique quoi acheter et où au meilleur prix,
+  puis vérifie si le plan d’achats couvre déjà ces besoins. Produits, lots, recettes et menus
+  sont modifiables, avec plusieurs semaines de menus possibles.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde
@@ -258,7 +265,7 @@ src/
     domain.ts                calculs et formatage
     store.svelte.ts          état global
     components/              barre latérale, barre haute, modales, graphique, toast
-    views/                   onze vues de l’application
+    views/                   douze vues de l’application
 src-tauri/
   src/db.rs                  schéma, données de démonstration et mutations SQLite
   src/models.rs              types d’entrée et de sortie
@@ -280,6 +287,10 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 - [Fiche d’un compte](captures/account-modal.png)
 - [Éditeur de budget](captures/budget-modal.png)
 - [Réaffectation d’une catégorie](captures/category-reassignment.png)
+- [Shopping : plan du mois](captures/shopping.png)
+- [Shopping : menus et recettes](captures/shopping-menus.png)
+- [Shopping : plan d’achats](captures/shopping-plan.png)
+- [Shopping : détail d’une recette](captures/shopping-recipe.png)
 
 ## Limites connues et suites
 
@@ -294,3 +305,5 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 - Les budgets variables sont mensuels ; les reports automatiques entre mois ne sont pas gérés.
 - Les charges fixes annuelles ou trimestrielles ne sont pas encore lissées et un mois non
   enregistré suit les récurrences actuelles.
+- Le stock Shopping est saisi manuellement : aucun code-barres, aucune connexion à une enseigne
+  et aucune synchronisation des prix. Les prix retenus sont ceux des lots enregistrés.

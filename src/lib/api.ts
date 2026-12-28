@@ -14,6 +14,7 @@ import type {
   RecurrenceInput,
   ResetInput,
   SettingsInput,
+  ShoppingState,
   TransactionInput,
 } from "./types";
 
@@ -49,5 +50,7 @@ export const api = {
   setDefaultAccount: (id: number | null): Promise<AppState> =>
     invoke("set_default_account", { id }),
   resetData: (input: ResetInput): Promise<AppState> => invoke("reset_data", { input }),
+  saveShopping: (shopping: ShoppingState): Promise<AppState> =>
+    invoke("save_shopping", { shopping }),
   exportBackup: (): Promise<string> => invoke("export_backup"),
 };

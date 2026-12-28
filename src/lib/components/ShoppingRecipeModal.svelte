@@ -1,0 +1,275 @@
+<script lang="ts">
+  import { ChefHat, Plus, Trash, X } from "@lucide/svelte";
+  import { formatMoney, parseAmount } from "../domain";
+  import {
+    pluralUnit,
+    recommendation,
+  } from "../shopping";
+  import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
+  import type { RecipeKind } from "../types";
+  import BaseModal from "./BaseModal.svelte";
+
+  interface IngredientDraft {
+    key: number;
+    productId: number;
+    quantity: string;
+  }
+
+  let { recipeId }: { recipeId?: number } = $props();
+
+  const data = $derived(app.data!);
+  const shopping = $derived(data.shopping);
+  const recipe = $derived(
+    recipeId ? shopping.recipes.find((item) => item.id === recipeId) : undefined
+  );
+  const editing = $derived(Boolean(recipe));
+  const foodProducts = $derived(shopping.products.filter((item) => item.category === "food"));
+  const recipeMenus = $derived(
+    recipe ? shopping.menuSlots.filter((slot) => slot.recipeId === recipe.id).length : 0
+  );
+
+  let keySeed = 0;
+
+  function newIngredient(productId = 0, quantity = "1"): IngredientDraft {
+    keySeed += 1;
+    return { key: keySeed, productId, quantity };
+  }
+
+  let name = $state(recipe?.name ?? "");
+  let kind = $state<RecipeKind>(recipe?.kind ?? "plat");
+  let servings = $state(recipe ? String(recipe.servings) : "2");
+  let description = $state(recipe?.description ?? "");
+  let ingredients = $state<IngredientDraft[]>(
+    recipe && recipe.ingredients.length
+      ? recipe.ingredients.map((ingredient) => newIngredient(ingredient.productId, String(ingredient.quantity)))
+      : [newIngredient()]
+  );
+  let error = $state("");
+
+  const estimatedCost = $derived(
+    ingredients.reduce((total, ingredient) => {
+      if (!ingredient.productId) return total;
+      const quantity = parseAmount(ingredient.quantity);
+      const price = recommendation(shopping, ingredient.productId);
+      if (quantity === null || quantity <= 0 || !price) return total;
+      return total + quantity * price.unitPrice;
+    }, 0)
+  );
+
+  function ingredientProduct(productId: number) {
+    return shopping.products.find((item) => item.id === productId);
+  }
+
+  function addIngredient(): void {
+    const used = new Set(ingredients.map((ingredient) => ingredient.productId));
+    const candidate = foodProducts.find((item) => !used.has(item.id));
+    ingredients.push(newIngredient(candidate?.id ?? 0));
+  }
+
+  function removeIngredient(key: number): void {
+    if (ingredients.length <= 1) return;
+    ingredients = ingredients.filter((ingredient) => ingredient.key !== key);
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    error = "";
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      error = "Le nom de la recette est obligatoire.";
+      return;
+    }
+    if (shopping.recipes.some((item) => item.id !== recipeId && item.name.toLocaleLowerCase() === trimmedName.toLocaleLowerCase())) {
+      error = "Une recette porte déjà ce nom.";
+      return;
+    }
+    const parsedServings = parseAmount(servings);
+    if (parsedServings === null || parsedServings < 1 || !Number.isInteger(parsedServings)) {
+      error = "Le nombre de portions doit être un entier supérieur ou égal à 1.";
+      return;
+    }
+    if (ingredients.length === 0) {
+      error = "Ajoutez au moins un ingrédient.";
+      return;
+    }
+
+    const merged = new Map<number, number>();
+    for (const ingredient of ingredients) {
+      const product = ingredientProduct(ingredient.productId);
+      if (!product) {
+        error = "Choisissez un ingrédient pour chaque ligne.";
+        return;
+      }
+      if (product.category !== "food") {
+        error = "Les ingrédients d’une recette doivent être des produits alimentaires.";
+        return;
+      }
+      const quantity = parseAmount(ingredient.quantity);
+      if (quantity === null || quantity <= 0) {
+        error = "Chaque ingrédient doit avoir une quantité positive.";
+        return;
+      }
+      merged.set(product.id, (merged.get(product.id) ?? 0) + quantity);
+    }
+
+    const nextIngredients = [...merged.entries()].map(([productId, quantity]) => ({
+      productId,
+      quantity,
+    }));
+    const ok = await updateShopping((next) => {
+      const values = {
+        name: trimmedName,
+        kind,
+        servings: parsedServings,
+        description: description.trim(),
+        ingredients: nextIngredients,
+      };
+      if (recipeId) {
+        const target = next.recipes.find((item) => item.id === recipeId);
+        if (target) Object.assign(target, values);
+      } else {
+        const id = next.recipes.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+        next.recipes.push({ id, ...values });
+      }
+    });
+    if (!ok) return;
+    showToast(editing ? "Recette modifiée." : "Recette ajoutée.");
+    closeModal();
+  }
+
+  async function remove(): Promise<void> {
+    if (!recipe) return;
+    const message = recipeMenus
+      ? `Supprimer « ${recipe.name} » et la retirer de ${recipeMenus} ${recipeMenus > 1 ? "menus" : "menu"} ?`
+      : `Supprimer la recette « ${recipe.name} » ?`;
+    if (!window.confirm(message)) return;
+    const ok = await updateShopping((next) => {
+      next.recipes = next.recipes.filter((item) => item.id !== recipe.id);
+      next.menuSlots = next.menuSlots.filter((slot) => slot.recipeId !== recipe.id);
+    });
+    if (!ok) return;
+    showToast("Recette supprimée.");
+    closeModal();
+  }
+</script>
+
+<BaseModal labelId="shopping-recipe-modal-title" wide>
+  <form class="modal-form" onsubmit={submit}>
+    <header class="dialog-head">
+      <div>
+        <p class="eyebrow">Recette</p>
+        <h2 id="shopping-recipe-modal-title">{editing ? "Modifier la recette" : "Ajouter une recette"}</h2>
+      </div>
+      <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
+        <X size={17} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </header>
+
+    {#if foodProducts.length === 0}
+      <div class="empty-state">
+        <span class="empty-icon"><ChefHat size={17} strokeWidth={1.75} aria-hidden="true" /></span>
+        <strong>Aucun produit alimentaire</strong>
+        <span>Ajoutez un produit dans la catégorie Alimentation pour créer une recette.</span>
+        <button class="btn btn--primary btn--sm" type="button" onclick={() => openModal({ type: "shopping-product" })}>
+          <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter un produit
+        </button>
+      </div>
+    {:else}
+      <label class="field">
+        <span>Nom de la recette</span>
+        <input type="text" required maxlength="90" placeholder="Ex. Pâtes à la tomate" bind:value={name} />
+      </label>
+
+      <div class="form-grid">
+        <label class="field">
+          <span>Type</span>
+          <select bind:value={kind}>
+            <option value="plat">Plat</option>
+            <option value="dessert">Dessert</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Portions</span>
+          <span class="input-suffix">
+            <input type="text" inputmode="numeric" required bind:value={servings} aria-label="Nombre de portions" />
+            <span>parts</span>
+          </span>
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Description <em>facultatif</em></span>
+        <textarea rows="2" placeholder="Une idée simple à cuisiner cette semaine…" bind:value={description}></textarea>
+      </label>
+
+      <fieldset class="shop-recipe-ingredients">
+        <legend>Ingrédients</legend>
+        <div class="shop-recipe-ingredient-head" aria-hidden="true">
+          <span>Ingrédient</span>
+          <span>Quantité</span>
+          <span></span>
+        </div>
+        {#each ingredients as ingredient (ingredient.key)}
+          {@const product = ingredientProduct(ingredient.productId)}
+          <div class="shop-ingredient-row">
+            <label class="field">
+              <span class="sr-only">Ingrédient</span>
+              <select bind:value={ingredient.productId} aria-label="Ingrédient">
+                <option value={0} disabled>Choisir un ingrédient</option>
+                {#each foodProducts as item (item.id)}
+                  <option value={item.id}>{item.name}</option>
+                {/each}
+              </select>
+            </label>
+            <label class="field">
+              <span class="sr-only">Quantité</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  bind:value={ingredient.quantity}
+                  aria-label="Quantité de l’ingrédient"
+                />
+                <span>{product ? pluralUnit(product, parseAmount(ingredient.quantity) ?? 1) : "unité"}</span>
+              </span>
+            </label>
+            <button
+              class="icon-button"
+              type="button"
+              aria-label="Retirer cet ingrédient"
+              disabled={ingredients.length <= 1}
+              onclick={() => removeIngredient(ingredient.key)}
+            >
+              <Trash size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        {/each}
+        <button class="btn btn--soft btn--sm shop-recipe-add" type="button" onclick={addIngredient}>
+          <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter un ingrédient
+        </button>
+      </fieldset>
+
+      <div class="shop-lot-total">
+        <span>Coût estimé de la recette</span>
+        <strong>{formatMoney(estimatedCost, 2)}</strong>
+      </div>
+      <p class="form-help">Le coût utilise le prix unitaire le plus bas connu pour chaque ingrédient.</p>
+
+      {#if error}
+        <p class="form-error">{error}</p>
+      {/if}
+
+      <div class="dialog-actions">
+        {#if editing}
+          <button class="btn btn--danger" type="button" disabled={app.saving} onclick={() => void remove()}>
+            <Trash size={15} strokeWidth={1.75} aria-hidden="true" />Supprimer
+          </button>
+        {/if}
+        <button class="btn btn--outline" type="button" onclick={closeModal}>Annuler</button>
+        <button class="btn btn--primary" type="submit" disabled={app.saving}>
+          {editing ? "Enregistrer" : "Créer la recette"}
+        </button>
+      </div>
+    {/if}
+  </form>
+</BaseModal>
