@@ -284,37 +284,19 @@
           l’application y propose une recommandation.
         </p>
       </article>
+    </div>
 
-      <article class="panel settings-panel">
-        <header class="section-head">
-          <div>
-            <h2 class="section-title">Sauvegarde</h2>
-            <p class="section-sub">Une copie complète de votre base locale, au format SQLite.</p>
-          </div>
-          <button class="btn btn--outline btn--sm" type="button" disabled={app.saving} onclick={() => void exportBackup()}>
-            <Download size={15} strokeWidth={1.75} aria-hidden="true" />Exporter une sauvegarde
-          </button>
-        </header>
-        <div class="settings-row">
-          <div class="settings-row-copy">
-            <strong>Base de données</strong>
-            <span>Fichier SQLite utilisé par Sillage.</span>
-            <div class="path-box">{data.databasePath}</div>
-          </div>
-        </div>
-        <div class="settings-row">
-          <div class="settings-row-copy">
-            <strong>Dossier des sauvegardes</strong>
-            <span>Les exports sont déposés dans ce dossier avec la date et l’heure.</span>
-            <div class="path-box">{data.backupDirectory}</div>
-            {#if lastBackup}
-              <div class="path-box">{lastBackup}</div>
-            {/if}
-          </div>
-        </div>
-        <p class="settings-note">
-          La sauvegarde n’est jamais envoyée sur Internet. Conservez régulièrement une copie du fichier en lieu sûr.
+    <div class="stack">
+      <article class="panel settings-hero">
+        <p class="eyebrow">Données locales</p>
+        <h2 class="section-title">Vos finances restent ici</h2>
+        <p class="section-sub">
+          Aucun compte bancaire connecté, aucun serveur, aucune synchronisation. Sillage fonctionne avec un fichier
+          SQLite sur cet ordinateur.
         </p>
+        <div class="settings-actions">
+          <span class="status status--good"><ShieldCheck size={13} strokeWidth={1.8} aria-hidden="true" />100 % local</span>
+        </div>
       </article>
 
       <article class="panel settings-panel">
@@ -386,19 +368,37 @@
           aucune donnée financière n’est envoyée.
         </p>
       </article>
-    </div>
 
-    <div class="stack">
-      <article class="panel settings-hero">
-        <p class="eyebrow">Données locales</p>
-        <h2 class="section-title">Vos finances restent ici</h2>
-        <p class="section-sub">
-          Aucun compte bancaire connecté, aucun serveur, aucune synchronisation. Sillage fonctionne avec un fichier
-          SQLite sur cet ordinateur.
-        </p>
-        <div class="settings-actions">
-          <span class="status status--good"><ShieldCheck size={13} strokeWidth={1.8} aria-hidden="true" />100 % local</span>
+      <article class="panel settings-panel">
+        <header class="section-head">
+          <div>
+            <h2 class="section-title">Sauvegarde</h2>
+            <p class="section-sub">Une copie complète de votre base locale, au format SQLite.</p>
+          </div>
+          <button class="btn btn--outline btn--sm" type="button" disabled={app.saving} onclick={() => void exportBackup()}>
+            <Download size={15} strokeWidth={1.75} aria-hidden="true" />Exporter une sauvegarde
+          </button>
+        </header>
+        <div class="settings-row">
+          <div class="settings-row-copy">
+            <strong>Base de données</strong>
+            <span>Fichier SQLite utilisé par Sillage.</span>
+            <div class="path-box">{data.databasePath}</div>
+          </div>
         </div>
+        <div class="settings-row">
+          <div class="settings-row-copy">
+            <strong>Dossier des sauvegardes</strong>
+            <span>Les exports sont déposés dans ce dossier avec la date et l’heure.</span>
+            <div class="path-box">{data.backupDirectory}</div>
+            {#if lastBackup}
+              <div class="path-box">{lastBackup}</div>
+            {/if}
+          </div>
+        </div>
+        <p class="settings-note">
+          La sauvegarde n’est jamais envoyée sur Internet. Conservez régulièrement une copie du fichier en lieu sûr.
+        </p>
       </article>
 
       <article class="panel settings-panel">
