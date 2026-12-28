@@ -7795,3 +7795,212 @@ svg {
         animation: none;
       }
     }
+
+/* Bon de commande hebdomadaire */
+.shop-order-head {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.shop-order-head-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.shop-order-tools {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.shop-order-date {
+  min-width: 190px;
+}
+
+.shop-order-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.shop-order-input:focus-within {
+  border-color: var(--forest);
+}
+
+.shop-order-input input {
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 12.5px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+}
+
+.shop-order-period {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  flex-wrap: wrap;
+}
+
+.shop-order-period-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shop-order-period-copy strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.shop-order-period-copy span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.shop-order-period > .btn:last-child {
+  margin-left: auto;
+}
+
+.shop-order-sheet {
+  padding: 22px 24px;
+}
+
+.shop-order-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.shop-order-store {
+  padding-top: 18px;
+  margin-top: 20px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.shop-order-store-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.shop-order-store-head strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.shop-order-store-head > span {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-order-product {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shop-order-product strong {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.shop-order-product small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.shop-order-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 16px;
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.shop-order-total div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shop-order-total span {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.shop-order-total small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.shop-order-total strong {
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.shop-order-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  background: var(--surface-muted);
+  border-radius: 10px;
+}
+
+@media (max-width: 760px) {
+  .shop-order-head-top {
+    flex-direction: column;
+  }
+
+  .shop-order-tools {
+    width: 100%;
+  }
+
+  .shop-order-date {
+    flex: 1 1 200px;
+  }
+
+  .shop-order-period > .btn:last-child {
+    margin-left: 0;
+  }
+
+  .shop-order-sheet-head {
+    flex-direction: column;
+  }
+}

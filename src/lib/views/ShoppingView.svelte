@@ -7,16 +7,18 @@
   import ShoppingLots from "./ShoppingLots.svelte";
   import ShoppingMenus from "./ShoppingMenus.svelte";
   import ShoppingOverview from "./ShoppingOverview.svelte";
+  import ShoppingOrder from "./ShoppingOrder.svelte";
   import ShoppingPlan from "./ShoppingPlan.svelte";
   import ShoppingProducts from "./ShoppingProducts.svelte";
 
-  type ShoppingTab = "overview" | "products" | "lots" | "menus" | "plan";
+  type ShoppingTab = "overview" | "products" | "lots" | "menus" | "order" | "plan";
 
   const tabs: Array<{ id: ShoppingTab; label: string }> = [
     { id: "overview", label: "Vue d’ensemble" },
     { id: "products", label: "Produits" },
     { id: "lots", label: "Lots & prix" },
     { id: "menus", label: "Menus" },
+    { id: "order", label: "Bon de commande" },
     { id: "plan", label: "À acheter" },
   ];
 
@@ -125,5 +127,16 @@
     hidden={tab !== "plan"}
   >
     <ShoppingPlan {shopping} {month} />
+  </div>
+
+  <div
+    class="shop-panel"
+    id="shopping-panel-order"
+    role="tabpanel"
+    aria-labelledby="shopping-tab-order"
+    tabindex="0"
+    hidden={tab !== "order"}
+  >
+    <ShoppingOrder {shopping} today={data.today} />
   </div>
 </section>

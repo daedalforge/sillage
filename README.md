@@ -60,7 +60,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   compare au budget courses. Les menus hebdomadaires reposent sur des recettes maison :
   l’application calcule les ingrédients manquants, indique quoi acheter et où au meilleur prix,
   puis vérifie si le plan d’achats couvre déjà ces besoins. Produits, lots, recettes et menus
-  sont modifiables, avec plusieurs semaines de menus possibles.
+  sont modifiables, avec plusieurs semaines de menus possibles. Le **bon de commande
+  hebdomadaire** calcule les besoins de consommation et de menus sur exactement 7 jours à
+  partir d’une date de début (aujourd’hui par défaut, semaine glissante), puis regroupe les
+  achats par enseigne dans un seul document.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde
