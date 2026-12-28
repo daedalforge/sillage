@@ -1850,7 +1850,7 @@ svg {
 .budget-item,
 .budget-total {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 116px 64px 28px;
+  grid-template-columns: minmax(0, 1fr) 116px 64px;
   column-gap: 12px;
   align-items: center;
 }
@@ -4304,7 +4304,7 @@ svg {
   .budget-table-head,
   .budget-item,
   .budget-total {
-    grid-template-columns: minmax(0, 1fr) 96px 56px 26px;
+    grid-template-columns: minmax(0, 1fr) 96px 56px;
     column-gap: 8px;
   }
 

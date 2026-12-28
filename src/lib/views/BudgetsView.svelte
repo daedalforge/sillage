@@ -3,7 +3,6 @@
     CalendarDays,
     CircleCheck,
     Copy,
-    Pencil,
     SlidersHorizontal,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
@@ -473,7 +472,6 @@
               <span>Catégorie</span>
               <span>Dépensé / budget</span>
               <span>Reste</span>
-              <span></span>
             </div>
             {#if trackedRows.length === 0}
               <p class="empty-inline">Aucune catégorie budgétée pour ce mois.</p>
@@ -491,9 +489,6 @@
                       {formatMoney(row.remaining)}
                     {/if}
                   </div>
-                  <button class="icon-button icon-button--tiny" type="button" aria-label={`Ajuster le budget de ${row.category.name}`} onclick={openBudgetEditor}>
-                    <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
-                  </button>
                   <div class="budget-item-bar">
                     <div class="meter meter--thin" aria-hidden="true">
                       <span class:is-over={row.over} style={`width: ${Math.min(100, row.percent)}%`}></span>
@@ -515,7 +510,6 @@
                   {formatMoney(summary.remaining)}
                 {/if}
               </div>
-              <span></span>
             </div>
           </div>
         </article>
