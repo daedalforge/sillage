@@ -920,6 +920,7 @@ describe("pré-calcul et budget variable", () => {
 
   it("calcule le solde bancaire d’avant les transactions du mois", () => {
     const state = previewState();
+    state.envelopes = [];
     state.accounts = [
       {
         id: 1,
@@ -972,6 +973,45 @@ describe("pré-calcul et budget variable", () => {
     expect(openingBankDeficit(state, "2026-12")).toBe(250);
   });
 
+  it("déduit les provisions du solde bancaire au début du mois", () => {
+    const state = previewState();
+    state.accounts = [
+      {
+        id: 1,
+        name: "Courant",
+        kind: "checking",
+        provider: "Banque",
+        balance: 1000,
+        initialBalance: 1000,
+        note: "",
+      },
+    ];
+    state.transactions = [];
+    state.envelopes = [
+      {
+        id: 1,
+        name: "Impôt",
+        kind: "provision",
+        provider: "",
+        contributions: 1200,
+        accountId: 1,
+        supports: [
+          {
+            id: 1,
+            envelopeId: 1,
+            name: "Liquidités",
+            value: 1200,
+            color: "#c9d8cc",
+            isCash: true,
+          },
+        ],
+      },
+    ];
+
+    expect(openingBankBalance(state, "2026-12")).toBe(-200);
+    expect(openingBankDeficit(state, "2026-12")).toBe(200);
+  });
+
   it("n’ajoute pas un solde bancaire positif au reste à vivre", () => {
     const state = previewState();
     state.accounts = [
@@ -986,7 +1026,7 @@ describe("pré-calcul et budget variable", () => {
       },
     ];
 
-    expect(openingBankBalance(state, "2026-12")).toBe(2000);
+    expect(openingBankBalance(state, "2026-12")).toBe(1900);
     expect(openingBankDeficit(state, "2026-12")).toBe(0);
     const summary = budgetSummary(state, "2026-12");
     expect(summary.openingBankDeficit).toBe(0);
@@ -1009,11 +1049,11 @@ describe("pré-calcul et budget variable", () => {
 
     const forecast = budgetForecast(state, "2026-12");
     const summary = budgetSummary(state, "2026-12");
-    expect(forecast.openingBankBalance).toBe(-300);
-    expect(forecast.openingBankDeficit).toBe(300);
-    expect(forecast.disposable).toBe(250);
-    expect(summary.openingBankDeficit).toBe(300);
-    expect(summary.disposable).toBe(250);
+    expect(forecast.openingBankBalance).toBe(-400);
+    expect(forecast.openingBankDeficit).toBe(400);
+    expect(forecast.disposable).toBe(150);
+    expect(summary.openingBankDeficit).toBe(400);
+    expect(summary.disposable).toBe(150);
     expect(summary.goals.emergencyMonthlyExpenses).toBe(1150);
   });
 

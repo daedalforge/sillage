@@ -1226,15 +1226,16 @@ export function accountBalanceOnDate(
 }
 
 /**
- * Solde des comptes bancaires (comptes courants uniquement, hors livrets et
- * espèces) à la fin du jour précédant le premier jour du mois.
+ * Solde disponible des comptes bancaires (comptes courants uniquement, hors
+ * livrets et espèces), provisions exclues, à la fin du jour précédant le
+ * premier jour du mois.
  */
 export function openingBankBalance(state: AppState, month: string): number {
   const openingDate = addDaysIso(`${month}-01`, -1);
   return round2(
     state.accounts
       .filter((account) => account.kind === "checking")
-      .reduce((total, account) => total + accountBalanceOnDate(state, account, openingDate), 0)
+      .reduce((total, account) => total + accountAvailableOnDate(state, account, openingDate), 0)
   );
 }
 

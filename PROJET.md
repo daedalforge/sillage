@@ -64,10 +64,10 @@ financière. Il peut être changé avant le développement.
 - Les prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des
   revenus bruts avant le reste à vivre : ils ne sont ni des charges fixes ni des dépenses
   variables.
-- Le solde total des comptes bancaires (comptes courants uniquement, hors livrets et espèces)
-  est observé avant les premières opérations du mois. S’il est négatif, le découvert est déduit
-  du reste à vivre avant les objectifs et le budget variable ; un solde positif n’est pas
-  ajouté.
+- Le solde disponible total des comptes bancaires (comptes courants uniquement, hors livrets et
+  espèces), provisions exclues, est observé avant les premières opérations du mois. S’il est
+  négatif, le découvert est déduit du reste à vivre avant les objectifs et le budget variable ;
+  un solde positif n’est pas ajouté.
 - Une catégorie utilisée uniquement par des remboursements de crédit est une charge fixe : elle
   ne porte pas de budget variable. Une catégorie mixte (crédit et dépenses courantes) reste
   budgétable.

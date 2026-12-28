@@ -415,8 +415,9 @@
           {/if}
           {#if forecast.openingBankDeficit > 0}
             <p class="budget-preview-note">
-              Le découvert des comptes bancaires au début du mois
-              ({formatMoney(forecast.openingBankDeficit)}) est déduit du reste à vivre.
+              Le solde disponible des comptes bancaires (provisions exclues) est négatif de
+              {formatMoney(forecast.openingBankDeficit)} au début du mois : ce découvert est
+              déduit du reste à vivre.
             </p>
           {/if}
 

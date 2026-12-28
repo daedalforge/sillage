@@ -37,8 +37,9 @@ bancaire et aucune synchronisation ne sont nécessaires.
   ils ne sont ni des charges fixes ni des dépenses variables. Une catégorie utilisée uniquement
   par des remboursements de crédit est une charge fixe : elle ne porte pas de budget variable.
   Le découvert total des comptes bancaires (comptes courants uniquement, hors livrets et
-  espèces) au début du mois, avant ses premières opérations, est également déduit du reste à
-  vivre ; un solde positif n’augmente pas le budget.
+  espèces), calculé sur leur solde disponible provisions exclues au début du mois, avant ses
+  premières opérations, est également déduit du reste à vivre ; un solde positif n’augmente
+  pas le budget.
   Les anciens budgets, qui mélangeaient charges fixes, dépenses variables récurrentes et
   dépenses variables, sont convertis à l’affichage ; un enregistrement fige la nouvelle
   répartition.
