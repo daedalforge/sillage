@@ -425,6 +425,31 @@ export function monthMenuDemand(
   return plannedMenuDemand(state, `${month}-01`, `${month}-${lastDay}`);
 }
 
+/**
+ * Jours calendaires couverts par les repas prévus du mois : du premier au
+ * dernier jour portant un créneau « À venir » dont la recette existe encore,
+ * bornes incluses. Permet de calculer une consommation moyenne quotidienne
+ * sans supposer que le plan couvre tout le mois.
+ */
+export function monthMenuPlanDays(state: ShoppingState, month: string): number {
+  const monthStart = `${month}-01`;
+  const lastDay = String(daysInMonth(month)).padStart(2, "0");
+  const monthEnd = `${month}-${lastDay}`;
+  let first: string | null = null;
+  let last: string | null = null;
+  for (const slot of state.menuSlots) {
+    if (slot.status !== "planned") continue;
+    if (!recipeById(state, slot.recipeId)) continue;
+    const date = addDaysIso(slot.weekStart, slot.dayIndex);
+    if (date < monthStart || date > monthEnd) continue;
+    if (first === null || date < first) first = date;
+    if (last === null || date > last) last = date;
+  }
+  if (first === null || last === null) return 0;
+  const elapsed = parseDate(last).getTime() - parseDate(first).getTime();
+  return Math.round(elapsed / 86_400_000) + 1;
+}
+
 export function needOf(
   state: ShoppingState,
   product: ShoppingProduct,
@@ -529,11 +554,14 @@ export function coverageLabel(
   if (demand <= 0) return "—";
   const stock = stockOf(state, product.id);
   if (stock <= 0) return "0 jour";
-  const days = Math.round((stock / demand) * 30);
+  const planDays = monthMenuPlanDays(state, month);
+  if (planDays <= 0) return "—";
+  const days = (stock * planDays) / demand;
   if (days >= 90) {
     return `≈ ${formatQuantity(Math.round((days / 30) * 10) / 10)} mois`;
   }
-  return `≈ ${days} jour${days > 1 ? "s" : ""}`;
+  const rounded = days >= 10 ? Math.round(days) : Math.round(days * 10) / 10;
+  return `≈ ${formatQuantity(rounded)} jour${rounded > 1 ? "s" : ""}`;
 }
 
 function overrideFor(

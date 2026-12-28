@@ -221,7 +221,7 @@ describe("shopping stock and prices", () => {
       label: "À acheter",
     });
     expect(averageUnitPrice(shopping, 6)).toBeNull();
-    expect(coverageLabel(shopping, cafe, "2027-01")).toBe("≈ 10 jours");
+    expect(coverageLabel(shopping, cafe, "2027-01")).toBe("≈ 1 jour");
     expect(coverageLabel(shopping, shopping.products[4], "2026-12")).toBe("—");
     expect(shoppingStats(shopping, "2026-12")).toEqual({
       productCount: 6,
@@ -232,6 +232,29 @@ describe("shopping stock and prices", () => {
     expect(shoppingStats(shopping, "2027-01").toBuyCount).toBe(2);
     expect(monthMenuDemand(shopping, "2026-12").get(2)).toBe(4);
     expect(monthMenuDemand(shopping, "2027-01").get(2)).toBe(3);
+  });
+
+  it("calcule la couverture sur les jours réellement couverts par le plan du mois", () => {
+    const shopping = state();
+    const chou = product({
+      id: 1,
+      name: "Chou vert",
+      unit: "kg",
+      unitPlural: "kg",
+    });
+    shopping.products[0] = chou;
+    shopping.lots[0].quantity = 0.46;
+    shopping.recipes[1].ingredients = [{ productId: 1, quantity: 0.05 }];
+    shopping.menuSlots = [
+      slot(4, 2, "lunch"),
+      slot(4, 2, "dinner"),
+      slot(5, 2, "lunch"),
+      slot(5, 2, "dinner"),
+      slot(6, 2, "lunch"),
+      slot(6, 2, "dinner"),
+    ];
+    expect(monthMenuDemand(shopping, "2027-01").get(1)).toBeCloseTo(0.3);
+    expect(coverageLabel(shopping, chou, "2027-01")).toBe("≈ 4,6 jours");
   });
 
   it("calcule le besoin du mois à partir des seuls repas prévus dans les menus", () => {
