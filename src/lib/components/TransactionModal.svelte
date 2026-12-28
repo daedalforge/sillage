@@ -8,11 +8,13 @@
     envelopeKindLabel,
     formatMoney,
     formatNumber,
+    isRecurringTransaction,
     labelSuggestions,
     parseAmount,
+    recurrencePresetFromTransaction,
   } from "../domain";
   import type { LabelSuggestion } from "../domain";
-  import { app, closeModal, handleMutation, navigate, showToast } from "../store.svelte";
+  import { app, closeModal, handleMutation, navigate, openModal, showToast } from "../store.svelte";
   import type {
     Transaction,
     TransactionInput,
@@ -400,6 +402,19 @@
       </p>
     {:else}
       <p class="form-help">Une opération qui revient ? Elle se gère dans les récurrences.</p>
+      {#if transaction && !isRecurringTransaction(transaction)}
+        <button
+          class="link-button"
+          type="button"
+          onclick={() =>
+            openModal({
+              type: "recurrence",
+              preset: recurrencePresetFromTransaction(transaction),
+            })}
+        >
+          Créer une récurrence avec les champs de cette opération
+        </button>
+      {/if}
     {/if}
     <button class="link-button" type="button" onclick={() => navigate("recurrences")}>
       Ouvrir les récurrences

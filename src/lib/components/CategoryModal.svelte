@@ -26,6 +26,7 @@
   let name = $state(category?.name ?? "");
   let kind = $state<CategoryKind>(category?.kind ?? presetKind ?? "expense");
   let color = $state(category?.color ?? (kind === "expense" ? "#5f8c53" : "#27745a"));
+  let withholding = $state(category?.withholding ?? false);
   let reassignTo = $state("");
   let error = $state("");
 
@@ -36,6 +37,7 @@
   function selectKind(next: CategoryKind): void {
     if (usedCount > 0 || kind === next) return;
     kind = next;
+    if (next === "income") withholding = false;
     if (!category) color = next === "expense" ? "#5f8c53" : "#27745a";
   }
 
@@ -52,6 +54,7 @@
         name: name.trim(),
         kind,
         color,
+        withholding: kind === "expense" && withholding,
       })
     );
     if (!ok) return;
@@ -120,6 +123,36 @@
         <span class="color-preview"><i class="cat-dot" style={`--cat:${color}`}></i>{color}</span>
       </span>
     </label>
+
+    {#if kind === "expense"}
+      <fieldset class="type-switch type-switch--spaced" aria-describedby="category-withholding-help">
+        <legend class="sr-only">Traitement de la catégorie de dépense</legend>
+        <label class="type-option">
+          <input
+            type="radio"
+            name="category-withholding"
+            value="variable"
+            checked={!withholding}
+            onchange={() => (withholding = false)}
+          />
+          <span>Dépense variable</span>
+        </label>
+        <label class="type-option">
+          <input
+            type="radio"
+            name="category-withholding"
+            value="withholding"
+            checked={withholding}
+            onchange={() => (withholding = true)}
+          />
+          <span>Prélèvement sur revenu</span>
+        </label>
+      </fieldset>
+      <p class="form-help" id="category-withholding-help">
+        Un prélèvement sur revenu (cotisations sociales, retenue à la source…) est déduit de vos
+        revenus bruts. Il n’entre ni dans les charges fixes ni dans le budget variable.
+      </p>
+    {/if}
 
     {#if usedCount > 0}
       <p class="form-help">

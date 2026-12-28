@@ -20,11 +20,15 @@ bancaire et aucune synchronisation ne sont nécessaires.
   facultative. Les échéances sont confirmées dans la vue avant d’être inscrites dans le journal ;
   une récurrence peut être mise en pause, modifiée ou supprimée sans toucher aux opérations déjà
   enregistrées. Une dépense récurrente peut être marquée comme charge fixe ou dépense variable
-  pour le calcul du reste à vivre et la séparation du budget variable.
+  pour le calcul du reste à vivre et la séparation du budget variable. Une récurrence peut
+  aussi être créée directement depuis une opération déjà saisie : ses champs sont repris et
+  l’opération d’origine y est rattachée sans être dupliquée.
 - **Budgets** : budget variable par catégorie, dépenses variables, reste à dépenser,
   dépassements, préparation du mois suivant, reprise du mois précédent. Les charges fixes
   récurrentes, les crédits, l’épargne automatique et les provisions sont pré-calculés à partir
   des récurrences et des crédits pour donner le reste à vivre et la marge non affectée. Les
+  prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des revenus
+  bruts avant ce calcul : ils ne sont ni des charges fixes ni des dépenses variables. Les
   anciens budgets, qui mélangeaient charges fixes et dépenses variables, sont convertis à
   l’affichage ; un enregistrement fige la nouvelle répartition.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
@@ -42,8 +46,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   ils sont réservés sur un compte et comptent dans le patrimoine sans compter comme
   investissements.
 - **Crédits** : capital restant dû, mensualités, taux, fin de crédit et échéancier.
-- **Catégories** : dépenses et revenus, couleur, usage et budget variable. Une catégorie utilisée
-  peut être supprimée en réaffectant ses opérations et ses budgets.
+- **Catégories** : dépenses et revenus, couleur, usage et budget variable. Une catégorie de
+  dépense peut être marquée comme prélèvement sur revenu pour être déduite du brut plutôt que
+  budgétée. Une catégorie utilisée peut être supprimée en réaffectant ses opérations et ses
+  budgets.
 - **Réglages** : nom du profil, chemins locaux, export de sauvegarde, rechargement de la
   démonstration ou remise à zéro.
 - **Mises à jour** : Sillage vérifie les nouvelles versions sur GitHub Releases. Si une mise à

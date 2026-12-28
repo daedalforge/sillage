@@ -7,6 +7,7 @@ pub struct Category {
     pub name: String,
     pub kind: String,
     pub color: String,
+    pub withholding: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +181,8 @@ pub struct CategoryInput {
     pub name: String,
     pub kind: String,
     pub color: String,
+    #[serde(default)]
+    pub withholding: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -295,6 +298,8 @@ pub struct RecurrenceInput {
     pub active: bool,
     #[serde(default = "default_true")]
     pub fixed: bool,
+    #[serde(default)]
+    pub source_transaction_id: Option<i64>,
 }
 
 fn default_true() -> bool {

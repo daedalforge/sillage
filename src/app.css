@@ -1647,6 +1647,66 @@ svg {
   max-width: 62ch;
 }
 
+.budget-waterfall {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.budget-waterfall-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.budget-waterfall-row:last-child {
+  border-bottom: 0;
+}
+
+.budget-waterfall-row span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.budget-waterfall-row strong {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.budget-waterfall-row--subtotal {
+  border-top: 1px solid var(--line);
+  margin-top: -1px;
+}
+
+.budget-waterfall-row--subtotal span,
+.budget-waterfall-row--subtotal strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.budget-waterfall-row--total {
+  border-top: 1px solid var(--line);
+  margin-top: -1px;
+}
+
+.budget-waterfall-row--total span,
+.budget-waterfall-row--total strong {
+  color: var(--forest);
+  font-weight: 600;
+}
+
+.budget-waterfall-row--total strong.text-danger {
+  color: var(--negative);
+}
+
 .budget-preview-equation {
   display: flex;
   flex-wrap: wrap;
@@ -4630,7 +4690,7 @@ svg {
 
 .budget-form-facts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 12px;
   padding-top: 14px;
   margin-top: 16px;
@@ -4969,7 +5029,17 @@ svg {
 
 .operations-table th:nth-child(6),
 .operations-table td:nth-child(6) {
-  width: 36px;
+  width: 72px;
+}
+
+.operations-table .op-actions.operation-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  width: auto;
+  padding-left: 4px;
+  white-space: nowrap;
 }
 
 .form-help {

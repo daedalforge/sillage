@@ -102,7 +102,7 @@
   {#if app.modal?.type === "transaction"}
     <TransactionModal transaction={app.modal.transaction} preset={app.modal.preset} />
   {:else if app.modal?.type === "recurrence"}
-    <RecurrenceModal recurrence={app.modal.recurrence} />
+    <RecurrenceModal recurrence={app.modal.recurrence} preset={app.modal.preset} />
   {:else if app.modal?.type === "category"}
     <CategoryModal category={app.modal.category} presetKind={app.modal.presetKind} />
   {:else if app.modal?.type === "account"}

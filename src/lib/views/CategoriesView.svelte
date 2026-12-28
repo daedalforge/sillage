@@ -19,6 +19,9 @@
   const expenseCategories = $derived(categoriesOf(data, "expense"));
   const incomeCategories = $derived(categoriesOf(data, "income"));
   const budgetMap = $derived(new Map(summary.rows.map((row) => [row.category.id, row.budget])));
+  const withholdingMap = $derived(
+    new Map(summary.withholdingRows.map((row) => [row.category.id, row.amount]))
+  );
   const expenseCount = $derived((categoryId: number) => transactions.filter((transaction) => transaction.kind === "expense" && transaction.categoryId === categoryId).length);
   const incomeCount = $derived((categoryId: number) => transactions.filter((transaction) => transaction.kind === "income" && transaction.categoryId === categoryId).length);
   const incomeSum = $derived((categoryId: number) =>
@@ -43,7 +46,10 @@
         <div>
           <p class="eyebrow">Dépenses</p>
           <h2 class="section-title">{expenseCategories.length} {plural(expenseCategories.length, "catégorie", "catégories")}</h2>
-          <p class="section-sub">{formatMoney(summary.totalBudget)} de budget variable ce mois-ci.</p>
+          <p class="section-sub">
+            {formatMoney(summary.totalBudget)} de budget variable{#if summary.withholdingTotal > 0},
+              {formatMoney(summary.withholdingTotal)} de prélèvements sur revenu{/if} ce mois-ci.
+          </p>
         </div>
         <button class="btn btn--soft btn--sm" type="button" onclick={() => addCategory("expense")}>
           <Plus size={15} strokeWidth={1.75} aria-hidden="true" />Catégorie
@@ -55,7 +61,13 @@
           <div class="category-row">
             <i class="cat-dot" style={`--cat:${category.color}`}></i>
             <div class="category-main"><strong>{category.name}</strong><span>{countLabel(count)}</span></div>
-            <div class="category-figure"><strong>{formatMoney(budgetMap.get(category.id) || 0)}</strong><span>budget variable</span></div>
+            <div class="category-figure">
+              {#if category.withholding}
+                <strong>{formatMoney(withholdingMap.get(category.id) || 0)}</strong><span>prélèvement sur revenu</span>
+              {:else}
+                <strong>{formatMoney(budgetMap.get(category.id) || 0)}</strong><span>budget variable</span>
+              {/if}
+            </div>
             <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier la catégorie ${category.name}`} onclick={() => openModal({ type: "category", category })}>
               <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -96,6 +108,7 @@
         <h2 class="section-title">Des catégories simples, mais solides</h2>
         <ul class="help-list">
           <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Un budget variable se règle sur chaque catégorie de dépense ; les charges fixes viennent des récurrences.</span></li>
+          <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Un prélèvement sur revenu (cotisations sociales, retenue à la source) est déduit du brut : il reste hors charges fixes et hors budget variable.</span></li>
           <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Les catégories de revenus comptent les entrées et ne portent pas de budget variable.</span></li>
           <li><Check size={14} strokeWidth={2} aria-hidden="true" /><span>Une catégorie utilisée peut être supprimée en réaffectant ses opérations et ses budgets.</span></li>
         </ul>

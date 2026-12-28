@@ -54,9 +54,15 @@
     [
       {
         key: "income",
-        title: "Revenus récurrents",
+        title: forecast.withholdingTotal > 0 ? "Revenus bruts récurrents" : "Revenus récurrents",
         total: forecast.incomeTotal,
         lines: forecast.incomeLines,
+      },
+      {
+        key: "withholding",
+        title: "Prélèvements sur revenu",
+        total: forecast.withholdingTotal,
+        lines: forecast.withholdingLines,
       },
       {
         key: "fixed",
@@ -98,7 +104,12 @@
       expectedIncome: source.referenceIncome,
       lines: source.rows
         .filter((row) => row.budget > 0)
-        .map((row) => ({ categoryId: row.category.id, amount: row.budget })),
+        .map((row) => ({ categoryId: row.category.id, amount: row.budget }))
+        .concat(
+          source.withholdingRows
+            .filter((row) => row.amount > 0)
+            .map((row) => ({ categoryId: row.category.id, amount: row.amount }))
+        ),
     };
   }
 
@@ -224,32 +235,50 @@
         <article class="panel budget-preview-panel" aria-labelledby="budget-preview-title">
           <header class="budget-preview-head">
             <div>
-              <p class="eyebrow">Charges fixes</p>
-              <h2 id="budget-preview-title" class="section-title">Charges fixes et reste à vivre</h2>
+              <p class="eyebrow">
+                {forecast.withholdingTotal > 0 ? "Budget du mois" : "Charges fixes"}
+              </p>
+              <h2 id="budget-preview-title" class="section-title">
+                {forecast.withholdingTotal > 0
+                  ? "Du brut au reste à vivre"
+                  : "Charges fixes et reste à vivre"}
+              </h2>
               <p class="section-sub">
-                Charges fixes, épargne et provisions calculées depuis vos récurrences et vos
-                crédits. Le budget variable se répartit à partir de ce reste à vivre.
+                {#if forecast.withholdingTotal > 0}
+                  Revenus bruts, prélèvements, charges fixes, épargne et provisions : le détail de
+                  ce qui reste à vivre.
+                {:else}
+                  Charges fixes, épargne et provisions calculées depuis vos récurrences et vos
+                  crédits. Le budget variable se répartit à partir de ce reste à vivre.
+                {/if}
               </p>
             </div>
           </header>
 
-          <div class="budget-preview-equation">
-            <div class="equation-term">
-              <span>Revenus pris en compte</span>
+          <div class="budget-waterfall">
+            <div class="budget-waterfall-row">
+              <span>Revenus {forecast.withholdingTotal > 0 ? "bruts" : "pris en compte"}</span>
               <strong>{formatMoney(forecast.referenceIncome)}</strong>
             </div>
-            <span class="equation-op" aria-hidden="true">−</span>
-            <div class="equation-term">
+            {#if forecast.withholdingTotal > 0}
+              <div class="budget-waterfall-row">
+                <span>Prélèvements sur revenu</span>
+                <strong>−{formatMoney(forecast.withholdingTotal)}</strong>
+              </div>
+              <div class="budget-waterfall-row budget-waterfall-row--subtotal">
+                <span>Revenus nets</span>
+                <strong>{formatMoney(forecast.netIncome)}</strong>
+              </div>
+            {/if}
+            <div class="budget-waterfall-row">
               <span>Charges fixes</span>
-              <strong>{formatMoney(forecast.fixedTotal)}</strong>
+              <strong>{forecast.fixedTotal > 0 ? `−${formatMoney(forecast.fixedTotal)}` : formatMoney(0)}</strong>
             </div>
-            <span class="equation-op" aria-hidden="true">−</span>
-            <div class="equation-term">
+            <div class="budget-waterfall-row">
               <span>Épargne et provisions</span>
-              <strong>{formatMoney(savedTotal)}</strong>
+              <strong>{savedTotal > 0 ? `−${formatMoney(savedTotal)}` : formatMoney(0)}</strong>
             </div>
-            <span class="equation-op" aria-hidden="true">=</span>
-            <div class="equation-term budget-preview-total">
+            <div class="budget-waterfall-row budget-waterfall-row--total">
               <span>Reste à vivre</span>
               <strong class:text-danger={forecast.disposable < 0}>
                 {formatMoney(forecast.disposable)}
@@ -257,6 +286,13 @@
             </div>
           </div>
 
+          {#if forecast.withholdingTotal > 0}
+            <p class="budget-preview-note">
+              Les prélèvements sur revenu sont des charges obligatoires déduites de vos revenus
+              bruts avant le calcul du reste à vivre. Ce ne sont ni des charges fixes récurrentes
+              ni des dépenses variables à budgéter.
+            </p>
+          {/if}
           {#if forecast.incomeSource === "plan"}
             {#if forecast.incomeTotal > 0 && forecast.expectedIncome !== forecast.incomeTotal}
               <p class="budget-preview-note">
@@ -322,7 +358,10 @@
           <header class="section-head">
             <div>
               <h2 class="section-title">Dépenses variables par catégorie</h2>
-              <p class="section-sub">{trackedRows.length} catégories suivies ce mois-ci.</p>
+              <p class="section-sub">
+                {trackedRows.length} catégories suivies ce mois-ci.{#if summary.withholdingTotal > 0}{" "}
+                  Les prélèvements sur revenu et les charges fixes sont exclus de ce budget variable.{/if}
+              </p>
             </div>
           </header>
           <div class="budget-table">
@@ -388,7 +427,11 @@
             Le budget variable de {nextMonthName.toLowerCase()} est déjà défini.
           </p>
           <div class="next-month-rows">
-            <div><span>Revenus pris en compte</span><strong>{formatMoney(nextSummary.referenceIncome)}</strong></div>
+            <div><span>Revenus {nextSummary.withholdingTotal > 0 ? "bruts" : "pris en compte"}</span><strong>{formatMoney(nextSummary.referenceIncome)}</strong></div>
+            {#if nextSummary.withholdingTotal > 0}
+              <div><span>Prélèvements sur revenu</span><strong>−{formatMoney(nextSummary.withholdingTotal)}</strong></div>
+              <div><span>Revenus nets</span><strong>{formatMoney(nextSummary.netIncome)}</strong></div>
+            {/if}
             <div><span>Reste à vivre</span><strong>{formatMoney(nextSummary.disposable)}</strong></div>
             <div><span>Budget variable prévu</span><strong>{formatMoney(nextSummary.totalBudget)}</strong></div>
             <div class="next-month-total"><span>Marge prévue</span><strong>{formatMoney(nextSummary.margin)}</strong></div>
@@ -405,7 +448,7 @@
             {/if}
           </p>
           <div class="next-month-rows">
-            <div><span>Revenus repris</span><strong>{formatMoney(summary.referenceIncome)}</strong></div>
+            <div><span>Revenus {summary.withholdingTotal > 0 ? "nets" : ""} repris</span><strong>{formatMoney(summary.netIncome)}</strong></div>
             <div><span>Budget variable repris</span><strong>{formatMoney(summary.totalBudget)}</strong></div>
             <div class="next-month-total"><span>Marge estimée</span><strong>{formatMoney(summary.margin)}</strong></div>
           </div>

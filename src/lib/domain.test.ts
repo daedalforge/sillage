@@ -21,6 +21,7 @@ import {
   getProjection,
   investmentEnvelopes,
   isDefaultCashAccount,
+  isRecurringTransaction,
   labelSuggestions,
   monthShift,
   netWorth,
@@ -28,6 +29,7 @@ import {
   parseAmount,
   provisionEnvelopes,
   recurrenceDatesInMonth,
+  recurrencePresetFromTransaction,
   pendingRecurrences,
   recurrenceStatus,
   totalCashBalanceOnDate,
@@ -84,9 +86,9 @@ function recurrence(overrides: Partial<Recurrence>): Recurrence {
 function demoState(): AppState {
   return {
     categories: [
-      { id: 1, name: "Alimentation", kind: "expense", color: "#5f8c53" },
-      { id: 2, name: "Loisirs", kind: "expense", color: "#a25e85" },
-      { id: 3, name: "Salaire", kind: "income", color: "#27745a" },
+      { id: 1, name: "Alimentation", kind: "expense", color: "#5f8c53", withholding: false },
+      { id: 2, name: "Loisirs", kind: "expense", color: "#a25e85", withholding: false },
+      { id: 3, name: "Salaire", kind: "income", color: "#27745a", withholding: false },
     ],
     accounts: [
       {
@@ -244,6 +246,12 @@ describe("opérations", () => {
     expect(transactionAccountLabel(state, transaction({ kind: "transfer", toEnvelopeId: 1 }))).toBe(
       "Compte courant → PEA"
     );
+  });
+
+  it("reconnaît une opération récurrente par son marqueur ou sa récurrence", () => {
+    expect(isRecurringTransaction(transaction({ recurring: true }))).toBe(true);
+    expect(isRecurringTransaction(transaction({ recurrenceId: 4 }))).toBe(true);
+    expect(isRecurringTransaction(transaction({}))).toBe(false);
   });
 });
 
@@ -870,6 +878,65 @@ describe("pré-calcul et budget variable", () => {
     expect(summary.totalSpent).toBe(40);
     expect(summary.rows.find((row) => row.category.id === 2)?.spent).toBe(40);
   });
+
+  it("déduit les prélèvements sur revenu du brut sans les budgéter", () => {
+    const state = previewState();
+    state.categories.push({
+      id: 9,
+      name: "Social contributions",
+      kind: "expense",
+      color: "#c06a55",
+      withholding: true,
+    });
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2000, fixedIncluded: false }];
+    state.transactions = [
+      transaction({
+        id: 20,
+        date: "2026-12-01",
+        label: "Cotisations",
+        amount: 300,
+        categoryId: 9,
+      }),
+    ];
+    state.budgets = [
+      { month: "2026-12", categoryId: 9, amount: 300 },
+      { month: "2026-12", categoryId: 2, amount: 100 },
+    ];
+
+    const forecast = budgetForecast(state, "2026-12");
+    expect(forecast.withholdingTotal).toBe(300);
+    expect(forecast.netIncome).toBe(1700);
+    expect(forecast.disposable).toBe(450);
+    expect(forecast.incomeLines.length).toBeGreaterThan(0);
+
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.withholdingTotal).toBe(300);
+    expect(summary.withholdingRows).toMatchObject([
+      { category: { id: 9 }, amount: 300, spent: 300 },
+    ]);
+    expect(summary.netIncome).toBe(1700);
+    expect(summary.rows.some((row) => row.category.id === 9)).toBe(false);
+    expect(summary.totalBudget).toBe(100);
+    expect(summary.totalSpent).toBe(0);
+  });
+
+  it("anticipe le prélèvement budgété quand rien n’est encore payé", () => {
+    const state = previewState();
+    state.categories.push({
+      id: 9,
+      name: "Social contributions",
+      kind: "expense",
+      color: "#c06a55",
+      withholding: true,
+    });
+    state.monthPlans = [{ month: "2027-01", expectedIncome: 2000, fixedIncluded: false }];
+    state.budgets = [{ month: "2027-01", categoryId: 9, amount: 250 }];
+
+    const forecast = budgetForecast(state, "2027-01");
+    expect(forecast.withholdingTotal).toBe(250);
+    expect(forecast.netIncome).toBe(1750);
+    expect(forecast.disposable).toBe(500);
+  });
 });
 
 describe("crédits", () => {
@@ -918,9 +985,56 @@ describe("projection", () => {
     expect(summary.totalBudget).toBe(350);
     expect(getProjection(state, "realiste").savingsMonthly).toBe(350);
   });
+
+  it("déduit les prélèvements sur revenu de l’épargne projetée", () => {
+    const state = demoState();
+    state.categories.push({
+      id: 9,
+      name: "Social contributions",
+      kind: "expense",
+      color: "#c06a55",
+      withholding: true,
+    });
+    state.transactions.push(
+      transaction({
+        id: 10,
+        date: "2026-12-01",
+        label: "Cotisations",
+        amount: 200,
+        categoryId: 9,
+      })
+    );
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.netIncome).toBe(800);
+    expect(getProjection(state, "realiste").savingsMonthly).toBe(450);
+  });
 });
 
 describe("récurrences", () => {
+  it("reprend tous les champs d’une opération pour créer une récurrence", () => {
+    const source = transaction({
+      id: 42,
+      date: "2026-12-05",
+      label: "Loyer",
+      amount: 840,
+      categoryId: 2,
+      accountId: 1,
+      note: "Chaque mois",
+    });
+    expect(recurrencePresetFromTransaction(source)).toMatchObject({
+      label: "Loyer",
+      amount: 840,
+      kind: "expense",
+      categoryId: 2,
+      accountId: 1,
+      note: "Chaque mois",
+      frequency: "monthly",
+      nextDate: "2027-01-05",
+      sourceTransactionId: 42,
+      fixed: true,
+    });
+  });
+
   it("avance une échéance selon son rythme", () => {
     expect(advanceRecurrenceDate("2026-12-05", "weekly")).toBe("2026-12-12");
     expect(advanceRecurrenceDate("2026-01-31", "monthly")).toBe("2026-02-28");

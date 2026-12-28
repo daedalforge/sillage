@@ -30,18 +30,32 @@
   );
   const budgetMap = new Map(summary.rows.map((row) => [row.category.id, row.budget]));
   let rows = $state<BudgetDraft[]>(
-    categoriesOf(data, "expense").map((category) => ({
-      categoryId: category.id,
-      name: category.name,
-      color: category.color,
-      amount: formatNumber(budgetMap.get(category.id) || 0, 2),
+    categoriesOf(data, "expense")
+      .filter((category) => !category.withholding)
+      .map((category) => ({
+        categoryId: category.id,
+        name: category.name,
+        color: category.color,
+        amount: formatNumber(budgetMap.get(category.id) || 0, 2),
+      }))
+  );
+  const withholdingRows = $state<BudgetDraft[]>(
+    summary.withholdingRows.map((row) => ({
+      categoryId: row.category.id,
+      name: row.category.name,
+      color: row.category.color,
+      amount: formatNumber(row.amount, 2),
     }))
   );
   let error = $state("");
 
   const plannedTotal = $derived(rows.reduce((total, row) => total + (parseAmount(row.amount) ?? 0), 0));
+  const plannedWithholding = $derived(
+    withholdingRows.reduce((total, row) => total + (parseAmount(row.amount) ?? 0), 0)
+  );
   const plannedIncome = $derived(parseAmount(expectedIncome) ?? 0);
   const savedTotal = $derived(summary.savingsTotal + summary.provisionTotal);
+  const hasWithholding = $derived(withholdingRows.length > 0);
   const localReference = $derived(
     plannedIncome > 0
       ? plannedIncome
@@ -50,7 +64,7 @@
         : summary.actualIncome
   );
   const localDisposable = $derived(
-    round2(localReference - summary.fixedTotal - savedTotal)
+    round2(localReference - plannedWithholding - summary.fixedTotal - savedTotal)
   );
   const localMargin = $derived(round2(localDisposable - plannedTotal));
 
@@ -67,6 +81,14 @@
       const amount = parseAmount(row.amount || "0");
       if (amount === null || amount < 0) {
         error = `Le budget variable de « ${row.name} » doit être un nombre positif.`;
+        return;
+      }
+      lines.push({ categoryId: row.categoryId, amount });
+    }
+    for (const row of withholdingRows) {
+      const amount = parseAmount(row.amount || "0");
+      if (amount === null || amount < 0) {
+        error = `Le prélèvement sur revenu « ${row.name} » doit être un nombre positif.`;
         return;
       }
       lines.push({ categoryId: row.categoryId, amount });
@@ -102,21 +124,49 @@
     {/if}
 
     <label class="field">
-      <span>Revenus prévus pour le mois</span>
+      <span>Revenus {hasWithholding ? "bruts" : "prévus"} pour le mois</span>
       <span class="input-suffix">
         <input type="text" inputmode="decimal" bind:value={expectedIncome} aria-label="Revenus prévus pour le mois" />
         <span>€</span>
       </span>
     </label>
     <p class="form-help">
-      Le reste à vivre est calculé avec ce revenu, les charges fixes et l’épargne automatique.
+      Le reste à vivre est calculé avec ce revenu{#if hasWithholding}, les prélèvements sur
+      revenu{/if}, les charges fixes et l’épargne automatique.
     </p>
 
     <div class="budget-form-facts">
+      {#if hasWithholding}
+        <div><span>Prélèvements sur revenu</span><strong>{plannedWithholding > 0 ? `−${formatMoney(plannedWithholding)}` : formatMoney(0)}</strong></div>
+      {/if}
       <div><span>Charges fixes</span><strong>{formatMoney(summary.fixedTotal)}</strong></div>
       <div><span>Épargne et provisions</span><strong>{formatMoney(savedTotal)}</strong></div>
       <div><span>Reste à vivre</span><strong>{formatMoney(localDisposable)}</strong></div>
     </div>
+
+    {#if hasWithholding}
+      <section class="form-section">
+        <h3>Prélèvements sur revenu</h3>
+        <p class="section-sub">
+          Cotisations sociales et retenues obligatoires déduites de vos revenus bruts. Elles ne
+          sont ni des charges fixes ni des dépenses variables à budgéter.
+        </p>
+        <div class="budget-form-list">
+          {#each withholdingRows as row (row.categoryId)}
+            <div class="budget-form-row">
+              <span class="category-inline"><i class="cat-dot" style={`--cat:${row.color}`}></i>{row.name}</span>
+              <label class="field">
+                <span class="sr-only">Prélèvement sur revenu de {row.name}</span>
+                <span class="input-suffix">
+                  <input type="text" inputmode="decimal" bind:value={row.amount} />
+                  <span>€</span>
+                </span>
+              </label>
+            </div>
+          {/each}
+        </div>
+      </section>
+    {/if}
 
     <section class="form-section">
       <h3>Dépenses variables prévues</h3>

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS categories (
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('expense', 'income')),
   color TEXT NOT NULL,
+  withholding INTEGER NOT NULL DEFAULT 0,
   UNIQUE(name, kind)
 );
 
@@ -203,6 +204,14 @@ fn initialize_initial_balances(conn: &Connection) -> Result<()> {
 }
 
 fn migrate_schema(conn: &mut Connection) -> Result<()> {
+    if !column_exists(conn, "categories", "withholding")? {
+        conn.execute(
+            "ALTER TABLE categories ADD COLUMN withholding INTEGER NOT NULL DEFAULT 0",
+            [],
+        )
+        .context("ajout du prélèvement sur revenu aux catégories impossible")?;
+        migrate_withholding_categories(conn)?;
+    }
     if !column_exists(conn, "accounts", "initial_balance")? {
         let tx = conn.transaction()?;
         tx.execute(
@@ -257,6 +266,31 @@ fn migrate_schema(conn: &mut Connection) -> Result<()> {
     .context("création de l’index d’import impossible")?;
     migrate_envelope_provisions(conn)?;
     migrate_provision_accounts(conn)?;
+    Ok(())
+}
+
+fn migrate_withholding_categories(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "UPDATE categories
+         SET withholding = 1
+         WHERE kind = 'expense'
+           AND (
+             lower(name) LIKE '%contribution%'
+             OR lower(name) LIKE '%cotisation%'
+             OR lower(name) LIKE '%prélèvement%'
+             OR lower(name) LIKE '%prelevement%'
+             OR lower(name) LIKE '%charge%'
+             OR lower(name) LIKE '%urssaf%'
+           )
+           AND (
+             lower(name) LIKE '%social%'
+             OR lower(name) LIKE '%sociaux%'
+             OR lower(name) LIKE '%sociale%'
+             OR lower(name) LIKE '%urssaf%'
+           )",
+        [],
+    )
+    .context("repérage des prélèvements sociaux existants impossible")?;
     Ok(())
 }
 
@@ -1249,7 +1283,7 @@ fn insert_demo(conn: &Connection) -> Result<()> {
 
 fn query_categories(conn: &Connection) -> Result<Vec<Category>> {
     let mut statement = conn.prepare(
-        "SELECT id, name, kind, color FROM categories ORDER BY CASE kind WHEN 'expense' THEN 0 ELSE 1 END, id",
+        "SELECT id, name, kind, color, withholding FROM categories ORDER BY CASE kind WHEN 'expense' THEN 0 ELSE 1 END, id",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(Category {
@@ -1257,6 +1291,7 @@ fn query_categories(conn: &Connection) -> Result<Vec<Category>> {
             name: row.get(1)?,
             kind: row.get(2)?,
             color: row.get(3)?,
+            withholding: row.get::<_, i64>(4)? != 0,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -1560,7 +1595,7 @@ fn fetch_account(conn: &Connection, id: i64) -> Result<Account> {
 
 fn fetch_category(conn: &Connection, id: i64) -> Result<Category> {
     conn.query_row(
-        "SELECT id, name, kind, color FROM categories WHERE id = ?1",
+        "SELECT id, name, kind, color, withholding FROM categories WHERE id = ?1",
         params![id],
         |row| {
             Ok(Category {
@@ -1568,6 +1603,7 @@ fn fetch_category(conn: &Connection, id: i64) -> Result<Category> {
                 name: row.get(1)?,
                 kind: row.get(2)?,
                 color: row.get(3)?,
+                withholding: row.get::<_, i64>(4)? != 0,
             })
         },
     )
@@ -2026,6 +2062,7 @@ pub fn save_category(conn: &mut Connection, input: CategoryInput) -> Result<()> 
     } else {
         input.color.trim()
     };
+    let withholding = input.kind == "expense" && input.withholding;
 
     let tx = conn.transaction()?;
     let duplicate: Option<i64> = tx
@@ -2049,16 +2086,16 @@ pub fn save_category(conn: &mut Connection, input: CategoryInput) -> Result<()> 
             );
         }
         tx.execute(
-            "UPDATE categories SET name = ?1, kind = ?2, color = ?3 WHERE id = ?4",
-            params![name, input.kind, color, id],
+            "UPDATE categories SET name = ?1, kind = ?2, color = ?3, withholding = ?4 WHERE id = ?5",
+            params![name, input.kind, color, withholding, id],
         )?;
         if input.kind == "income" {
             tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![id])?;
         }
     } else {
         tx.execute(
-            "INSERT INTO categories(name, kind, color) VALUES (?1, ?2, ?3)",
-            params![name, input.kind, color],
+            "INSERT INTO categories(name, kind, color, withholding) VALUES (?1, ?2, ?3, ?4)",
+            params![name, input.kind, color, withholding],
         )?;
     }
     tx.commit()?;
@@ -2843,6 +2880,22 @@ pub fn save_recurrence(conn: &mut Connection, input: RecurrenceInput) -> Result<
         .map(str::to_string);
     let label = input.label.trim();
     let note = input.note.trim();
+    let source_transaction = match (input.id, input.source_transaction_id) {
+        (None, Some(source_id)) => {
+            let source = fetch_transaction(&tx, source_id)?;
+            if source.recurrence_id.is_some() {
+                bail!("Cette opération est déjà rattachée à une récurrence.");
+            }
+            if source.kind != kind {
+                bail!("La récurrence doit garder le type de l’opération d’origine.");
+            }
+            if input.next_date.as_str() <= source.date.as_str() {
+                bail!("La prochaine échéance doit être postérieure à l’opération d’origine.");
+            }
+            Some(source)
+        }
+        _ => None,
+    };
 
     if let Some(id) = input.id {
         fetch_recurrence(&tx, id)?;
@@ -2892,6 +2945,13 @@ pub fn save_recurrence(conn: &mut Connection, input: RecurrenceInput) -> Result<
                 if fixed { 1 } else { 0 }
             ],
         )?;
+        if let Some(source) = source_transaction {
+            let recurrence_id = tx.last_insert_rowid();
+            tx.execute(
+                "UPDATE transactions SET recurrence_id = ?1, recurring = 1 WHERE id = ?2",
+                params![recurrence_id, source.id],
+            )?;
+        }
     }
     tx.commit()?;
     Ok(())
@@ -3148,6 +3208,7 @@ mod tests {
             end_date: None,
             active: true,
             fixed: true,
+            source_transaction_id: None,
         }
     }
 
@@ -4108,6 +4169,76 @@ mod tests {
     }
 
     #[test]
+    fn category_withholding_flag_is_saved_only_for_expenses() {
+        let mut conn = seeded_connection();
+        save_category(
+            &mut conn,
+            CategoryInput {
+                id: None,
+                name: "Prélèvements test".to_string(),
+                kind: "expense".to_string(),
+                color: "#c06a55".to_string(),
+                withholding: true,
+            },
+        )
+        .unwrap();
+        let created = state_of(&conn)
+            .categories
+            .into_iter()
+            .find(|category| category.name == "Prélèvements test")
+            .unwrap();
+        assert!(created.withholding);
+
+        save_category(
+            &mut conn,
+            CategoryInput {
+                id: Some(created.id),
+                name: "Prélèvements test".to_string(),
+                kind: "income".to_string(),
+                color: "#c06a55".to_string(),
+                withholding: true,
+            },
+        )
+        .unwrap();
+        let retyped = state_of(&conn)
+            .categories
+            .into_iter()
+            .find(|category| category.name == "Prélèvements test")
+            .unwrap();
+        assert!(!retyped.withholding);
+    }
+
+    #[test]
+    fn legacy_social_contribution_categories_become_withholding() {
+        let mut conn = seeded_connection();
+        conn.execute(
+            "UPDATE categories SET name = 'Social contributions' WHERE id = 2",
+            [],
+        )
+        .unwrap();
+        conn.execute("ALTER TABLE categories DROP COLUMN withholding", [])
+            .unwrap();
+
+        init_database(&mut conn).unwrap();
+
+        let categories = state_of(&conn).categories;
+        assert!(
+            categories
+                .iter()
+                .find(|category| category.id == 2)
+                .unwrap()
+                .withholding
+        );
+        assert!(
+            !categories
+                .iter()
+                .find(|category| category.id == 1)
+                .unwrap()
+                .withholding
+        );
+    }
+
+    #[test]
     fn backup_creates_a_readable_sqlite_file() {
         let conn = seeded_connection();
         let directory =
@@ -4163,6 +4294,66 @@ mod tests {
             .unwrap();
         assert_eq!(advanced.next_date, "2027-01-28");
         assert!(advanced.active);
+    }
+
+    #[test]
+    fn recurrence_created_from_an_operation_links_it_without_duplicating() {
+        let mut conn = seeded_connection();
+        let before = state_of(&conn);
+        let source = before
+            .transactions
+            .iter()
+            .find(|transaction| {
+                transaction.kind == "expense" && transaction.recurrence_id.is_none()
+            })
+            .unwrap()
+            .clone();
+        let mut input = recurrence_input("Depuis une opération", "2027-01-28");
+        input.amount = source.amount;
+        input.kind = source.kind.clone();
+        input.category_id = source.category_id;
+        input.account_id = source.account_id;
+        input.note = source.note.clone();
+        input.source_transaction_id = Some(source.id);
+
+        save_recurrence(&mut conn, input).unwrap();
+
+        let after = state_of(&conn);
+        assert_eq!(after.recurrences.len(), before.recurrences.len() + 1);
+        assert_eq!(after.transactions.len(), before.transactions.len());
+        let recurrence = after
+            .recurrences
+            .iter()
+            .find(|recurrence| recurrence.label == "Depuis une opération")
+            .unwrap();
+        let linked = after
+            .transactions
+            .iter()
+            .find(|transaction| transaction.id == source.id)
+            .unwrap();
+        assert_eq!(linked.recurrence_id, Some(recurrence.id));
+        assert!(linked.recurring);
+    }
+
+    #[test]
+    fn recurrence_from_an_operation_requires_a_later_due_date() {
+        let mut conn = seeded_connection();
+        let source = state_of(&conn)
+            .transactions
+            .into_iter()
+            .find(|transaction| {
+                transaction.kind == "expense" && transaction.recurrence_id.is_none()
+            })
+            .unwrap();
+        let mut input = recurrence_input("Échéance trop tôt", &source.date);
+        input.amount = source.amount;
+        input.kind = source.kind.clone();
+        input.category_id = source.category_id;
+        input.account_id = source.account_id;
+        input.source_transaction_id = Some(source.id);
+
+        let error = save_recurrence(&mut conn, input).unwrap_err().to_string();
+        assert!(error.contains("postérieure"));
     }
 
     #[test]

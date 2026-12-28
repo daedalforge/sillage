@@ -2,10 +2,12 @@
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    advanceRecurrenceDate,
     cashAccounts,
     categoriesOf,
     defaultCashAccount,
     envelopeKindLabel,
+    formatDateShort,
     formatMoney,
     formatNumber,
     parseAmount,
@@ -20,33 +22,72 @@
   } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
-  let { recurrence }: { recurrence?: Recurrence } = $props();
+  let {
+    recurrence,
+    preset,
+  }: { recurrence?: Recurrence; preset?: Partial<RecurrenceInput> } = $props();
 
   const data = $derived(app.data!);
   const editing = $derived(Boolean(recurrence));
   const sourceAccounts = $derived(cashAccounts(data));
-  const initialKind = recurrence?.kind ?? "expense";
+  const sourceTransaction = $derived(
+    preset?.sourceTransactionId != null
+      ? data.transactions.find((transaction) => transaction.id === preset.sourceTransactionId)
+      : undefined
+  );
+  const initialKind = recurrence?.kind ?? preset?.kind ?? "expense";
 
   let kind = $state<TransactionKind>(initialKind);
-  let label = $state(recurrence?.label ?? "");
-  let amount = $state(recurrence ? formatNumber(recurrence.amount, 2) : "");
-  let accountId = $state(
-    String(recurrence?.accountId ?? defaultCashAccount(data)?.id ?? "")
+  let label = $state(recurrence?.label ?? preset?.label ?? "");
+  let amount = $state(
+    recurrence
+      ? formatNumber(recurrence.amount, 2)
+      : preset?.amount != null
+        ? formatNumber(preset.amount, 2)
+        : ""
   );
-  let categoryId = $state(recurrence?.categoryId ? String(recurrence.categoryId) : "");
+  let accountId = $state(
+    String(recurrence?.accountId ?? preset?.accountId ?? defaultCashAccount(data)?.id ?? "")
+  );
+  let categoryId = $state(
+    recurrence?.categoryId
+      ? String(recurrence.categoryId)
+      : preset?.categoryId != null
+        ? String(preset.categoryId)
+        : ""
+  );
   let destination = $state(
     recurrence?.toAccountId
       ? `account:${recurrence.toAccountId}`
       : recurrence?.toEnvelopeId
         ? `envelope:${recurrence.toEnvelopeId}`
+        : preset?.toAccountId
+          ? `account:${preset.toAccountId}`
+          : preset?.toEnvelopeId
+            ? `envelope:${preset.toEnvelopeId}`
+            : ""
+  );
+  let creditId = $state(
+    recurrence?.creditId
+      ? String(recurrence.creditId)
+      : preset?.creditId
+        ? String(preset.creditId)
         : ""
   );
-  let creditId = $state(recurrence?.creditId ? String(recurrence.creditId) : "");
-  let note = $state(recurrence?.note ?? "");
-  let frequency = $state<RecurrenceFrequency>(recurrence?.frequency ?? "monthly");
-  let nextDate = $state(recurrence?.nextDate ?? data.today);
-  let endDate = $state(recurrence?.endDate ?? "");
-  let fixed = $state(recurrence?.fixed ?? true);
+  let note = $state(recurrence?.note ?? preset?.note ?? "");
+  let frequency = $state<RecurrenceFrequency>(
+    recurrence?.frequency ?? preset?.frequency ?? "monthly"
+  );
+  const initialNextDate = (() => {
+    if (recurrence?.nextDate) return recurrence.nextDate;
+    if (preset?.nextDate) return preset.nextDate;
+    if (sourceTransaction) return advanceRecurrenceDate(sourceTransaction.date, frequency);
+    return data.today;
+  })();
+  let nextDate = $state(initialNextDate);
+  let nextDateAuto = $state(!recurrence && preset?.sourceTransactionId != null);
+  let endDate = $state(recurrence?.endDate ?? preset?.endDate ?? "");
+  let fixed = $state(recurrence?.fixed ?? preset?.fixed ?? true);
   let error = $state("");
 
   const categories = $derived(
@@ -87,6 +128,13 @@
   function changeAccount(next: string): void {
     accountId = next;
     if (kind === "transfer" && destination === `account:${next}`) destination = "";
+  }
+
+  function changeFrequency(next: RecurrenceFrequency): void {
+    frequency = next;
+    if (nextDateAuto && sourceTransaction) {
+      nextDate = advanceRecurrenceDate(sourceTransaction.date, next);
+    }
   }
 
   function changeCredit(next: string): void {
@@ -143,6 +191,7 @@
       endDate: endDate || null,
       active: recurrence?.active ?? true,
       fixed: kind === "expense" && !creditId ? fixed : true,
+      sourceTransactionId: recurrence ? null : preset?.sourceTransactionId ?? null,
     };
   }
 
@@ -153,7 +202,13 @@
     if (!input) return;
     const ok = await handleMutation(() => api.saveRecurrence(input));
     if (!ok) return;
-    showToast(editing ? "Récurrence modifiée." : "Récurrence créée.");
+    showToast(
+      editing
+        ? "Récurrence modifiée."
+        : sourceTransaction
+          ? "Récurrence créée et opération rattachée."
+          : "Récurrence créée."
+    );
     closeModal();
   }
 
@@ -193,6 +248,14 @@
       </p>
     {/if}
 
+    {#if !editing && sourceTransaction}
+      <p class="form-help">
+        Les champs sont repris de l’opération « {sourceTransaction.label} » du
+        {formatDateShort(sourceTransaction.date)} Elle sera rattachée à la récurrence ;
+        la prochaine échéance est fixée après elle pour éviter un doublon.
+      </p>
+    {/if}
+
     <fieldset class="type-switch">
       <legend class="sr-only">Type de récurrence</legend>
       <label class="type-option">
@@ -201,6 +264,7 @@
           name="recurrence-kind"
           value="expense"
           checked={kind === "expense"}
+          disabled={Boolean(sourceTransaction)}
           onchange={() => selectKind("expense")}
         />
         <span>Dépense</span>
@@ -211,6 +275,7 @@
           name="recurrence-kind"
           value="income"
           checked={kind === "income"}
+          disabled={Boolean(sourceTransaction)}
           onchange={() => selectKind("income")}
         />
         <span>Revenu</span>
@@ -221,6 +286,7 @@
           name="recurrence-kind"
           value="transfer"
           checked={kind === "transfer"}
+          disabled={Boolean(sourceTransaction)}
           onchange={() => selectKind("transfer")}
         />
         <span>Transfert</span>
@@ -245,7 +311,15 @@
     <div class="form-grid">
       <label class="field">
         <span>Prochaine échéance</span>
-        <input type="date" required bind:value={nextDate} />
+        <input
+          type="date"
+          required
+          value={nextDate}
+          oninput={(event) => {
+            nextDate = event.currentTarget.value;
+            nextDateAuto = false;
+          }}
+        />
       </label>
       <label class="field">
         <span>Compte</span>
@@ -305,7 +379,11 @@
     <div class="form-grid">
       <label class="field">
         <span>Rythme</span>
-        <select bind:value={frequency} aria-label="Fréquence de la récurrence">
+        <select
+          value={frequency}
+          onchange={(event) => changeFrequency(event.currentTarget.value as RecurrenceFrequency)}
+          aria-label="Fréquence de la récurrence"
+        >
           {#each Object.entries(RECURRENCE_FREQUENCY_LABELS) as [value, frequencyLabel] (value)}
             <option {value}>{frequencyLabel}</option>
           {/each}

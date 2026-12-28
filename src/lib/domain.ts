@@ -8,6 +8,7 @@ import type {
   EnvelopeKind,
   Recurrence,
   RecurrenceFrequency,
+  RecurrenceInput,
   Snapshot,
   Transaction,
   TransactionKind,
@@ -336,6 +337,10 @@ export function transactionDisplayAmount(transaction: Transaction): number {
   return transaction.kind === "income" ? transaction.amount : -transaction.amount;
 }
 
+export function isRecurringTransaction(transaction: Transaction): boolean {
+  return transaction.recurring || transaction.recurrenceId != null;
+}
+
 export function transactionAccountLabel(state: AppState, transaction: Transaction): string {
   const source = accountById(state, transaction.accountId)?.name || "Compte supprimé";
   if (transaction.kind !== "transfer") return source;
@@ -415,13 +420,22 @@ export interface BudgetCategoryRow {
   over: boolean;
 }
 
+export interface BudgetWithholdingRow {
+  category: Category;
+  amount: number;
+  spent: number;
+}
+
 export interface BudgetSummary {
   month: string;
   expectedIncome: number;
   referenceIncome: number;
+  netIncome: number;
   recurringIncome: number;
   actualIncome: number;
   incomeSource: BudgetForecast["incomeSource"];
+  withholdingTotal: number;
+  withholdingRows: BudgetWithholdingRow[];
   fixedTotal: number;
   savingsTotal: number;
   provisionTotal: number;
@@ -444,6 +458,11 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
   const forecast = budgetForecast(state, month);
   const transactions = monthTransactions(state, month);
   const budgets = state.budgets.filter((budget) => budget.month === month);
+  const withholdingIds = new Set(
+    state.categories
+      .filter((category) => category.kind === "expense" && category.withholding)
+      .map((category) => category.id)
+  );
   const rawBudgetMap = new Map<number, number>();
   for (const budget of budgets) rawBudgetMap.set(budget.categoryId, budget.amount);
   const monthPlan = state.monthPlans.find((plan) => plan.month === month);
@@ -469,10 +488,19 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
   for (const transaction of transactions) {
     if (transaction.kind !== "expense") continue;
     if (transaction.creditId != null) continue;
+    if (transaction.categoryId != null && withholdingIds.has(transaction.categoryId)) continue;
     const recurrence =
       transaction.recurrenceId != null
         ? recurrencesById.get(transaction.recurrenceId)
         : undefined;
+    if (
+      recurrence &&
+      recurrence.kind === "expense" &&
+      recurrence.categoryId != null &&
+      withholdingIds.has(recurrence.categoryId)
+    ) {
+      continue;
+    }
     if (
       recurrence &&
       recurrence.kind === "expense" &&
@@ -489,7 +517,9 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     }
   }
 
-  const expenseCategories = categoriesOf(state, "expense");
+  const expenseCategories = categoriesOf(state, "expense").filter(
+    (category) => !category.withholding
+  );
   const rows: BudgetCategoryRow[] = expenseCategories.map((category) => {
     const rawBudget = round2(rawBudgetMap.get(category.id) || 0);
     const fixedForCategory = legacyBudget
@@ -519,14 +549,28 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     );
   const percent =
     totalBudget > 0 ? (totalSpentRounded / totalBudget) * 100 : totalSpentRounded > 0 ? 100 : 0;
+  const withholdingRows: BudgetWithholdingRow[] = state.categories
+    .filter((category) => category.kind === "expense" && category.withholding)
+    .map((category) => {
+      const line = forecast.withholdingLines.find((item) => item.categoryId === category.id);
+      return {
+        category,
+        amount: round2(line?.amount || 0),
+        spent: round2(line?.posted || 0),
+      };
+    });
+  const netIncome = round2(forecast.referenceIncome - forecast.withholdingTotal);
 
   return {
     month,
     expectedIncome: forecast.expectedIncome,
     referenceIncome: forecast.referenceIncome,
+    netIncome,
     recurringIncome: forecast.incomeTotal,
     actualIncome: forecast.actualIncome,
     incomeSource: forecast.incomeSource,
+    withholdingTotal: forecast.withholdingTotal,
+    withholdingRows,
     fixedTotal: forecast.fixedTotal,
     savingsTotal: forecast.savingsTotal,
     provisionTotal: forecast.provisionTotal,
@@ -555,7 +599,7 @@ export interface BudgetForecastLine {
   categoryId: number | null;
   categoryName: string;
   categoryColor: string;
-  source: "recurrence" | "credit";
+  source: "recurrence" | "credit" | "withholding";
   recurrenceId: number | null;
   creditId: number | null;
 }
@@ -568,6 +612,9 @@ export interface BudgetForecast {
   actualIncome: number;
   referenceIncome: number;
   incomeSource: "plan" | "recurrences" | "actual" | "none";
+  withholdingLines: BudgetForecastLine[];
+  withholdingTotal: number;
+  netIncome: number;
   fixedLines: BudgetForecastLine[];
   fixedTotal: number;
   savingsLines: BudgetForecastLine[];
@@ -642,6 +689,15 @@ function creditCategoryId(state: AppState, creditId: number): number | null {
 export function budgetForecast(state: AppState, month: string): BudgetForecast {
   const postedByRecurrence = new Map<number, number>();
   const postedByCredit = new Map<number, number>();
+  const recurrencesById = new Map(
+    state.recurrences.map((recurrence) => [recurrence.id, recurrence])
+  );
+  const withholdingIds = new Set(
+    state.categories
+      .filter((category) => category.kind === "expense" && category.withholding)
+      .map((category) => category.id)
+  );
+  const withholdingActualByCategory = new Map<number, number>();
   let actualIncome = 0;
   for (const transaction of monthTransactions(state, month)) {
     if (transaction.kind === "income") actualIncome += transaction.amount;
@@ -657,10 +713,27 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
         round2((postedByCredit.get(transaction.creditId) || 0) + transaction.amount)
       );
     }
+    const recurrence =
+      transaction.recurrenceId != null
+        ? recurrencesById.get(transaction.recurrenceId)
+        : undefined;
+    if (
+      transaction.kind === "expense" &&
+      transaction.categoryId != null &&
+      withholdingIds.has(transaction.categoryId) &&
+      !recurrence
+    ) {
+      withholdingActualByCategory.set(
+        transaction.categoryId,
+        round2((withholdingActualByCategory.get(transaction.categoryId) || 0) + transaction.amount)
+      );
+    }
   }
   actualIncome = round2(actualIncome);
 
   const incomeLines: BudgetForecastLine[] = [];
+  const withholdingLines: BudgetForecastLine[] = [];
+  const withholdingByRecurrence = new Map<number, { posted: number; planned: number }>();
   const fixedLines: BudgetForecastLine[] = [];
   const savingsLines: BudgetForecastLine[] = [];
   const provisionLines: BudgetForecastLine[] = [];
@@ -678,6 +751,13 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     if (amount <= 0) continue;
 
     const category = categoryById(state, recurrence.categoryId);
+    if (recurrence.kind === "expense" && category?.withholding) {
+      const accumulated = withholdingByRecurrence.get(category.id) || { posted: 0, planned: 0 };
+      accumulated.posted = round2(accumulated.posted + posted);
+      accumulated.planned = round2(accumulated.planned + planned);
+      withholdingByRecurrence.set(category.id, accumulated);
+      continue;
+    }
     const line: BudgetForecastLine = {
       key: `recurrence:${recurrence.id}`,
       label: recurrence.label,
@@ -752,7 +832,38 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     });
   }
 
+  const budgetByCategory = new Map<number, number>();
+  for (const budget of state.budgets) {
+    if (budget.month === month) budgetByCategory.set(budget.categoryId, budget.amount);
+  }
+  for (const category of state.categories) {
+    if (category.kind !== "expense" || !category.withholding) continue;
+    const recurrenceAmount = withholdingByRecurrence.get(category.id);
+    const posted = round2(
+      (recurrenceAmount?.posted || 0) + (withholdingActualByCategory.get(category.id) || 0)
+    );
+    const planned = round2(recurrenceAmount?.planned || 0);
+    const budgetAmount = round2(budgetByCategory.get(category.id) || 0);
+    let amount = round2(posted + planned);
+    if (amount <= 0) amount = budgetAmount;
+    if (amount <= 0) continue;
+    withholdingLines.push({
+      key: `withholding:${category.id}`,
+      label: category.name,
+      amount,
+      posted,
+      planned,
+      categoryId: category.id,
+      categoryName: category.name,
+      categoryColor: category.color,
+      source: "withholding",
+      recurrenceId: null,
+      creditId: null,
+    });
+  }
+
   const incomeTotal = sumForecastAmount(incomeLines);
+  const withholdingTotal = sumForecastAmount(withholdingLines);
   const expectedIncome = round2(
     state.monthPlans.find((plan) => plan.month === month)?.expectedIncome || 0
   );
@@ -770,14 +881,17 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
   const savingsTotal = sumForecastAmount(savingsLines);
   const provisionTotal = sumForecastAmount(provisionLines);
   const variableTotal = sumForecastAmount(variableLines);
+  const netIncome = round2(referenceIncome - withholdingTotal);
   const hasData =
     incomeLines.length > 0 ||
+    withholdingLines.length > 0 ||
     fixedLines.length > 0 ||
     savingsLines.length > 0 ||
     provisionLines.length > 0 ||
     variableLines.length > 0;
 
   sortForecastLines(incomeLines);
+  sortForecastLines(withholdingLines);
   sortForecastLines(fixedLines);
   sortForecastLines(savingsLines);
   sortForecastLines(provisionLines);
@@ -791,6 +905,9 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     actualIncome,
     referenceIncome,
     incomeSource,
+    withholdingLines,
+    withholdingTotal,
+    netIncome,
     fixedLines,
     fixedTotal,
     savingsLines,
@@ -799,7 +916,7 @@ export function budgetForecast(state: AppState, month: string): BudgetForecast {
     provisionTotal,
     variableLines,
     variableTotal,
-    disposable: round2(referenceIncome - fixedTotal - savingsTotal - provisionTotal),
+    disposable: round2(netIncome - fixedTotal - savingsTotal - provisionTotal),
     hasData,
   };
 }
@@ -972,6 +1089,28 @@ export function advanceRecurrenceDate(isoDate: string, frequency: RecurrenceFreq
   if (frequency === "monthly") return addMonthsIso(isoDate, 1);
   if (frequency === "quarterly") return addMonthsIso(isoDate, 3);
   return addMonthsIso(isoDate, 12);
+}
+
+export function recurrencePresetFromTransaction(
+  transaction: Transaction
+): Partial<RecurrenceInput> {
+  return {
+    label: transaction.label,
+    amount: transaction.amount,
+    kind: transaction.kind,
+    categoryId: transaction.categoryId,
+    accountId: transaction.accountId,
+    toAccountId: transaction.toAccountId,
+    toEnvelopeId: transaction.toEnvelopeId,
+    creditId: transaction.creditId,
+    note: transaction.note,
+    frequency: "monthly",
+    nextDate: advanceRecurrenceDate(transaction.date, "monthly"),
+    endDate: null,
+    active: true,
+    fixed: true,
+    sourceTransactionId: transaction.id,
+  };
 }
 
 export type RecurrenceStatus = "active" | "paused" | "finished";
@@ -1228,7 +1367,7 @@ export function getProjection(state: AppState, scenarioKey: ProjectionScenarioKe
   const monthlySummary = budgetSummary(state, state.currentMonth);
   const savingsBase = Math.max(
     0,
-    monthlySummary.referenceIncome - monthlySummary.fixedTotal - monthlySummary.totalBudget
+    monthlySummary.netIncome - monthlySummary.fixedTotal - monthlySummary.totalBudget
   );
   const savingsMonthly = round2(savingsBase * scenario.savingsFactor);
   const start = netWorth(state);

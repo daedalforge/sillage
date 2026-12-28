@@ -22,6 +22,7 @@ export interface Category {
   name: string;
   kind: CategoryKind;
   color: string;
+  withholding: boolean;
 }
 
 export interface Account {
@@ -148,6 +149,7 @@ export interface CategoryInput {
   name: string;
   kind: CategoryKind;
   color: string;
+  withholding: boolean;
 }
 
 export interface CategoryDeleteInput {
@@ -245,6 +247,7 @@ export interface RecurrenceInput {
   endDate: string | null;
   active: boolean;
   fixed: boolean;
+  sourceTransactionId?: number | null;
 }
 
 export interface BudgetLineInput {

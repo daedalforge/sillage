@@ -10,9 +10,11 @@
     formatMoney,
     formatMonthLong,
     formatSignedMoney,
+    isRecurringTransaction,
     monthTransactions,
     normalizeText,
     plural,
+    recurrencePresetFromTransaction,
     totalCashAvailableOnDate,
     transactionAccountLabel,
     transactionCategory,
@@ -82,6 +84,10 @@
 
   function editTransaction(transaction: Transaction): void {
     openModal({ type: "transaction", transaction });
+  }
+
+  function createRecurrence(transaction: Transaction): void {
+    openModal({ type: "recurrence", preset: recurrencePresetFromTransaction(transaction) });
   }
 </script>
 
@@ -235,7 +241,7 @@
                 <td>
                   <span class="op-label">
                     {transaction.label}
-                    {#if transaction.recurring}
+                    {#if isRecurringTransaction(transaction)}
                       <span class="recurring-mark" title="Opération récurrente">
                         <Repeat2 size={13} strokeWidth={1.8} aria-hidden="true" />
                       </span>
@@ -251,7 +257,18 @@
                     {formatSignedMoney(transactionDisplayAmount(transaction), 2)}
                   </span>
                 </td>
-                <td class="op-actions">
+                <td class="op-actions operation-actions">
+                  {#if !isRecurringTransaction(transaction)}
+                    <button
+                      class="icon-button icon-button--tiny"
+                      type="button"
+                      aria-label={`Créer une récurrence depuis ${transaction.label}`}
+                      title="Créer une récurrence depuis cette opération"
+                      onclick={() => createRecurrence(transaction)}
+                    >
+                      <Repeat2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  {/if}
                   <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier ${transaction.label}`} onclick={() => editTransaction(transaction)}>
                     <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
                   </button>

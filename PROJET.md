@@ -39,7 +39,8 @@ financière. Il peut être changé avant le développement.
 - Champs : date, libellé, montant, catégorie, compte, note, caractère récurrent.
 - Récurrences : rythme hebdomadaire, mensuel, trimestriel ou annuel, prochaine échéance et date
   de fin facultative. Les échéances sont confirmées avant d’être inscrites dans le journal ; une
-  récurrence se met en pause ou s’arrête sans supprimer les opérations passées.
+  récurrence se met en pause ou s’arrête sans supprimer les opérations passées. Elle peut aussi
+  être créée depuis une opération existante, dont les champs sont repris et qui y est rattachée.
 - Recherche et filtres par compte, catégorie et type.
 - Ajout, modification et suppression ; les transferts ne comptent ni dans les dépenses
   ni dans les revenus.
@@ -58,6 +59,9 @@ financière. Il peut être changé avant le développement.
   et les virements récurrents vers l’épargne sont pré-calculés à part.
 - Vue du mois : revenus de référence, charges fixes, épargne et provisions, reste à vivre,
   budget variable, marge non affectée, dépenses variables, restant et dépassements.
+- Les prélèvements sur revenu (cotisations sociales, retenue à la source) sont déduits des
+  revenus bruts avant le reste à vivre : ils ne sont ni des charges fixes ni des dépenses
+  variables.
 - Reprise du budget du mois précédent ou d’un modèle.
 - Préparation du mois suivant.
 - Les récurrences de dépense peuvent être marquées comme charges fixes ou dépenses variables.
