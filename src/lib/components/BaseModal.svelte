@@ -19,7 +19,14 @@
   });
 
   function handleBackdrop(event: MouseEvent): void {
-    if (event.target === dialog) closeModal();
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    const clickedInsidePanel =
+      event.clientX >= rect.left &&
+      event.clientX <= rect.right &&
+      event.clientY >= rect.top &&
+      event.clientY <= rect.bottom;
+    if (!clickedInsidePanel) closeModal();
   }
 </script>
 
