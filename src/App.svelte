@@ -10,6 +10,7 @@
   import CreditScheduleModal from "./lib/components/CreditScheduleModal.svelte";
   import EnvelopeModal from "./lib/components/EnvelopeModal.svelte";
   import ImportModal from "./lib/components/ImportModal.svelte";
+  import MonthGoalsModal from "./lib/components/MonthGoalsModal.svelte";
   import RecurrenceModal from "./lib/components/RecurrenceModal.svelte";
   import TransactionModal from "./lib/components/TransactionModal.svelte";
   import UpdateBanner from "./lib/components/UpdateBanner.svelte";
@@ -117,6 +118,8 @@
     <EnvelopeModal envelope={app.modal.envelope} presetKind={app.modal.presetKind} />
   {:else if app.modal?.type === "budget"}
     <BudgetModal month={app.modal.month} />
+  {:else if app.modal?.type === "month-goals"}
+    <MonthGoalsModal month={app.modal.month} />
   {/if}
   <Toast />
 {/if}

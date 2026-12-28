@@ -10,6 +10,7 @@ import type {
   EnvelopeInput,
   GoalsInput,
   ImportInput,
+  MonthGoalsInput,
   RecurrenceInput,
   ResetInput,
   SettingsInput,
@@ -43,6 +44,8 @@ export const api = {
   saveBudget: (input: BudgetInput): Promise<AppState> => invoke("save_budget", { input }),
   saveSettings: (input: SettingsInput): Promise<AppState> => invoke("save_settings", { input }),
   saveGoals: (input: GoalsInput): Promise<AppState> => invoke("save_goals", { input }),
+  saveMonthGoals: (input: MonthGoalsInput): Promise<AppState> =>
+    invoke("save_month_goals", { input }),
   setDefaultAccount: (id: number | null): Promise<AppState> =>
     invoke("set_default_account", { id }),
   resetData: (input: ResetInput): Promise<AppState> => invoke("reset_data", { input }),

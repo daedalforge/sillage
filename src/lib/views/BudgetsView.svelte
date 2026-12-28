@@ -57,6 +57,11 @@
   const dueCount = $derived(dueRecurrenceCount(data));
   const nextMonthIsReady = $derived(nextSummary.hasBudget);
   const forecast = $derived(budgetForecast(data, month));
+  const investmentGoalForDisplay = $derived(
+    summary.goals.investmentOverridden
+      ? summary.goals.investmentTarget
+      : summary.goals.investmentMonthlyGoal
+  );
 
   function goalForecastLine(label: string, amount: number, color: string): BudgetForecastLine {
     return {
@@ -524,14 +529,24 @@
             <p class="eyebrow">Objectifs</p>
             <h2 class="section-title" id="budget-goals-title">Épargne et investissement</h2>
           </div>
-          <button
-            class="text-link"
-            type="button"
-            aria-label="Régler les objectifs d’épargne et d’investissement"
-            onclick={() => navigate("settings")}
-          >
-            Régler
-          </button>
+          <div class="goal-actions">
+            <button
+              class="text-link"
+              type="button"
+              aria-label="Ajuster les montants d’épargne et d’investissement du mois"
+              onclick={() => openModal({ type: "month-goals", month })}
+            >
+              Ajuster
+            </button>
+            <button
+              class="text-link"
+              type="button"
+              aria-label="Régler les objectifs d’épargne et d’investissement"
+              onclick={() => navigate("settings")}
+            >
+              Régler
+            </button>
+          </div>
         </header>
 
         <section class="goal-block" aria-label="Épargne de précaution">
@@ -557,10 +572,15 @@
               Il manque {formatMoney(summary.goals.emergencyRemaining)}.
             {/if}
           </p>
-          {#if summary.goals.savingsRate > 0 || summary.goals.savingsReserved > 0}
+          {#if summary.goals.savingsRate > 0 ||
+            summary.goals.savingsReserved > 0 ||
+            summary.goals.savingsOverridden}
             <p class="goal-meta">
               Réservé ce mois-ci : {formatMoney(summary.goals.savingsReserved)}.
-              {#if summary.goals.savingsRate > 0}
+              {#if summary.goals.savingsOverridden}
+                Montant choisi : {formatMoney(summary.goals.savingsTarget)} (recommandation :
+                {formatMoney(summary.goals.savingsMonthlyGoal)}).
+              {:else if summary.goals.savingsRate > 0}
                 Alimentation : {formatPercent(summary.goals.savingsRate, 1)} des revenus nets, soit
                 {formatMoney(summary.goals.savingsMonthlyGoal)} au maximum.
               {/if}
@@ -578,23 +598,28 @@
             <h3>Investissement</h3>
             <strong>
               {formatMoney(summary.goals.investmentPlanned)} /
-              {formatMoney(summary.goals.investmentMonthlyGoal)}
+              {formatMoney(investmentGoalForDisplay)}
             </strong>
           </div>
-          {#if summary.goals.investmentMonthlyGoal > 0}
+          {#if summary.goals.investmentMonthlyGoal > 0 || summary.goals.investmentOverridden}
             <div class="meter meter--thin" aria-hidden="true">
               <span
                 style={`width: ${Math.min(
                   100,
                   (summary.goals.investmentPlanned /
-                    summary.goals.investmentMonthlyGoal) *
+                    Math.max(investmentGoalForDisplay, 1)) *
                     100
                 )}%`}
               ></span>
             </div>
             <p class="goal-meta">
-              {formatPercent(summary.goals.investmentRate, 1)} des revenus nets. Réservé au
-              budget : {formatMoney(summary.goals.investmentReserved)}.
+              {#if summary.goals.investmentOverridden}
+                Montant choisi : {formatMoney(summary.goals.investmentTarget)} (recommandation :
+                {formatMoney(summary.goals.investmentRecommended)}).
+              {:else}
+                {formatPercent(summary.goals.investmentRate, 1)} des revenus nets.
+              {/if}
+              Réservé au budget : {formatMoney(summary.goals.investmentReserved)}.
               {#if summary.goals.investmentShortfall > 0}
                 Plafonné par le disponible : {formatMoney(summary.goals.investmentPossible)} ; il
                 manque {formatMoney(summary.goals.investmentShortfall)}.
@@ -613,9 +638,19 @@
           {/if}
         </section>
 
+        <p class="goal-meta">
+          Recommandation de l’application : {formatMoney(summary.goals.savingsMonthlyGoal)} d’épargne,
+          puis {formatMoney(summary.goals.investmentRecommended)} d’investissement.
+          {#if summary.goals.savingsOverridden || summary.goals.investmentOverridden}
+            Les montants de ce mois ont été ajustés.
+          {/if}
+        </p>
+
         <p class="goal-meta goals-note">
           Les objectifs sont réservés après les charges fixes, les dépenses variables récurrentes,
-          le découvert bancaire et les provisions, avant le budget variable.
+          le découvert bancaire et les provisions, avant le budget variable. « Ajuster » permet
+          de modifier les montants ; l’application recommande l’épargne de précaution en priorité,
+          puis l’investissement avec ce qui reste.
         </p>
       </article>
 

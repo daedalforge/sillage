@@ -133,6 +133,7 @@ function demoState(): AppState {
       { month: "2026-12", categoryId: 2, amount: 50 },
     ],
     monthPlans: [{ month: "2026-12", expectedIncome: 1000, fixedIncluded: false }],
+    monthGoals: [],
     credits: [],
     envelopes: [
       {
@@ -1256,6 +1257,107 @@ describe("pré-calcul et budget variable", () => {
     expect(goals.investmentPossible).toBe(400);
     expect(goals.investmentReserved).toBe(400);
     expect(goals.disposable).toBe(800);
+  });
+
+  it("propose une recommandation et permet d’ajuster les montants du mois", () => {
+    const base = {
+      emergencyMonths: 6,
+      savingsRate: 10,
+      investmentRate: 20,
+      netIncome: 2000,
+      fixedTotal: 500,
+      variableRecurringTotal: 0,
+      openingBankDeficit: 0,
+      provisionTotal: 100,
+      variableBudget: 1000,
+      emergencyBalance: 1000,
+      savingsPlanned: 0,
+      investmentPlanned: 0,
+    };
+    const recommended = computeBudgetGoals(base);
+    expect(recommended.availableBeforeSavings).toBe(1400);
+    expect(recommended.savingsMonthlyGoal).toBe(200);
+    expect(recommended.investmentRecommended).toBe(400);
+    expect(recommended.savingsOverridden).toBe(false);
+    expect(recommended.investmentOverridden).toBe(false);
+
+    const adjusted = computeBudgetGoals({
+      ...base,
+      savingsOverride: 50,
+      investmentOverride: 0,
+    });
+    expect(adjusted.savingsTarget).toBe(50);
+    expect(adjusted.savingsReserved).toBe(50);
+    expect(adjusted.savingsOverridden).toBe(true);
+    expect(adjusted.investmentTarget).toBe(0);
+    expect(adjusted.investmentReserved).toBe(0);
+    expect(adjusted.investmentOverridden).toBe(true);
+    expect(adjusted.disposable).toBe(1350);
+  });
+
+  it("plafonne les montants choisis par le disponible, épargne prioritaire", () => {
+    const goals = computeBudgetGoals({
+      emergencyMonths: 6,
+      savingsRate: 10,
+      investmentRate: 20,
+      netIncome: 2000,
+      fixedTotal: 500,
+      variableRecurringTotal: 0,
+      openingBankDeficit: 0,
+      provisionTotal: 100,
+      variableBudget: 1000,
+      emergencyBalance: 1000,
+      savingsPlanned: 0,
+      investmentPlanned: 0,
+      savingsOverride: 2000,
+      investmentOverride: 1000,
+    });
+    expect(goals.savingsReserved).toBe(1400);
+    expect(goals.investmentAvailable).toBe(0);
+    expect(goals.investmentPossible).toBe(0);
+    expect(goals.investmentReserved).toBe(0);
+    expect(goals.investmentShortfall).toBe(1000);
+    expect(goals.disposable).toBe(0);
+  });
+
+  it("garde les virements récurrents comme minimum des montants choisis", () => {
+    const goals = computeBudgetGoals({
+      emergencyMonths: 6,
+      savingsRate: 10,
+      investmentRate: 20,
+      netIncome: 2000,
+      fixedTotal: 500,
+      variableRecurringTotal: 0,
+      openingBankDeficit: 0,
+      provisionTotal: 100,
+      variableBudget: 1000,
+      emergencyBalance: 1000,
+      savingsPlanned: 300,
+      investmentPlanned: 50,
+      savingsOverride: 100,
+      investmentOverride: 0,
+    });
+    expect(goals.savingsTarget).toBe(100);
+    expect(goals.savingsReserved).toBe(300);
+    expect(goals.investmentReserved).toBe(50);
+    expect(goals.investmentShortfall).toBe(0);
+    expect(goals.disposable).toBe(1050);
+  });
+
+  it("applique les montants d’objectif enregistrés pour le mois", () => {
+    const state = previewState();
+    state.settings.emergencySavingsRate = 10;
+    state.settings.investmentRate = 20;
+    state.recurrences = state.recurrences.filter((item) => item.kind !== "transfer");
+    state.monthPlans = [{ month: "2026-12", expectedIncome: 2000, fixedIncluded: false }];
+    state.budgets = [];
+    state.monthGoals = [{ month: "2026-12", savings: 50, investment: 0 }];
+
+    const summary = budgetSummary(state, "2026-12");
+    expect(summary.goals.savingsOverridden).toBe(true);
+    expect(summary.goals.savingsReserved).toBe(50);
+    expect(summary.goals.investmentOverridden).toBe(true);
+    expect(summary.goals.investmentReserved).toBe(0);
   });
 
   it("déduit les dépenses variables récurrentes avant les objectifs", () => {

@@ -31,6 +31,9 @@
       : null
   );
   const currentSummary = $derived(budgetSummary(data, data.currentMonth));
+  const currentMonthGoal = $derived(
+    data.monthGoals.find((goal) => goal.month === data.currentMonth)
+  );
   const goalsPreview = $derived.by(() => {
     const months = parseAmount(emergencyMonths);
     const savings = parseAmount(savingsRate);
@@ -62,6 +65,8 @@
       emergencyBalance: currentSummary.goals.emergencyBalance,
       savingsPlanned: currentSummary.savingsTotal,
       investmentPlanned: currentSummary.investmentTotal,
+      savingsOverride: currentMonthGoal?.savings ?? null,
+      investmentOverride: currentMonthGoal?.investment ?? null,
     });
   });
 
@@ -275,7 +280,8 @@
         <p class="settings-note">
           Les pourcentages à 0 désactivent l’alimentation correspondante. La cible en mois se
           calcule sur les charges fixes, les dépenses variables récurrentes et le budget variable
-          du mois courant.
+          du mois courant. Pour ajuster un mois précis, utilisez « Ajuster » dans la vue Budget :
+          l’application y propose une recommandation.
         </p>
       </article>
 

@@ -125,6 +125,12 @@ CREATE TABLE IF NOT EXISTS month_plans (
   fixed_included INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS month_goals (
+  month TEXT PRIMARY KEY,
+  savings REAL,
+  investment REAL
+);
+
 CREATE TABLE IF NOT EXISTS net_worth_snapshots (
   month TEXT PRIMARY KEY,
   value REAL NOT NULL DEFAULT 0
@@ -507,6 +513,7 @@ fn clear_all(conn: &Connection) -> Result<()> {
          DELETE FROM recurrences;
          DELETE FROM budgets;
          DELETE FROM month_plans;
+         DELETE FROM month_goals;
          DELETE FROM net_worth_snapshots;
          DELETE FROM supports;
          DELETE FROM envelopes;
@@ -1489,6 +1496,19 @@ fn query_month_plans(conn: &Connection) -> Result<Vec<MonthPlan>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+fn query_month_goals(conn: &Connection) -> Result<Vec<MonthGoal>> {
+    let mut statement =
+        conn.prepare("SELECT month, savings, investment FROM month_goals ORDER BY month")?;
+    let rows = statement.query_map([], |row| {
+        Ok(MonthGoal {
+            month: row.get(0)?,
+            savings: row.get(1)?,
+            investment: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 fn query_snapshots(conn: &Connection) -> Result<Vec<Snapshot>> {
     let mut statement =
         conn.prepare("SELECT month, value FROM net_worth_snapshots ORDER BY month")?;
@@ -1539,6 +1559,7 @@ pub fn load_state(
         recurrences: query_recurrences(conn)?,
         budgets: query_budgets(conn)?,
         month_plans: query_month_plans(conn)?,
+        month_goals: query_month_goals(conn)?,
         credits: query_credits(conn)?,
         envelopes: query_envelopes(conn)?,
         snapshots: query_snapshots(conn)?,
@@ -3193,6 +3214,39 @@ pub fn save_budget(conn: &mut Connection, input: BudgetInput) -> Result<()> {
     Ok(())
 }
 
+pub fn save_month_goals(conn: &mut Connection, input: MonthGoalsInput) -> Result<()> {
+    validate_month(&input.month)?;
+    for (value, label) in [
+        (input.savings, "Le montant d’épargne"),
+        (input.investment, "Le montant d’investissement"),
+    ] {
+        if let Some(value) = value {
+            validate_finite_non_negative(value, label)?;
+        }
+    }
+
+    let tx = conn.transaction()?;
+    if input.savings.is_none() && input.investment.is_none() {
+        tx.execute(
+            "DELETE FROM month_goals WHERE month = ?1",
+            params![input.month],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO month_goals(month, savings, investment) VALUES (?1, ?2, ?3)
+             ON CONFLICT(month) DO UPDATE SET savings = excluded.savings,
+                                            investment = excluded.investment",
+            params![
+                input.month,
+                input.savings.map(round2),
+                input.investment.map(round2)
+            ],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn save_settings(conn: &mut Connection, input: SettingsInput) -> Result<()> {
     let name = input.profile_name.trim();
     if name.is_empty() {
@@ -3458,6 +3512,73 @@ mod tests {
             },
         ] {
             assert!(save_goals(&mut conn, input).is_err());
+        }
+    }
+
+    #[test]
+    fn month_goals_can_be_saved_updated_and_cleared() {
+        let mut conn = seeded_connection();
+        save_month_goals(
+            &mut conn,
+            MonthGoalsInput {
+                month: "2027-01".to_string(),
+                savings: Some(150.0),
+                investment: Some(0.0),
+            },
+        )
+        .unwrap();
+        let saved = state_of(&conn).month_goals;
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].month, "2027-01");
+        assert_eq!(saved[0].savings, Some(150.0));
+        assert_eq!(saved[0].investment, Some(0.0));
+
+        save_month_goals(
+            &mut conn,
+            MonthGoalsInput {
+                month: "2027-01".to_string(),
+                savings: None,
+                investment: Some(40.0),
+            },
+        )
+        .unwrap();
+        let updated = state_of(&conn).month_goals;
+        assert_eq!(updated[0].savings, None);
+        assert_eq!(updated[0].investment, Some(40.0));
+
+        save_month_goals(
+            &mut conn,
+            MonthGoalsInput {
+                month: "2027-01".to_string(),
+                savings: None,
+                investment: None,
+            },
+        )
+        .unwrap();
+        assert!(state_of(&conn).month_goals.is_empty());
+    }
+
+    #[test]
+    fn month_goals_reject_negative_values() {
+        let mut conn = seeded_connection();
+        for input in [
+            MonthGoalsInput {
+                month: "2027-01".to_string(),
+                savings: Some(-1.0),
+                investment: None,
+            },
+            MonthGoalsInput {
+                month: "2027-01".to_string(),
+                savings: None,
+                investment: Some(-0.01),
+            },
+            MonthGoalsInput {
+                month: "2027-01".to_string(),
+                savings: Some(f64::NAN),
+                investment: None,
+            },
+        ] {
+            assert!(save_month_goals(&mut conn, input).is_err());
         }
     }
 

@@ -142,6 +142,14 @@ pub struct MonthPlan {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MonthGoal {
+    pub month: String,
+    pub savings: Option<f64>,
+    pub investment: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub month: String,
     pub value: f64,
@@ -167,6 +175,7 @@ pub struct AppState {
     pub recurrences: Vec<Recurrence>,
     pub budgets: Vec<BudgetRow>,
     pub month_plans: Vec<MonthPlan>,
+    pub month_goals: Vec<MonthGoal>,
     pub credits: Vec<Credit>,
     pub envelopes: Vec<Envelope>,
     pub snapshots: Vec<Snapshot>,
@@ -336,6 +345,14 @@ pub struct GoalsInput {
     pub emergency_savings_months: i64,
     pub emergency_savings_rate: f64,
     pub investment_rate: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthGoalsInput {
+    pub month: String,
+    pub savings: Option<f64>,
+    pub investment: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]

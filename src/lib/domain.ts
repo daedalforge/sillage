@@ -439,6 +439,8 @@ export interface BudgetGoalInput {
   emergencyBalance: number;
   savingsPlanned: number;
   investmentPlanned: number;
+  savingsOverride?: number | null;
+  investmentOverride?: number | null;
 }
 
 export interface BudgetGoals {
@@ -451,11 +453,17 @@ export interface BudgetGoals {
   emergencyRemaining: number;
   emergencyProgress: number;
   emergencyReached: boolean;
+  availableBeforeSavings: number;
   savingsMonthlyGoal: number;
+  savingsTarget: number;
+  savingsOverridden: boolean;
   savingsPlanned: number;
   savingsReserved: number;
   savingsTopUp: number;
   investmentMonthlyGoal: number;
+  investmentRecommended: number;
+  investmentTarget: number;
+  investmentOverridden: boolean;
   investmentAvailable: number;
   investmentPossible: number;
   investmentPlanned: number;
@@ -532,8 +540,29 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
         )
       : 0
   );
-  const savingsReserved = round2(Math.max(input.savingsPlanned, savingsMonthlyGoal));
+  const savingsTarget = round2(Math.max(0, input.savingsOverride ?? savingsMonthlyGoal));
+  const savingsReserved = round2(
+    Math.max(input.savingsPlanned, Math.min(savingsTarget, availableBeforeSavings))
+  );
   const savingsTopUp = round2(Math.max(0, savingsReserved - input.savingsPlanned));
+  const savingsRecommendedReserved = round2(
+    Math.max(input.savingsPlanned, savingsMonthlyGoal)
+  );
+  const investmentMonthlyGoal = round2((input.investmentRate / 100) * input.netIncome);
+  const investmentRecommended = round2(
+    Math.min(
+      investmentMonthlyGoal,
+      Math.max(
+        0,
+        input.netIncome -
+          input.fixedTotal -
+          input.variableRecurringTotal -
+          input.openingBankDeficit -
+          input.provisionTotal -
+          savingsRecommendedReserved
+      )
+    )
+  );
   const investmentAvailable = round2(
     Math.max(
       0,
@@ -545,9 +574,11 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
         savingsReserved
     )
   );
-  const investmentMonthlyGoal = round2((input.investmentRate / 100) * input.netIncome);
+  const investmentTarget = round2(
+    Math.max(0, input.investmentOverride ?? investmentMonthlyGoal)
+  );
   const investmentPossible = round2(
-    Math.min(investmentMonthlyGoal, investmentAvailable)
+    Math.min(investmentTarget, investmentAvailable)
   );
   const investmentReserved = round2(
     Math.max(input.investmentPlanned, investmentPossible)
@@ -556,7 +587,7 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
     Math.max(0, investmentReserved - input.investmentPlanned)
   );
   const investmentShortfall = round2(
-    Math.max(0, investmentMonthlyGoal - investmentReserved)
+    Math.max(0, investmentTarget - investmentReserved)
   );
   const disposable = round2(
     input.netIncome -
@@ -577,11 +608,17 @@ export function computeBudgetGoals(input: BudgetGoalInput): BudgetGoals {
     emergencyRemaining,
     emergencyProgress,
     emergencyReached,
+    availableBeforeSavings,
     savingsMonthlyGoal,
+    savingsTarget,
+    savingsOverridden: input.savingsOverride != null,
     savingsPlanned: round2(input.savingsPlanned),
     savingsReserved,
     savingsTopUp,
     investmentMonthlyGoal,
+    investmentRecommended,
+    investmentTarget,
+    investmentOverridden: input.investmentOverride != null,
     investmentAvailable,
     investmentPossible,
     investmentPlanned: round2(input.investmentPlanned),
@@ -728,6 +765,7 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
       };
     });
   const netIncome = round2(forecast.referenceIncome - forecast.withholdingTotal);
+  const monthGoal = state.monthGoals.find((goal) => goal.month === month);
   const goals = computeBudgetGoals({
     emergencyMonths: state.settings.emergencySavingsMonths,
     savingsRate: state.settings.emergencySavingsRate,
@@ -741,6 +779,8 @@ export function budgetSummary(state: AppState, month: string): BudgetSummary {
     emergencyBalance: emergencySavingsBalance(state),
     savingsPlanned: forecast.savingsTotal,
     investmentPlanned: forecast.investmentTotal,
+    savingsOverride: monthGoal?.savings ?? null,
+    investmentOverride: monthGoal?.investment ?? null,
   });
 
   return {

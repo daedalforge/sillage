@@ -116,6 +116,12 @@ export interface MonthPlan {
   fixedIncluded: boolean;
 }
 
+export interface MonthGoal {
+  month: string;
+  savings: number | null;
+  investment: number | null;
+}
+
 export interface Snapshot {
   month: string;
   value: number;
@@ -137,6 +143,7 @@ export interface AppState {
   recurrences: Recurrence[];
   budgets: BudgetRow[];
   monthPlans: MonthPlan[];
+  monthGoals: MonthGoal[];
   credits: Credit[];
   envelopes: Envelope[];
   snapshots: Snapshot[];
@@ -274,6 +281,12 @@ export interface GoalsInput {
   investmentRate: number;
 }
 
+export interface MonthGoalsInput {
+  month: string;
+  savings: number | null;
+  investment: number | null;
+}
+
 export interface ResetInput {
   mode: "demo" | "blank";
 }
@@ -287,4 +300,5 @@ export type ModalState =
   | { type: "credit"; credit?: Credit }
   | { type: "credit-schedule"; credit: Credit }
   | { type: "envelope"; envelope?: Envelope; presetKind?: EnvelopeKind }
-  | { type: "budget"; month: string };
+  | { type: "budget"; month: string }
+  | { type: "month-goals"; month: string };

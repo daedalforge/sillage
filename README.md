@@ -48,8 +48,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   pourcentage des revenus nets. L’épargne de précaution est réservée avant l’investissement,
   lui-même plafonné par ce qui reste après les charges fixes, les dépenses variables
   récurrentes, le découvert bancaire et les provisions ; le budget variable se répartit avec le
-  reste. Les comptes d’épargne disponibles mesurent la progression, sans double compte des
-  virements récurrents.
+  reste. Pour un mois précis, la vue Budget permet d’ajuster les montants d’épargne et
+  d’investissement ; l’application propose une recommandation qui complète d’abord l’épargne de
+  précaution, puis l’investissement avec ce qui reste. Les comptes d’épargne disponibles
+  mesurent la progression, sans double compte des virements récurrents.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde

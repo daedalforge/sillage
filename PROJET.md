@@ -85,7 +85,9 @@ financière. Il peut être changé avant le développement.
   revenus nets à épargner, et part des revenus nets à investir chaque mois. L’épargne de
   précaution passe avant l’investissement, lui-même plafonné par ce qui reste après les charges
   fixes, les dépenses variables récurrentes, le découvert bancaire et les provisions ; le budget
-  variable se répartit ensuite.
+  variable se répartit ensuite. Chaque mois, les montants d’épargne et d’investissement peuvent
+  être ajustés ; l’application recommande d’abord l’épargne de précaution, puis l’investissement
+  avec le disponible restant.
 
 ### Comptes, actifs et passifs
 

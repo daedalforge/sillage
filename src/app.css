@@ -567,6 +567,14 @@ svg {
   margin-bottom: 16px;
 }
 
+.goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
 .section-title {
   color: var(--ink);
   font-size: 14px;

@@ -24,6 +24,7 @@
 
   const data = $derived(app.data!);
   const summary = $derived(budgetSummary(data, month));
+  const monthGoal = $derived(data.monthGoals.find((goal) => goal.month === month));
   const monthName = $derived(formatMonthLong(month));
   let expectedIncome = $state(
     formatNumber(summary.monthPlanExists ? summary.expectedIncome : summary.referenceIncome, 2)
@@ -73,6 +74,8 @@
       emergencyBalance: summary.goals.emergencyBalance,
       savingsPlanned: summary.savingsTotal,
       investmentPlanned: summary.investmentTotal,
+      savingsOverride: monthGoal?.savings ?? null,
+      investmentOverride: monthGoal?.investment ?? null,
     })
   );
   const localDisposable = $derived(localGoals.disposable);
