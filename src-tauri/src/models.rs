@@ -151,6 +151,7 @@ pub struct Snapshot {
 pub struct Settings {
     pub demo: bool,
     pub profile_name: String,
+    pub default_account_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

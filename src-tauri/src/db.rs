@@ -462,6 +462,11 @@ fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+fn delete_setting(conn: &Connection, key: &str) -> Result<()> {
+    conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+    Ok(())
+}
+
 fn clear_all(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM transactions;
@@ -1463,7 +1468,13 @@ fn load_settings(conn: &Connection) -> Result<Settings> {
     let demo = get_setting(conn, "demo_mode")?.as_deref() == Some("1");
     let profile_name =
         get_setting(conn, "profile_name")?.unwrap_or_else(|| "Mon espace".to_string());
-    Ok(Settings { demo, profile_name })
+    let default_account_id =
+        get_setting(conn, "default_account_id")?.and_then(|value| value.parse::<i64>().ok());
+    Ok(Settings {
+        demo,
+        profile_name,
+        default_account_id,
+    })
 }
 
 pub fn load_state(
@@ -2151,6 +2162,13 @@ pub fn save_account(conn: &mut Connection, input: AccountInput) -> Result<()> {
                 "Ce compte héberge des provisions : son type doit rester un compte courant, un livret ou des espèces."
             );
         }
+        if existing.kind != input.kind && !is_cash_kind(&input.kind) {
+            if get_setting(&tx, "default_account_id")?.and_then(|value| value.parse::<i64>().ok())
+                == Some(id)
+            {
+                delete_setting(&tx, "default_account_id")?;
+            }
+        }
         let balance = round2(existing.balance + initial_balance - existing.initial_balance);
         tx.execute(
             "UPDATE accounts
@@ -2199,6 +2217,11 @@ pub fn delete_account(conn: &mut Connection, id: i64) -> Result<()> {
             "Le compte « {} » héberge des provisions. Déplacez-les vers un autre compte ou supprimez-les d’abord.",
             account.name
         );
+    }
+    if get_setting(&tx, "default_account_id")?.and_then(|value| value.parse::<i64>().ok())
+        == Some(id)
+    {
+        delete_setting(&tx, "default_account_id")?;
     }
     tx.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
     refresh_current_snapshot(&tx)?;
@@ -3032,6 +3055,21 @@ pub fn save_settings(conn: &mut Connection, input: SettingsInput) -> Result<()> 
     let tx = conn.transaction()?;
     set_setting(&tx, "profile_name", name)?;
     tx.commit()?;
+    Ok(())
+}
+
+pub fn set_default_account(conn: &mut Connection, id: Option<i64>) -> Result<()> {
+    if let Some(account_id) = id {
+        let account = fetch_account(conn, account_id)?;
+        if !is_cash_kind(&account.kind) {
+            bail!(
+                "Seuls les comptes courants, livrets ou espèces peuvent être choisis comme compte par défaut."
+            );
+        }
+        set_setting(conn, "default_account_id", &account_id.to_string())?;
+    } else {
+        delete_setting(conn, "default_account_id")?;
+    }
     Ok(())
 }
 
@@ -4297,5 +4335,47 @@ mod tests {
             )
             .unwrap();
         assert_eq!(index_count, 1);
+    }
+
+    #[test]
+    fn default_account_is_saved_checked_and_cleared() {
+        let mut conn = seeded_connection();
+        assert_eq!(state_of(&conn).settings.default_account_id, None);
+
+        set_default_account(&mut conn, Some(1)).unwrap();
+        assert_eq!(state_of(&conn).settings.default_account_id, Some(1));
+
+        // Un bien ne peut pas recevoir d’opérations : il ne peut pas être le compte par défaut.
+        assert!(set_default_account(&mut conn, Some(5)).is_err());
+
+        save_account(
+            &mut conn,
+            AccountInput {
+                id: None,
+                name: "Compte temporaire".to_string(),
+                kind: "checking".to_string(),
+                provider: String::new(),
+                initial_balance: 100.0,
+                note: String::new(),
+            },
+        )
+        .unwrap();
+        let temporary_id = state_of(&conn)
+            .accounts
+            .iter()
+            .find(|account| account.name == "Compte temporaire")
+            .unwrap()
+            .id;
+        set_default_account(&mut conn, Some(temporary_id)).unwrap();
+        assert_eq!(
+            state_of(&conn).settings.default_account_id,
+            Some(temporary_id)
+        );
+
+        delete_account(&mut conn, temporary_id).unwrap();
+        assert_eq!(state_of(&conn).settings.default_account_id, None);
+
+        set_default_account(&mut conn, None).unwrap();
+        assert_eq!(state_of(&conn).settings.default_account_id, None);
     }
 }

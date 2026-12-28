@@ -32,7 +32,11 @@ bancaire et aucune synchronisation ne sont nécessaires.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde
   initial, solde actuel calculé, mouvement et solde du jour, et virement interne rapide. Une
   provision est une somme réservée sur un compte : le compte affiche son solde bancaire et son
-  disponible, qui exclut les provisions.
+  disponible, qui exclut les provisions. Un compte courant, un livret ou un compte d’espèces
+  peut être marqué comme compte par défaut depuis la liste des comptes : il est alors proposé
+  en premier dans les opérations, les récurrences, les imports et les provisions. Le **solde du
+  jour** suit le disponible à cette date : les provisions sont déduites à hauteur des montants
+  déjà mis de côté, sans tenir compte des affectations futures.
 - **Investissements** : enveloppes PEA, assurance vie ou compte-titres, supports, allocation,
   plus-value, performance et versements. Les provisions et acomptes ne sont pas des placements :
   ils sont réservés sur un compte et comptent dans le patrimoine sans compter comme

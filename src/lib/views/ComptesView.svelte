@@ -14,22 +14,25 @@
     PiggyBank,
     Plus,
     ShieldCheck,
+    Star,
     WalletCards,
   } from "@lucide/svelte";
   import { api } from "../api";
   import {
     accountAvailable,
-    accountBalanceOnDate,
+    accountAvailableOnDate,
     accountFlow,
     accountFlowOnDate,
     accountKindLabel,
     accountProvisioned,
     cashAccounts,
+    defaultCashAccount,
     envelopeGain,
     envelopeKindLabel,
     envelopeValue,
     formatMoney,
     investmentEnvelopes,
+    isDefaultCashAccount,
     provisionEnvelopes,
     parseAmount,
     plural,
@@ -106,12 +109,16 @@
     return `${parts.join(", ")}${parts.length > 0 ? " et " : ""}${last}, avec leur dernière valeur.`;
   });
 
-  let sourceId = $state<number | null>(null);
+  let sourceId = $state<number | null>(defaultCashAccount(data)?.id ?? null);
   let destinationValue = $state("");
   let transferAmount = $state("300,00");
   let transferDate = $state(data.today);
 
-  const source = $derived(sourceAccounts.find((account) => account.id === sourceId) || sourceAccounts[0]);
+  const source = $derived(
+    sourceAccounts.find((account) => account.id === sourceId) ||
+      defaultCashAccount(data) ||
+      sourceAccounts[0]
+  );
   const destinations = $derived.by(() => {
     const list: Array<{ value: string; label: string; name: string; toAccountId?: number; toEnvelopeId?: number }> = [];
     for (const account of sourceAccounts) {
@@ -174,6 +181,16 @@
     openModal({ type: "account", account });
   }
 
+  async function setDefaultAccount(account: Account): Promise<void> {
+    if (data.settings.defaultAccountId === account.id) {
+      showToast(`${account.name} est déjà le compte par défaut.`);
+      return;
+    }
+    const ok = await handleMutation(() => api.setDefaultAccount(account.id));
+    if (!ok) return;
+    showToast(`${account.name} sera sélectionné par défaut dans les opérations.`);
+  }
+
   function openEnvelopeEditor(envelope: Envelope): void {
     openModal({ type: "envelope", envelope });
   }
@@ -206,7 +223,7 @@
 
   function accountDayLine(account: Account): string {
     const flow = accountFlowOnDate(data, account.id, data.today);
-    const balance = accountBalanceOnDate(data, account, data.today);
+    const balance = accountAvailableOnDate(data, account, data.today);
     const movement =
       Math.abs(flow) < 0.005
         ? "Aucun mouvement aujourd’hui"
@@ -260,10 +277,15 @@
           <div class="account-group-head"><span>Comptes bancaires</span><strong>{formatMoney(totalChecking)}</strong></div>
           {#each checkingAccounts as account (account.id)}
             {@const Icon = accountIcons[account.kind]}
-            <div class="account-row">
+            <div class="account-row account-row--cash">
               <span class={`account-badge ${accountBadgeClasses[account.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main">
-                <strong>{account.name}</strong>
+                <strong>
+                  {account.name}
+                  {#if isDefaultCashAccount(data, account.id)}
+                    <span class="account-default-label">Par défaut</span>
+                  {/if}
+                </strong>
                 <span>{accountSubtitle(account)}</span>
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
@@ -281,6 +303,18 @@
                 </span>
                 <span class="account-day">{accountDayLine(account)}</span>
               </div>
+              <button
+                class={isDefaultCashAccount(data, account.id)
+                  ? "icon-button icon-button--tiny account-default-button is-default"
+                  : "icon-button icon-button--tiny account-default-button"}
+                type="button"
+                aria-label={`Définir ${account.name} comme compte par défaut`}
+                title={isDefaultCashAccount(data, account.id) ? "Compte par défaut" : "Définir comme compte par défaut"}
+                disabled={app.saving}
+                onclick={() => void setDefaultAccount(account)}
+              >
+                <Star size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
               <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier ${account.name}`} onclick={() => openAccountEditor(account)}>
                 <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -294,10 +328,15 @@
           <div class="account-group-head"><span>Comptes d’épargne</span><strong>{formatMoney(totalSavings)}</strong></div>
           {#each savingsAccounts as account (account.id)}
             {@const Icon = accountIcons[account.kind]}
-            <div class="account-row">
+            <div class="account-row account-row--cash">
               <span class={`account-badge ${accountBadgeClasses[account.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main">
-                <strong>{account.name}</strong>
+                <strong>
+                  {account.name}
+                  {#if isDefaultCashAccount(data, account.id)}
+                    <span class="account-default-label">Par défaut</span>
+                  {/if}
+                </strong>
                 <span>{accountSubtitle(account)}</span>
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
@@ -315,6 +354,18 @@
                 </span>
                 <span class="account-day">{accountDayLine(account)}</span>
               </div>
+              <button
+                class={isDefaultCashAccount(data, account.id)
+                  ? "icon-button icon-button--tiny account-default-button is-default"
+                  : "icon-button icon-button--tiny account-default-button"}
+                type="button"
+                aria-label={`Définir ${account.name} comme compte par défaut`}
+                title={isDefaultCashAccount(data, account.id) ? "Compte par défaut" : "Définir comme compte par défaut"}
+                disabled={app.saving}
+                onclick={() => void setDefaultAccount(account)}
+              >
+                <Star size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
               <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier ${account.name}`} onclick={() => openAccountEditor(account)}>
                 <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -328,10 +379,15 @@
           <div class="account-group-head"><span>Espèces</span><strong>{formatMoney(totalCash)}</strong></div>
           {#each cashOnlyAccounts as account (account.id)}
             {@const Icon = accountIcons[account.kind]}
-            <div class="account-row">
+            <div class="account-row account-row--cash">
               <span class={`account-badge ${accountBadgeClasses[account.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main">
-                <strong>{account.name}</strong>
+                <strong>
+                  {account.name}
+                  {#if isDefaultCashAccount(data, account.id)}
+                    <span class="account-default-label">Par défaut</span>
+                  {/if}
+                </strong>
                 <span>{accountSubtitle(account)}</span>
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
@@ -349,6 +405,18 @@
                 </span>
                 <span class="account-day">{accountDayLine(account)}</span>
               </div>
+              <button
+                class={isDefaultCashAccount(data, account.id)
+                  ? "icon-button icon-button--tiny account-default-button is-default"
+                  : "icon-button icon-button--tiny account-default-button"}
+                type="button"
+                aria-label={`Définir ${account.name} comme compte par défaut`}
+                title={isDefaultCashAccount(data, account.id) ? "Compte par défaut" : "Définir comme compte par défaut"}
+                disabled={app.saving}
+                onclick={() => void setDefaultAccount(account)}
+              >
+                <Star size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
               <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier ${account.name}`} onclick={() => openAccountEditor(account)}>
                 <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>

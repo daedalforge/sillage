@@ -74,6 +74,8 @@ financière. Il peut être changé avant le développement.
   leur montant du disponible de ce compte. Elles comptent dans le patrimoine, mais pas dans les
   investissements.
 - Solde actuel et variation sur le mois.
+- Compte par défaut choisi dans la liste des comptes, proposé à la saisie des opérations,
+  récurrences, imports et provisions.
 - **Patrimoine net = actifs − passifs**, visible sur la vue d’ensemble et la vue Patrimoine.
 - Les crédits sont des passifs, avec leur propre vue et leur propre suivi.
 

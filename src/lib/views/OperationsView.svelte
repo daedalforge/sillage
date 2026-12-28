@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ArrowLeftRight, ChevronDown, FileUp, Landmark, Pencil, Plus, Repeat2, Search, Tags } from "@lucide/svelte";
   import {
-    accountBalanceOnDate,
+    accountAvailableOnDate,
     cashAccounts,
     cashFlow,
     cashFlowOf,
@@ -13,7 +13,7 @@
     monthTransactions,
     normalizeText,
     plural,
-    totalCashBalanceOnDate,
+    totalCashAvailableOnDate,
     transactionAccountLabel,
     transactionCategory,
     transactionDisplayAmount,
@@ -65,9 +65,9 @@
     if (accountFilter.startsWith("account:")) {
       const id = Number(accountFilter.split(":")[1]);
       const account = data.accounts.find((item) => item.id === id);
-      if (account) return accountBalanceOnDate(data, account, data.today);
+      if (account) return accountAvailableOnDate(data, account, data.today);
     }
-    return totalCashBalanceOnDate(data, data.today);
+    return totalCashAvailableOnDate(data, data.today);
   });
   const visible = $derived(showAll ? filtered : filtered.slice(0, limit));
 

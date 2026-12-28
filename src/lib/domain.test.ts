@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   accountAvailable,
+  accountAvailableOnDate,
   accountBalanceOnDate,
   accountFlowOnDate,
   accountProvisioned,
@@ -12,12 +13,14 @@ import {
   cashFlow,
   cashFlowOf,
   creditSchedule,
+  defaultCashAccount,
   dueRecurrenceCount,
   formatMoney,
   formatPercent,
   formatSignedMoney,
   getProjection,
   investmentEnvelopes,
+  isDefaultCashAccount,
   labelSuggestions,
   monthShift,
   netWorth,
@@ -28,6 +31,7 @@ import {
   pendingRecurrences,
   recurrenceStatus,
   totalCashBalanceOnDate,
+  totalCashAvailableOnDate,
   transactionAccountLabel,
   transactionDisplayAmount,
   upcomingRecurring,
@@ -147,13 +151,58 @@ function demoState(): AppState {
       { month: "2026-11", value: 1200 },
       { month: "2026-12", value: 1400 },
     ],
-    settings: { demo: true, profileName: "Camille" },
+    settings: { demo: true, profileName: "Camille", defaultAccountId: null },
     databasePath: "/tmp/sillage.db",
     backupDirectory: "/tmp/backups",
     today: "2026-12-20",
     currentMonth: "2026-12",
   };
 }
+
+describe("compte par défaut", () => {
+  it("suit le compte choisi dans les réglages", () => {
+    const state = demoState();
+    state.accounts.push({
+      id: 2,
+      name: "Livret",
+      kind: "savings",
+      provider: "Banque",
+      balance: 500,
+      initialBalance: 500,
+      note: "",
+    });
+    state.settings.defaultAccountId = 2;
+    expect(defaultCashAccount(state)?.id).toBe(2);
+    expect(isDefaultCashAccount(state, 2)).toBe(true);
+    expect(isDefaultCashAccount(state, 1)).toBe(false);
+  });
+
+  it("retombe sur le premier compte d’espèces si le choix n’est plus valide", () => {
+    const state = demoState();
+    state.accounts.push(
+      {
+        id: 2,
+        name: "Voiture",
+        kind: "vehicle",
+        provider: "",
+        balance: 1000,
+        initialBalance: 1000,
+        note: "",
+      },
+      {
+        id: 3,
+        name: "Livret",
+        kind: "savings",
+        provider: "Banque",
+        balance: 500,
+        initialBalance: 500,
+        note: "",
+      }
+    );
+    state.settings.defaultAccountId = 2;
+    expect(defaultCashAccount(state)?.id).toBe(1);
+  });
+});
 
 describe("formatage et saisie", () => {
   it("formate les montants en euros", () => {
@@ -466,6 +515,26 @@ describe("provisions rattachées à un compte", () => {
     expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-09")).toBe(1000);
     expect(accountBalanceOnDate(state, state.accounts[1], "2026-12-09")).toBe(500);
     expect(netWorth(state)).toBe(1500);
+  });
+
+  it("calcule le disponible du jour hors provisions et hors affectations futures", () => {
+    const state = provisionState();
+    state.envelopes[0].contributions = 400;
+    state.envelopes[0].supports[0].value = 400;
+    state.transactions.push(
+      transaction({
+        id: 12,
+        date: "2026-12-10",
+        kind: "transfer",
+        categoryId: null,
+        amount: 100,
+        accountId: 1,
+        toEnvelopeId: 1,
+      })
+    );
+    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-09")).toBe(700);
+    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-10")).toBe(600);
+    expect(totalCashAvailableOnDate(state, "2026-12-09")).toBe(1200);
   });
 });
 

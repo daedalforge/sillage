@@ -226,6 +226,16 @@ export function cashAccounts(state: AppState): Account[] {
   return state.accounts.filter((account) => CASH_ACCOUNT_KINDS.includes(account.kind));
 }
 
+export function defaultCashAccount(state: AppState): Account | undefined {
+  const accounts = cashAccounts(state);
+  const preferred = accounts.find((account) => account.id === state.settings.defaultAccountId);
+  return preferred ?? accounts[0];
+}
+
+export function isDefaultCashAccount(state: AppState, accountId: number): boolean {
+  return defaultCashAccount(state)?.id === accountId;
+}
+
 export function bankAccounts(state: AppState): Account[] {
   return state.accounts.filter((account) => account.kind === "checking" || account.kind === "savings");
 }
@@ -879,10 +889,57 @@ export function accountBalanceOnDate(
   return round2(account.balance - future);
 }
 
+export function provisionValueOnDate(
+  state: AppState,
+  envelope: Envelope,
+  date: string
+): number {
+  let future = 0;
+  for (const transaction of state.transactions) {
+    if (transaction.kind !== "transfer") continue;
+    if (transaction.toEnvelopeId !== envelope.id) continue;
+    if (transaction.date > date) future += transaction.amount;
+  }
+  return Math.max(round2(envelopeValue(envelope) - future), 0);
+}
+
+export function accountProvisionedOnDate(
+  state: AppState,
+  accountId: number,
+  date: string
+): number {
+  return round2(
+    provisionEnvelopesOfAccount(state, accountId).reduce(
+      (total, envelope) => total + provisionValueOnDate(state, envelope, date),
+      0
+    )
+  );
+}
+
+export function accountAvailableOnDate(
+  state: AppState,
+  account: Account,
+  date: string
+): number {
+  return round2(
+    accountBalanceOnDate(state, account, date) -
+      accountProvisionedOnDate(state, account.id, date)
+  );
+}
+
 export function totalCashBalanceOnDate(state: AppState, date: string): number {
   return round2(
     cashAccounts(state).reduce(
       (total, account) => total + accountBalanceOnDate(state, account, date),
+      0
+    )
+  );
+}
+
+export function totalCashAvailableOnDate(state: AppState, date: string): number {
+  return round2(
+    cashAccounts(state).reduce(
+      (total, account) => total + accountAvailableOnDate(state, account, date),
       0
     )
   );

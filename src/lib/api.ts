@@ -41,6 +41,8 @@ export const api = {
   postDueRecurrences: (): Promise<AppState> => invoke("post_due_recurrences"),
   saveBudget: (input: BudgetInput): Promise<AppState> => invoke("save_budget", { input }),
   saveSettings: (input: SettingsInput): Promise<AppState> => invoke("save_settings", { input }),
+  setDefaultAccount: (id: number | null): Promise<AppState> =>
+    invoke("set_default_account", { id }),
   resetData: (input: ResetInput): Promise<AppState> => invoke("reset_data", { input }),
   exportBackup: (): Promise<string> => invoke("export_backup"),
 };

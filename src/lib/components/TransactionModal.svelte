@@ -4,6 +4,7 @@
   import {
     cashAccounts,
     categoriesOf,
+    defaultCashAccount,
     envelopeKindLabel,
     formatMoney,
     formatNumber,
@@ -41,7 +42,7 @@
   let label = $state(transaction?.label ?? preset?.label ?? "");
   let amount = $state(transaction ? formatNumber(transaction.amount, 2) : preset?.amount ? formatNumber(preset.amount, 2) : "");
   let accountId = $state(
-    String(transaction?.accountId ?? preset?.accountId ?? sourceAccounts[0]?.id ?? "")
+    String(transaction?.accountId ?? preset?.accountId ?? defaultCashAccount(data)?.id ?? "")
   );
   let categoryId = $state(transaction?.categoryId ? String(transaction.categoryId) : preset?.categoryId ? String(preset.categoryId) : "");
   let destination = $state(

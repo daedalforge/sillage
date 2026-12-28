@@ -123,6 +123,7 @@ export interface Snapshot {
 export interface Settings {
   demo: boolean;
   profileName: string;
+  defaultAccountId: number | null;
 }
 
 export interface AppState {

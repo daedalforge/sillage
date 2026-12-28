@@ -184,6 +184,11 @@ fn save_settings(input: SettingsInput, db: State<'_, DbState>) -> Result<AppStat
 }
 
 #[tauri::command]
+fn set_default_account(id: Option<i64>, db: State<'_, DbState>) -> Result<AppState, String> {
+    run_mutation(&db, |conn| db::set_default_account(conn, id))
+}
+
+#[tauri::command]
 fn reset_data(input: ResetInput, db: State<'_, DbState>) -> Result<AppState, String> {
     run_mutation(&db, |conn| db::reset_data(conn, &input.mode))
 }
@@ -244,6 +249,7 @@ pub fn run() {
             post_due_recurrences,
             save_budget,
             save_settings,
+            set_default_account,
             reset_data,
             export_backup,
         ])

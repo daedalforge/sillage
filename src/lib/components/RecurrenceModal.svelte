@@ -4,6 +4,7 @@
   import {
     cashAccounts,
     categoriesOf,
+    defaultCashAccount,
     envelopeKindLabel,
     formatMoney,
     formatNumber,
@@ -29,7 +30,9 @@
   let kind = $state<TransactionKind>(initialKind);
   let label = $state(recurrence?.label ?? "");
   let amount = $state(recurrence ? formatNumber(recurrence.amount, 2) : "");
-  let accountId = $state(String(recurrence?.accountId ?? sourceAccounts[0]?.id ?? ""));
+  let accountId = $state(
+    String(recurrence?.accountId ?? defaultCashAccount(data)?.id ?? "")
+  );
   let categoryId = $state(recurrence?.categoryId ? String(recurrence.categoryId) : "");
   let destination = $state(
     recurrence?.toAccountId

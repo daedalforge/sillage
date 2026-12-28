@@ -34,10 +34,13 @@
   const incomeCategories = $derived(categoriesOf(data, "income"));
 
   function preferredAccountId(): string {
+    const chosen = accounts.find(
+      (account) => account.id === data.settings.defaultAccountId
+    );
     const societeGenerale = accounts.find((account) =>
       normalizeText(`${account.name} ${account.provider} ${account.note}`).includes("societe generale")
     );
-    return String((societeGenerale ?? accounts[0])?.id ?? "");
+    return String((chosen ?? societeGenerale ?? accounts[0])?.id ?? "");
   }
 
   function preferredCategoryId(
@@ -172,7 +175,7 @@
       const next = parseBankExport(decodeBankFile(buffer), file.name);
       parsed = next;
       rebuildRows();
-      if (!accountTouched) {
+      if (!accountTouched && data.settings.defaultAccountId == null) {
         const suggestion = suggestImportAccountId(
           next.transactions,
           accounts,

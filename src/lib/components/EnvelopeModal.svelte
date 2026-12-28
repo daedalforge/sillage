@@ -3,6 +3,7 @@
   import { api } from "../api";
   import {
     cashAccounts,
+    defaultCashAccount,
     envelopeKindOptions,
     envelopeKindLabel,
     formatMoney,
@@ -45,9 +46,7 @@
   let accountId = $state(
     envelope?.accountId != null
       ? String(envelope.accountId)
-      : holderAccounts[0]
-        ? String(holderAccounts[0].id)
-        : ""
+      : String(defaultCashAccount(data)?.id ?? "")
   );
   const kindOptions = $derived.by(() => {
     let options = envelopeKindOptions();
