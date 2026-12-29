@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChefHat, Plus, Trash, X } from "@lucide/svelte";
+  import { ChefHat, Copy, Plus, Trash, X } from "@lucide/svelte";
   import { formatMoney, parseAmount } from "../domain";
   import {
     pluralUnit,
@@ -22,7 +22,8 @@
   const recipe = $derived(
     recipeId ? shopping.recipes.find((item) => item.id === recipeId) : undefined
   );
-  const editing = $derived(Boolean(recipe));
+  let copying = $state(false);
+  const editing = $derived(Boolean(recipe) && !copying);
   const foodProducts = $derived(shopping.products.filter((item) => item.category === "food"));
   const recipeMenus = $derived(
     recipe ? shopping.menuSlots.filter((slot) => slot.recipeId === recipe.id).length : 0
@@ -69,6 +70,26 @@
   function removeIngredient(key: number): void {
     if (ingredients.length <= 1) return;
     ingredients = ingredients.filter((ingredient) => ingredient.key !== key);
+  }
+
+  function duplicate(): void {
+    if (!recipe) return;
+    const suffix = " - (copie)";
+    const limit = 90;
+    name =
+      recipe.name.length + suffix.length <= limit
+        ? `${recipe.name}${suffix}`
+        : `${recipe.name.slice(0, limit - suffix.length).trimEnd()}${suffix}`;
+    kind = recipe.kind;
+    servings = String(recipe.servings);
+    description = recipe.description;
+    ingredients = recipe.ingredients.length
+      ? recipe.ingredients.map((ingredient) =>
+          newIngredient(ingredient.productId, String(ingredient.quantity))
+        )
+      : [newIngredient()];
+    copying = true;
+    error = "";
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -124,7 +145,7 @@
         description: description.trim(),
         ingredients: nextIngredients,
       };
-      if (recipeId) {
+      if (recipeId && !copying) {
         const target = next.recipes.find((item) => item.id === recipeId);
         if (target) Object.assign(target, values);
       } else {
@@ -133,7 +154,7 @@
       }
     });
     if (!ok) return;
-    showToast(editing ? "Recette modifiée." : "Recette ajoutée.");
+    showToast(editing ? "Recette modifiée." : copying ? "Recette dupliquée." : "Recette ajoutée.");
     closeModal();
   }
 
@@ -158,7 +179,9 @@
     <header class="dialog-head">
       <div>
         <p class="eyebrow">Recette</p>
-        <h2 id="shopping-recipe-modal-title">{editing ? "Modifier la recette" : "Ajouter une recette"}</h2>
+        <h2 id="shopping-recipe-modal-title">
+          {copying ? "Dupliquer la recette" : editing ? "Modifier la recette" : "Ajouter une recette"}
+        </h2>
       </div>
       <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
         <X size={17} strokeWidth={1.75} aria-hidden="true" />
@@ -263,6 +286,9 @@
         {#if editing}
           <button class="btn btn--danger" type="button" disabled={app.saving} onclick={() => void remove()}>
             <Trash size={15} strokeWidth={1.75} aria-hidden="true" />Supprimer
+          </button>
+          <button class="btn btn--soft" type="button" disabled={app.saving} onclick={duplicate}>
+            <Copy size={15} strokeWidth={1.75} aria-hidden="true" />Dupliquer
           </button>
         {/if}
         <button class="btn btn--outline" type="button" onclick={closeModal}>Annuler</button>
