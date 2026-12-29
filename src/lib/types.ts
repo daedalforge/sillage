@@ -182,6 +182,13 @@ export interface NutritionEntry {
   fiberG: number | null;
   saltG: number | null;
   sodiumMg: number | null;
+  calciumMg: number | null;
+  ironMg: number | null;
+  magnesiumMg: number | null;
+  potassiumMg: number | null;
+  vitaminCMg: number | null;
+  vitaminEMg: number | null;
+  vitaminDUg: number | null;
   fetchedAt: string | null;
 }
 

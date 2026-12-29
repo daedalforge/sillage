@@ -137,7 +137,9 @@ financière. Il peut être changé avant le développement.
 - Valeurs nutritionnelles : une fiche produit peut référencer un aliment Ciqual 2025 (Anses,
   table embarquée) ou, à la demande, un produit OpenFoodFacts mis en cache dans la même table
   locale. Avec la contenance nette d’une unité, l’application calcule l’énergie, les protéines,
-  les glucides et les lipides par unité et par portion de recette.
+  les glucides et les lipides par unité et par portion de recette. La fiche produit détaille
+  aussi les fibres, le sel, le calcium, le fer, le magnésium, le potassium et les vitamines C,
+  E et D ; un repère visuel signale les produits associés dans la liste.
 - Pour un menu, l’application calcule les ingrédients manquants par rapport au stock, indique
   quoi acheter et où au meilleur prix, puis vérifie si le plan d’achats du mois couvre déjà ces
   besoins.

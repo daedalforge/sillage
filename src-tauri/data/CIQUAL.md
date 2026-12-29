@@ -12,7 +12,9 @@ Ciqual 2025 publiée par l’Anses (Observatoire des aliments).
 
 Le fichier contient une ligne par aliment (3 484 aliments) avec : code Ciqual, nom
 français, groupe, énergie (kJ et kcal), eau, protéines, glucides, lipides, sucres,
-fibres, sel et sodium pour 100 g.
+fibres, sel, sodium, calcium, fer, magnésium, potassium, vitamine C, vitamine E et
+vitamine D pour 100 g. La vitamine E est issue de l’alpha-tocophérol, avec repli sur le
+champ « Vitamin E » lorsqu’il est renseigné dans la source.
 
 Régénération :
 

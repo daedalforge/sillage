@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Apple,
     ChevronDown,
     ChevronRight,
     Package,
@@ -180,7 +181,19 @@
                       {product.name.charAt(0).toUpperCase()}
                     </span>
                     <div class="shop-product-copy">
-                      <strong>{product.name}</strong>
+                      <strong class="shop-product-name">
+                        <span>{product.name}</span>
+                        {#if product.nutritionId != null}
+                          <span
+                            class="shop-nutrition-mark"
+                            role="img"
+                            aria-label="Valeurs nutritionnelles associées"
+                            title="Valeurs nutritionnelles associées"
+                          >
+                            <Apple size={11} strokeWidth={1.9} aria-hidden="true" />
+                          </span>
+                        {/if}
+                      </strong>
                       <small>
                         <i class="shop-cat-dot" style={`--cat:${color}`}></i>
                         {shoppingCategoryLabel(product.category)} · {lots} {plural(lots, "lot", "lots")}

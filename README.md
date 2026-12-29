@@ -63,9 +63,11 @@ bancaire et aucune synchronisation ne sont nécessaires.
   puis vérifie si le plan d’achats couvre déjà ces besoins. Produits, lots, recettes et menus
   sont modifiables, avec plusieurs semaines de menus possibles. Une fiche produit peut aussi
   citer une fiche **CIQUAL 2025** (Anses) embarquée et sa contenance nette ; les recettes
-  affichent alors l’énergie, les protéines, les glucides et les lipides par portion. Une
-  recherche **OpenFoodFacts** se fait uniquement à la demande et son résultat est conservé dans
-  la même table locale. Le **bon de commande
+  affichent alors l’énergie, les protéines, les glucides et les lipides par portion. La fiche
+  produit détaille aussi les fibres, le sel, le calcium, le fer, le magnésium, le potassium et
+  les vitamines C, E et D. Une petite pastille sur la liste des produits signale qu’une fiche
+  nutritionnelle est associée. Une recherche **OpenFoodFacts** se fait uniquement à la demande
+  et son résultat est conservé dans la même table locale. Le **bon de commande
   hebdomadaire** calcule les ingrédients des repas prévus sur exactement 7 jours à
   partir d’une date de début (aujourd’hui par défaut, semaine glissante), puis regroupe les
   achats par enseigne dans un seul document. Avant validation, ses lignes sont modifiables

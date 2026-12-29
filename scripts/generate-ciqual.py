@@ -41,6 +41,13 @@ HEADER = [
     "fiber_g",
     "salt_g",
     "sodium_mg",
+    "calcium_mg",
+    "iron_mg",
+    "magnesium_mg",
+    "potassium_mg",
+    "vitamin_c_mg",
+    "vitamin_e_mg",
+    "vitamin_d_ug",
 ]
 NUTRIENTS = HEADER[3:]
 SPREADSHEET_COLUMNS = {
@@ -54,6 +61,13 @@ SPREADSHEET_COLUMNS = {
     "fiber_g": "Fibres (g 100g)",
     "salt_g": "Salt (g 100g)",
     "sodium_mg": "Sodium (mg 100g)",
+    "calcium_mg": "Calcium (mg 100g)",
+    "iron_mg": "Iron (mg 100g)",
+    "magnesium_mg": "Magnesium (mg 100g)",
+    "potassium_mg": "Potassium (mg 100g)",
+    "vitamin_c_mg": "Vitamin C (mg 100g)",
+    "vitamin_e_mg": "Alpha-tocopherol (vitamine E)(mg 100g)",
+    "vitamin_d_ug": "Vitamin D (µg 100g)",
 }
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 CELL_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -164,6 +178,8 @@ def generate(paths: dict[str, Path], output: Path) -> int:
     columns = {key: find_column(headers, prefix) for key, prefix in SPREADSHEET_COLUMNS.items()}
     code_column = find_column(headers, "alim_code")
     english_name_column = find_column(headers, "alim_nom_eng")
+    vitamin_e_fallback_column = find_column(headers, "Vitamin E (mg 100g)")
+    vitamin_e_index = 3 + NUTRIENTS.index("vitamin_e_mg")
     foods, groups = french_metadata(paths["alim"], paths["grp"])
 
     lines = ["\t".join(HEADER)]
@@ -187,6 +203,8 @@ def generate(paths: dict[str, Path], output: Path) -> int:
 
         values = [code, clean_text(name), " › ".join(parts)]
         values.extend(parse_number(cells.get(columns[key])) for key in NUTRIENTS)
+        if not values[vitamin_e_index]:
+            values[vitamin_e_index] = parse_number(cells.get(vitamin_e_fallback_column))
         lines.append("\t".join(values).rstrip("\t"))
 
     output.parent.mkdir(parents=True, exist_ok=True)

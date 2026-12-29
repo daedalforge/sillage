@@ -162,6 +162,13 @@ CREATE TABLE IF NOT EXISTS nutrition_entries (
   fiber_g REAL,
   salt_g REAL,
   sodium_mg REAL,
+  calcium_mg REAL,
+  iron_mg REAL,
+  magnesium_mg REAL,
+  potassium_mg REAL,
+  vitamin_c_mg REAL,
+  vitamin_e_mg REAL,
+  vitamin_d_ug REAL,
   details TEXT NOT NULL DEFAULT '{}',
   fetched_at TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -303,6 +310,23 @@ fn migrate_schema(conn: &mut Connection) -> Result<()> {
         [],
     )
     .context("création de l’index d’import impossible")?;
+    for (column, definition) in [
+        ("calcium_mg", "REAL"),
+        ("iron_mg", "REAL"),
+        ("magnesium_mg", "REAL"),
+        ("potassium_mg", "REAL"),
+        ("vitamin_c_mg", "REAL"),
+        ("vitamin_e_mg", "REAL"),
+        ("vitamin_d_ug", "REAL"),
+    ] {
+        if !column_exists(conn, "nutrition_entries", column)? {
+            conn.execute(
+                &format!("ALTER TABLE nutrition_entries ADD COLUMN {column} {definition}"),
+                [],
+            )
+            .with_context(|| format!("ajout de la colonne nutritionnelle {column} impossible"))?;
+        }
+    }
     migrate_envelope_provisions(conn)?;
     migrate_provision_accounts(conn)?;
     Ok(())
@@ -6380,6 +6404,62 @@ mod tests {
             )
             .unwrap();
         assert_eq!(index_count, 1);
+    }
+
+    #[test]
+    fn legacy_nutrition_table_receives_micronutrient_columns() {
+        let mut conn = seeded_connection();
+        conn.execute_batch(
+            "ALTER TABLE nutrition_entries DROP COLUMN calcium_mg;
+             ALTER TABLE nutrition_entries DROP COLUMN iron_mg;
+             ALTER TABLE nutrition_entries DROP COLUMN magnesium_mg;
+             ALTER TABLE nutrition_entries DROP COLUMN potassium_mg;
+             ALTER TABLE nutrition_entries DROP COLUMN vitamin_c_mg;
+             ALTER TABLE nutrition_entries DROP COLUMN vitamin_e_mg;
+             ALTER TABLE nutrition_entries DROP COLUMN vitamin_d_ug;",
+        )
+        .unwrap();
+
+        init_database(&mut conn).unwrap();
+        for column in [
+            "calcium_mg",
+            "iron_mg",
+            "magnesium_mg",
+            "potassium_mg",
+            "vitamin_c_mg",
+            "vitamin_e_mg",
+            "vitamin_d_ug",
+        ] {
+            assert!(column_exists(&conn, "nutrition_entries", column).unwrap());
+        }
+    }
+
+    #[test]
+    fn une_base_existante_reimporte_les_micronutriments() {
+        let mut conn = seeded_connection();
+        conn.execute(
+            "UPDATE settings SET value = '2025-11-03' WHERE key = 'ciqual_version'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE nutrition_entries
+             SET calcium_mg = NULL, vitamin_c_mg = NULL
+             WHERE source = 'ciqual' AND source_id = '20023'",
+            [],
+        )
+        .unwrap();
+
+        init_database(&mut conn).unwrap();
+        let calcium: Option<f64> = conn
+            .query_row(
+                "SELECT calcium_mg FROM nutrition_entries
+                 WHERE source = 'ciqual' AND source_id = '20023'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(calcium, Some(46.0));
     }
 
     #[test]

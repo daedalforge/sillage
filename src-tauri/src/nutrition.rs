@@ -6,10 +6,10 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::time::Duration;
 
-pub const CIQUAL_VERSION: &str = "2025-11-03";
+pub const CIQUAL_VERSION: &str = "2025-11-03+micronutrients";
 const CIQUAL_DATA: &str = include_str!("../data/ciqual.tsv");
 const OPENFOODFACTS_ENDPOINT: &str = "https://world.openfoodfacts.org/cgi/search.pl";
-const ENTRY_COLUMNS: &str = "id, source, source_id, name, brand, quantity, group_name, basis, energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g, sugars_g, fiber_g, salt_g, sodium_mg, fetched_at";
+const ENTRY_COLUMNS: &str = "id, source, source_id, name, brand, quantity, group_name, basis, energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g, sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg, potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, fetched_at";
 
 const DEMO_NUTRITION: &[(&str, &str, f64, &str)] = &[
     ("Café en grains 500 g", "18003", 500.0, "g"),
@@ -87,7 +87,14 @@ fn row_to_entry(row: &Row<'_>) -> rusqlite::Result<NutritionEntry> {
         fiber_g: row.get(15)?,
         salt_g: row.get(16)?,
         sodium_mg: row.get(17)?,
-        fetched_at: row.get(18)?,
+        calcium_mg: row.get(18)?,
+        iron_mg: row.get(19)?,
+        magnesium_mg: row.get(20)?,
+        potassium_mg: row.get(21)?,
+        vitamin_c_mg: row.get(22)?,
+        vitamin_e_mg: row.get(23)?,
+        vitamin_d_ug: row.get(24)?,
+        fetched_at: row.get(25)?,
     })
 }
 
@@ -139,10 +146,12 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
             "INSERT INTO nutrition_entries(
                source, source_id, name, search_name, brand, quantity, group_name, basis,
                energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g,
-               sugars_g, fiber_g, salt_g, sodium_mg, details, fetched_at
+               sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg,
+               potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, details, fetched_at
              ) VALUES (
                'ciqual', ?1, ?2, ?3, '', '', ?4, 'g',
-               ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, '{}', NULL
+               ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+               ?15, ?16, ?17, ?18, ?19, ?20, ?21, '{}', NULL
              )
              ON CONFLICT(source, source_id) DO UPDATE SET
                name = excluded.name,
@@ -161,6 +170,13 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
                fiber_g = excluded.fiber_g,
                salt_g = excluded.salt_g,
                sodium_mg = excluded.sodium_mg,
+               calcium_mg = excluded.calcium_mg,
+               iron_mg = excluded.iron_mg,
+               magnesium_mg = excluded.magnesium_mg,
+               potassium_mg = excluded.potassium_mg,
+               vitamin_c_mg = excluded.vitamin_c_mg,
+               vitamin_e_mg = excluded.vitamin_e_mg,
+               vitamin_d_ug = excluded.vitamin_d_ug,
                details = excluded.details,
                fetched_at = excluded.fetched_at,
                updated_at = CURRENT_TIMESTAMP",
@@ -171,13 +187,13 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
             }
             let line_number = index + 1;
             let mut fields: Vec<&str> = line.split('\t').collect();
-            if fields.len() > 13 {
+            if fields.len() > 20 {
                 bail!(
-                    "Ligne {line_number} de la table CIQUAL invalide : {} colonnes au lieu de 13 maximum",
+                    "Ligne {line_number} de la table CIQUAL invalide : {} colonnes au lieu de 20 maximum",
                     fields.len()
                 );
             }
-            fields.resize(13, "");
+            fields.resize(20, "");
             let code = fields[0].trim();
             let name = fields[1].trim();
             if code.is_empty() || name.is_empty() {
@@ -195,6 +211,13 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
             let fiber_g = parse_tsv_number(fields[10], line_number, "fiber_g")?;
             let salt_g = parse_tsv_number(fields[11], line_number, "salt_g")?;
             let sodium_mg = parse_tsv_number(fields[12], line_number, "sodium_mg")?;
+            let calcium_mg = parse_tsv_number(fields[13], line_number, "calcium_mg")?;
+            let iron_mg = parse_tsv_number(fields[14], line_number, "iron_mg")?;
+            let magnesium_mg = parse_tsv_number(fields[15], line_number, "magnesium_mg")?;
+            let potassium_mg = parse_tsv_number(fields[16], line_number, "potassium_mg")?;
+            let vitamin_c_mg = parse_tsv_number(fields[17], line_number, "vitamin_c_mg")?;
+            let vitamin_e_mg = parse_tsv_number(fields[18], line_number, "vitamin_e_mg")?;
+            let vitamin_d_ug = parse_tsv_number(fields[19], line_number, "vitamin_d_ug")?;
             statement.execute(params![
                 code,
                 name,
@@ -209,7 +232,14 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
                 sugars_g,
                 fiber_g,
                 salt_g,
-                sodium_mg
+                sodium_mg,
+                calcium_mg,
+                iron_mg,
+                magnesium_mg,
+                potassium_mg,
+                vitamin_c_mg,
+                vitamin_e_mg,
+                vitamin_d_ug
             ])?;
         }
     }
@@ -388,6 +418,13 @@ pub struct NutritionCandidate {
     pub fiber_g: Option<f64>,
     pub salt_g: Option<f64>,
     pub sodium_mg: Option<f64>,
+    pub calcium_mg: Option<f64>,
+    pub iron_mg: Option<f64>,
+    pub magnesium_mg: Option<f64>,
+    pub potassium_mg: Option<f64>,
+    pub vitamin_c_mg: Option<f64>,
+    pub vitamin_e_mg: Option<f64>,
+    pub vitamin_d_ug: Option<f64>,
     pub details: String,
     pub fetched_at: String,
 }
@@ -419,6 +456,32 @@ fn off_number(nutriments: &Value, key: &str) -> Option<f64> {
 
 fn off_nutrient(nutriments: &Value, base: &str, suffix: &str) -> Option<f64> {
     off_number(nutriments, &format!("{base}{suffix}"))
+}
+
+fn off_nutrient_in(nutriments: &Value, base: &str, suffix: &str, target: &str) -> Option<f64> {
+    let value = off_nutrient(nutriments, base, suffix)?;
+    let source_factor = match nutriments
+        .get(format!("{base}_unit"))
+        .and_then(|unit| unit.as_str())
+        .unwrap_or("g")
+        .trim()
+        .to_lowercase()
+        .as_str()
+    {
+        "g" | "gram" | "grams" | "gramme" | "grammes" => 1.0,
+        "mg" | "milligram" | "milligrams" | "milligramme" | "milligrammes" => 1e-3,
+        "µg" | "μg" | "ug" | "mcg" | "microgram" | "micrograms" | "microgramme"
+        | "microgrammes" => 1e-6,
+        _ => return None,
+    };
+    let target_factor = match target {
+        "g" => 1.0,
+        "mg" => 1e-3,
+        "ug" => 1e-6,
+        _ => return None,
+    };
+    let converted = ((value * source_factor / target_factor) * 1_000_000.0).round() / 1_000_000.0;
+    (converted.is_finite() && converted >= 0.0).then_some(converted)
 }
 
 fn off_has_data(nutriments: &Value, suffix: &str) -> bool {
@@ -478,14 +541,22 @@ fn parse_off_product(product: OffProduct, fetched_at: &str) -> Option<NutritionC
     let fat_g = off_nutrient(&nutriments, "fat", suffix);
     let sugars_g = off_nutrient(&nutriments, "sugars", suffix);
     let fiber_g = off_nutrient(&nutriments, "fiber", suffix);
-    let sodium = off_nutrient(&nutriments, "sodium", suffix);
-    let mut salt_g = off_nutrient(&nutriments, "salt", suffix);
+    let sodium_g = off_nutrient_in(&nutriments, "sodium", suffix, "g");
+    let sodium_mg = off_nutrient_in(&nutriments, "sodium", suffix, "mg");
+    let mut salt_g = off_nutrient_in(&nutriments, "salt", suffix, "g");
     if salt_g.is_none() {
-        if let Some(sodium_g) = sodium {
+        if let Some(sodium_g) = sodium_g {
             salt_g = Some(sodium_g * 2.5);
         }
     }
     let water_g = off_nutrient(&nutriments, "water", suffix);
+    let calcium_mg = off_nutrient_in(&nutriments, "calcium", suffix, "mg");
+    let iron_mg = off_nutrient_in(&nutriments, "iron", suffix, "mg");
+    let magnesium_mg = off_nutrient_in(&nutriments, "magnesium", suffix, "mg");
+    let potassium_mg = off_nutrient_in(&nutriments, "potassium", suffix, "mg");
+    let vitamin_c_mg = off_nutrient_in(&nutriments, "vitamin-c", suffix, "mg");
+    let vitamin_e_mg = off_nutrient_in(&nutriments, "vitamin-e", suffix, "mg");
+    let vitamin_d_ug = off_nutrient_in(&nutriments, "vitamin-d", suffix, "ug");
 
     if energy_kcal.is_none() && protein_g.is_none() && carbohydrate_g.is_none() && fat_g.is_none() {
         return None;
@@ -506,7 +577,14 @@ fn parse_off_product(product: OffProduct, fetched_at: &str) -> Option<NutritionC
         sugars_g,
         fiber_g,
         salt_g,
-        sodium_mg: sodium.map(|value| value * 1000.0),
+        sodium_mg,
+        calcium_mg,
+        iron_mg,
+        magnesium_mg,
+        potassium_mg,
+        vitamin_c_mg,
+        vitamin_e_mg,
+        vitamin_d_ug,
         details: serde_json::to_string(&nutriments).unwrap_or_else(|_| "{}".to_string()),
         fetched_at: fetched_at.to_string(),
     })
@@ -593,10 +671,12 @@ pub fn upsert_openfoodfacts(
             "INSERT INTO nutrition_entries(
                source, source_id, name, search_name, brand, quantity, group_name, basis,
                energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g,
-               sugars_g, fiber_g, salt_g, sodium_mg, details, fetched_at
+               sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg,
+               potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, details, fetched_at
              ) VALUES (
                'openfoodfacts', ?1, ?2, ?3, ?4, ?5, '', ?6,
-               ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18
+               ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+               ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25
              )
              ON CONFLICT(source, source_id) DO UPDATE SET
                name = excluded.name,
@@ -615,6 +695,13 @@ pub fn upsert_openfoodfacts(
                fiber_g = excluded.fiber_g,
                salt_g = excluded.salt_g,
                sodium_mg = excluded.sodium_mg,
+               calcium_mg = excluded.calcium_mg,
+               iron_mg = excluded.iron_mg,
+               magnesium_mg = excluded.magnesium_mg,
+               potassium_mg = excluded.potassium_mg,
+               vitamin_c_mg = excluded.vitamin_c_mg,
+               vitamin_e_mg = excluded.vitamin_e_mg,
+               vitamin_d_ug = excluded.vitamin_d_ug,
                details = excluded.details,
                fetched_at = excluded.fetched_at,
                updated_at = CURRENT_TIMESTAMP",
@@ -642,6 +729,13 @@ pub fn upsert_openfoodfacts(
                 candidate.fiber_g,
                 candidate.salt_g,
                 candidate.sodium_mg,
+                candidate.calcium_mg,
+                candidate.iron_mg,
+                candidate.magnesium_mg,
+                candidate.potassium_mg,
+                candidate.vitamin_c_mg,
+                candidate.vitamin_e_mg,
+                candidate.vitamin_d_ug,
                 candidate.details,
                 candidate.fetched_at
             ])?;
@@ -679,7 +773,9 @@ mod tests {
                basis TEXT NOT NULL DEFAULT 'g' CHECK (basis IN ('g', 'ml')),
                energy_kcal REAL, energy_kj REAL, water_g REAL, protein_g REAL,
                carbohydrate_g REAL, fat_g REAL, sugars_g REAL, fiber_g REAL,
-               salt_g REAL, sodium_mg REAL,
+               salt_g REAL, sodium_mg REAL, calcium_mg REAL, iron_mg REAL,
+               magnesium_mg REAL, potassium_mg REAL, vitamin_c_mg REAL,
+               vitamin_e_mg REAL, vitamin_d_ug REAL,
                details TEXT NOT NULL DEFAULT '{}',
                fetched_at TEXT,
                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -707,6 +803,13 @@ mod tests {
             fiber_g: None,
             salt_g: None,
             sodium_mg: None,
+            calcium_mg: None,
+            iron_mg: None,
+            magnesium_mg: None,
+            potassium_mg: None,
+            vitamin_c_mg: None,
+            vitamin_e_mg: None,
+            vitamin_d_ug: None,
             details: "{}".to_string(),
             fetched_at: "2026-12-28T00:00:00Z".to_string(),
         }
@@ -736,6 +839,13 @@ mod tests {
         assert_eq!(celery.energy_kcal, Some(15.4));
         assert_eq!(celery.protein_g, Some(0.63));
         assert_eq!(celery.carbohydrate_g, Some(2.41));
+        assert_eq!(celery.calcium_mg, Some(46.0));
+        assert_eq!(celery.iron_mg, Some(0.06));
+        assert_eq!(celery.magnesium_mg, Some(11.0));
+        assert_eq!(celery.potassium_mg, Some(390.0));
+        assert_eq!(celery.vitamin_c_mg, Some(5.51));
+        assert_eq!(celery.vitamin_e_mg, Some(0.08));
+        assert_eq!(celery.vitamin_d_ug, Some(0.0));
     }
 
     #[test]
@@ -754,7 +864,21 @@ mod tests {
                 "proteins_100g": 0.63,
                 "carbohydrates_100g": 2.41,
                 "fat_100g": "< 0.5",
-                "sodium_100g": 0.08
+                "sodium_100g": 0.08,
+                "calcium_100g": 0.046,
+                "calcium_unit": "g",
+                "iron_100g": 0.0006,
+                "iron_unit": "g",
+                "magnesium_100g": 0.011,
+                "magnesium_unit": "g",
+                "potassium_100g": 0.39,
+                "potassium_unit": "g",
+                "vitamin-c_100g": 0.00551,
+                "vitamin-c_unit": "g",
+                "vitamin-e_100g": 0.00008,
+                "vitamin-e_unit": "g",
+                "vitamin-d_100g": 0.000005,
+                "vitamin-d_unit": "g"
               }
             },
             {
@@ -773,6 +897,13 @@ mod tests {
         assert_eq!(candidate.fat_g, Some(0.5));
         assert!((candidate.salt_g.unwrap() - 0.2).abs() < 0.0001);
         assert_eq!(candidate.sodium_mg, Some(80.0));
+        assert_eq!(candidate.calcium_mg, Some(46.0));
+        assert_eq!(candidate.iron_mg, Some(0.6));
+        assert_eq!(candidate.magnesium_mg, Some(11.0));
+        assert_eq!(candidate.potassium_mg, Some(390.0));
+        assert_eq!(candidate.vitamin_c_mg, Some(5.51));
+        assert_eq!(candidate.vitamin_e_mg, Some(0.08));
+        assert_eq!(candidate.vitamin_d_ug, Some(5.0));
     }
 
     #[test]

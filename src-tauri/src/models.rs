@@ -204,6 +204,13 @@ pub struct NutritionEntry {
     pub fiber_g: Option<f64>,
     pub salt_g: Option<f64>,
     pub sodium_mg: Option<f64>,
+    pub calcium_mg: Option<f64>,
+    pub iron_mg: Option<f64>,
+    pub magnesium_mg: Option<f64>,
+    pub potassium_mg: Option<f64>,
+    pub vitamin_c_mg: Option<f64>,
+    pub vitamin_e_mg: Option<f64>,
+    pub vitamin_d_ug: Option<f64>,
     pub fetched_at: Option<String>,
 }
 

@@ -21,6 +21,13 @@ function entry(overrides: Partial<NutritionEntry> & { id: number }): NutritionEn
     fiberG: null,
     saltG: null,
     sodiumMg: null,
+    calciumMg: null,
+    ironMg: null,
+    magnesiumMg: null,
+    potassiumMg: null,
+    vitaminCMg: null,
+    vitaminEMg: null,
+    vitaminDUg: null,
     fetchedAt: null,
     ...overrides,
   };

@@ -2,6 +2,7 @@
   import { Eraser, PackageMinus, Pencil, Plus, SlidersHorizontal, Trash, X } from "@lucide/svelte";
   import { formatDateLong, formatMoney, formatNumber } from "../domain";
   import { nutritionEntry, productMacros } from "../nutrition";
+  import type { NutritionEntry } from "../types";
   import {
     averageUnitPrice,
     coverageLabel,
@@ -46,8 +47,28 @@
     product ? nutritionEntry(data.nutrition, product.nutritionId) : undefined
   );
   const perUnit = $derived(product ? productMacros(product, nutrition, 1) : null);
+  const nutritionRows = $derived(nutrition ? nutritionDetailRows(nutrition) : []);
   const categoryLabel = $derived(product ? shoppingCategoryLabel(product.category) : "");
   const storeCount = $derived(new Set(lots.map((lot) => lot.store)).size);
+
+  function nutritionDetailRows(entry: NutritionEntry): Array<{ label: string; value: string }> {
+    const format = (value: number | null, unit: string, decimals: number) =>
+      value === null ? "—" : `${formatNumber(value, decimals)} ${unit}`;
+    return [
+      { label: "Eau", value: format(entry.waterG, "g", 1) },
+      { label: "Sucres", value: format(entry.sugarsG, "g", 1) },
+      { label: "Fibres", value: format(entry.fiberG, "g", 1) },
+      { label: "Sel", value: format(entry.saltG, "g", 2) },
+      { label: "Sodium", value: format(entry.sodiumMg, "mg", 0) },
+      { label: "Calcium", value: format(entry.calciumMg, "mg", 0) },
+      { label: "Fer", value: format(entry.ironMg, "mg", 2) },
+      { label: "Magnésium", value: format(entry.magnesiumMg, "mg", 0) },
+      { label: "Potassium", value: format(entry.potassiumMg, "mg", 0) },
+      { label: "Vitamine C", value: format(entry.vitaminCMg, "mg", 1) },
+      { label: "Vitamine E", value: format(entry.vitaminEMg, "mg", 2) },
+      { label: "Vitamine D", value: format(entry.vitaminDUg, "µg", 1) },
+    ];
+  }
 
   async function setZero(): Promise<void> {
     if (!product) return;
@@ -158,38 +179,53 @@
               Modifier
             </button>
           </div>
-          {#if perUnit && nutrition}
-            <div class="shop-facts">
-              <div class="shop-fact">
-                <span>Énergie</span>
-                <strong>{formatNumber(perUnit.macros.energyKcal, 0)} kcal</strong>
-                <small>par {product.unit}</small>
+          {#if nutrition}
+            {#if perUnit}
+              <div class="shop-facts">
+                <div class="shop-fact">
+                  <span>Énergie</span>
+                  <strong>{formatNumber(perUnit.macros.energyKcal, 0)} kcal</strong>
+                  <small>par {product.unit}</small>
+                </div>
+                <div class="shop-fact">
+                  <span>Protéines</span>
+                  <strong>{formatNumber(perUnit.macros.proteinG, 1)} g</strong>
+                  <small>par {product.unit}</small>
+                </div>
+                <div class="shop-fact">
+                  <span>Glucides</span>
+                  <strong>{formatNumber(perUnit.macros.carbohydrateG, 1)} g</strong>
+                  <small>par {product.unit}</small>
+                </div>
+                <div class="shop-fact">
+                  <span>Lipides</span>
+                  <strong>{formatNumber(perUnit.macros.fatG, 1)} g</strong>
+                  <small>par {product.unit}</small>
+                </div>
               </div>
-              <div class="shop-fact">
-                <span>Protéines</span>
-                <strong>{formatNumber(perUnit.macros.proteinG, 1)} g</strong>
-                <small>par {product.unit}</small>
-              </div>
-              <div class="shop-fact">
-                <span>Glucides</span>
-                <strong>{formatNumber(perUnit.macros.carbohydrateG, 1)} g</strong>
-                <small>par {product.unit}</small>
-              </div>
-              <div class="shop-fact">
-                <span>Lipides</span>
-                <strong>{formatNumber(perUnit.macros.fatG, 1)} g</strong>
-                <small>par {product.unit}</small>
-              </div>
+            {:else}
+              <p class="shop-panel-sub">
+                Renseignez la contenance nette d’une unité dans « Modifier » pour calculer
+                les valeurs nutritionnelles par unité.
+              </p>
+            {/if}
+            <div class="shop-nutrition-details">
+              <p class="shop-nutrition-details-title">
+                Autres valeurs
+                <span>pour 100 {nutrition.basis === "ml" ? "ml" : "g"}</span>
+              </p>
+              <dl class="shop-nutrition-grid">
+                {#each nutritionRows as row (row.label)}
+                  <div class="shop-nutrition-item">
+                    <dt>{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                {/each}
+              </dl>
             </div>
             <p class="shop-panel-sub">
               {nutrition.name} · {nutrition.source === "ciqual" ? "CIQUAL" : "OpenFoodFacts"}
-              · pour 100 {nutrition.basis === "ml" ? "ml" : "g"}
-              {#if perUnit.approximate} · conversion volume/poids approximée{/if}
-            </p>
-          {:else if nutrition}
-            <p class="shop-panel-sub">
-              Renseignez la contenance nette d’une unité dans « Modifier » pour calculer
-              les valeurs nutritionnelles par unité.
+              {#if perUnit?.approximate} · conversion volume/poids approximée{/if}
             </p>
           {:else}
             <p class="shop-panel-sub">
