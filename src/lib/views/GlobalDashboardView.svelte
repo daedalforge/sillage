@@ -4,6 +4,7 @@
     Check,
     CircleCheck,
     Package,
+    Plus,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
   import { api } from "../api";
@@ -154,7 +155,15 @@
 </script>
 
 <section class="view is-active" data-view-panel="home">
-  <div class="global-quick-bar" aria-label="Action rapide">
+  <div class="global-quick-bar" aria-label="Actions rapides">
+    <button
+      class="btn btn--primary btn--sm"
+      type="button"
+      onclick={() => openModal({ type: "transaction" })}
+    >
+      <Plus size={15} strokeWidth={1.9} aria-hidden="true" />
+      Ajouter une opération
+    </button>
     <button
       class="btn btn--outline btn--sm"
       type="button"
