@@ -28,10 +28,10 @@
     onOpenSettings,
   }: Props = $props();
 
-  type RingKey = "calories" | "protein" | "fat" | "carbs" | "fiber";
+  type MetricKey = "calories" | "protein" | "fat" | "carbs" | "fiber";
 
-  interface RingMetric {
-    key: RingKey;
+  interface NutritionMetric {
+    key: MetricKey;
     label: string;
     unit: string;
     decimals: number;
@@ -48,18 +48,18 @@
   }
 
   function makeMetric(
-    key: RingKey,
+    key: MetricKey,
     label: string,
     unit: string,
     decimals: number,
     consumedVal: number,
     plannedVal: number,
     rawTarget: number | null | undefined
-  ): RingMetric {
+  ): NutritionMetric {
     const target = positiveTarget(rawTarget);
     const consumedPct = target !== null ? Math.round((consumedVal / target) * 100) : null;
     const plannedPct = target !== null ? Math.round((plannedVal / target) * 100) : null;
-    let tone: RingMetric["tone"] = "normal";
+    let tone: NutritionMetric["tone"] = "normal";
     if (consumedPct !== null && consumedPct > 115) tone = "over";
     else if (consumedPct !== null && consumedPct > 100) tone = "warn";
     return {
@@ -76,7 +76,7 @@
     };
   }
 
-  const allMetrics = $derived<RingMetric[]>([
+  const allMetrics = $derived<NutritionMetric[]>([
     makeMetric(
       "calories",
       "Calories",
@@ -137,18 +137,12 @@
       : ""
   );
 
-  const RING_SIZE = 46;
-  const RING_STROKE = 5;
-  const RING_R = (RING_SIZE - RING_STROKE) / 2;
-  const RING_C = 2 * Math.PI * RING_R;
-
-  function dashOffset(circumference: number, pct: number | null): number {
-    if (pct === null || pct <= 0) return circumference;
-    const clamped = Math.min(100, pct);
-    return circumference * (1 - clamped / 100);
+  function clampPct(pct: number | null): number {
+    if (pct === null || pct <= 0) return 0;
+    return Math.min(100, pct);
   }
 
-  function ariaLabelFor(metric: RingMetric): string {
+  function ariaLabelFor(metric: NutritionMetric): string {
     if (metric.target === null) {
       return `${metric.label} : objectif non défini`;
     }
@@ -160,9 +154,9 @@
   }
 </script>
 
-<article class="panel global-bottom-card nutrition-rings-card" aria-label="Suivi nutritionnel du jour">
-  <div class="nutrition-rings-head">
-    <div class="nutrition-rings-title">
+<article class="panel global-bottom-card nutrition-bars-card" aria-label="Suivi nutritionnel du jour">
+  <div class="nutrition-bars-head">
+    <div class="nutrition-bars-title">
       <span class="eyebrow">
         Nutrition du jour
         {#if showPerson && personName}
@@ -181,9 +175,9 @@
   </div>
 
   {#if !hasAnyGoal}
-    <div class="nutrition-rings-empty">
+    <div class="nutrition-bars-empty">
       <p class="global-focus-meta">
-        Définissez vos objectifs journaliers (calories, protéines, lipides, glucides, fibres) pour suivre votre progression en anneaux.
+        Définissez vos objectifs journaliers (calories, protéines, lipides, glucides, fibres) pour suivre votre progression.
       </p>
       <button class="btn btn--outline btn--sm" type="button" onclick={onOpenSettings}>
         <Settings2 size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -191,79 +185,60 @@
       </button>
     </div>
   {:else}
-    <div class="nutrition-rings-row">
+    <div class="glance-list nutrition-glance-list">
       {#each allMetrics as metric (metric.key)}
-        <div
+        <button
+          type="button"
           class={[
-            "nutrition-ring-item",
+            "glance-row glance-row--interactive nutrition-bar-row",
             `is-${metric.key}`,
             metric.tone !== "normal" && `is-tone-${metric.tone}`,
-            metric.target === null && "is-unset",
           ]}
+          onclick={onOpenMenus}
         >
+          <div class="glance-row-head">
+            <span class="category-inline">
+              <i class="cat-dot nutrition-dot" aria-hidden="true"></i>
+              {metric.label}
+            </span>
+            <span class="glance-value nutrition-value">
+              {#if metric.target !== null}
+                {formatNumber(metric.consumed, metric.decimals)} / {formatNumber(metric.target, metric.decimals)} {metric.unit}
+                <span class={["nutrition-pct", metric.tone !== "normal" && `is-${metric.tone}`]}>
+                  · {metric.consumedPct ?? 0} %
+                </span>
+              {:else}
+                Non défini
+              {/if}
+            </span>
+          </div>
           <div
-            class="nutrition-ring-visual"
+            class={["meter meter--thin nutrition-meter", metric.target === null && "is-unset"]}
             role="progressbar"
             aria-label={ariaLabelFor(metric)}
             aria-valuemin={0}
             aria-valuemax={metric.target ?? 100}
             aria-valuenow={Math.round(metric.consumed * 10) / 10}
           >
-            <svg viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} aria-hidden="true">
-              <circle
-                class={[
-                  "nutrition-ring-track",
-                  metric.target === null && "is-dashed",
-                ]}
-                cx={RING_SIZE / 2}
-                cy={RING_SIZE / 2}
-                r={RING_R}
-                stroke-width={RING_STROKE}
-              />
-              {#if metric.target !== null && (metric.plannedPct ?? 0) > 0}
-                <circle
-                  class="nutrition-ring-arc nutrition-ring-arc--planned"
-                  cx={RING_SIZE / 2}
-                  cy={RING_SIZE / 2}
-                  r={RING_R}
-                  stroke-width={RING_STROKE}
-                  stroke-dasharray={RING_C}
-                  stroke-dashoffset={dashOffset(RING_C, metric.plannedPct)}
-                />
-              {/if}
-              {#if metric.target !== null && (metric.consumedPct ?? 0) > 0}
-                <circle
-                  class="nutrition-ring-arc nutrition-ring-arc--consumed"
-                  cx={RING_SIZE / 2}
-                  cy={RING_SIZE / 2}
-                  r={RING_R}
-                  stroke-width={RING_STROKE}
-                  stroke-dasharray={RING_C}
-                  stroke-dashoffset={dashOffset(RING_C, metric.consumedPct)}
-                />
-              {/if}
-            </svg>
-            <span class={["nutrition-ring-pct", metric.tone !== "normal" && `is-${metric.tone}`]}>
-              {metric.target !== null ? `${metric.consumedPct ?? 0}%` : "—"}
-            </span>
-          </div>
-
-          <div class="nutrition-ring-copy">
-            <span class="nutrition-ring-label">{metric.label}</span>
-            {#if metric.target !== null}
-              <span class="nutrition-ring-ratio">
-                {formatNumber(metric.consumed, metric.decimals)}/{formatNumber(metric.target, metric.decimals)} {metric.unit}
-              </span>
-            {:else}
-              <span class="nutrition-ring-ratio">Non défini</span>
+            {#if metric.target !== null && (metric.plannedPct ?? 0) > 0}
+              <span
+                class="nutrition-meter-fill nutrition-meter-fill--planned"
+                style={`width: ${clampPct(metric.plannedPct)}%`}
+              ></span>
+            {/if}
+            {#if metric.target !== null && (metric.consumedPct ?? 0) > 0}
+              <span
+                class="nutrition-meter-fill nutrition-meter-fill--consumed"
+                style={`width: ${clampPct(metric.consumedPct)}%`}
+              ></span>
             {/if}
           </div>
-        </div>
+        </button>
       {/each}
     </div>
 
-    <div class="nutrition-rings-foot">
-      <div class="nutrition-rings-legend">
+    <div class="nutrition-bars-foot">
+      <div class="nutrition-bars-legend">
         <span class="global-foot-metric">
           <strong>{doneMealsCount}/{totalMealsCount}</strong> repas marqués « Fait »
         </span>
@@ -283,36 +258,36 @@
 </article>
 
 <style>
-  .nutrition-rings-card {
-    --ring-calories: var(--forest);
-    --ring-protein: #2e6b7e;
-    --ring-fat: #a4713e;
-    --ring-carbs: #5f8c53;
-    --ring-fiber: #7a5b82;
+  .nutrition-bars-card {
+    --bar-calories: var(--forest);
+    --bar-protein: #2e6b7e;
+    --bar-fat: #a4713e;
+    --bar-carbs: #5f8c53;
+    --bar-fiber: #7a5b82;
 
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 14px 20px;
+    gap: 12px;
+    padding: 16px 20px;
     margin-bottom: 16px;
   }
 
-  :global(:root[data-theme="dark"]) .nutrition-rings-card {
-    --ring-calories: var(--lime);
-    --ring-protein: #67b8d1;
-    --ring-fat: #e5b769;
-    --ring-carbs: #7cdba8;
-    --ring-fiber: #c29ec9;
+  :global(:root[data-theme="dark"]) .nutrition-bars-card {
+    --bar-calories: var(--lime);
+    --bar-protein: #67b8d1;
+    --bar-fat: #e5b769;
+    --bar-carbs: #7cdba8;
+    --bar-fiber: #c29ec9;
   }
 
-  .nutrition-rings-head {
+  .nutrition-bars-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
   }
 
-  .nutrition-rings-title {
+  .nutrition-bars-title {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -329,7 +304,7 @@
     cursor: help;
   }
 
-  .nutrition-rings-empty {
+  .nutrition-bars-empty {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -337,135 +312,89 @@
     gap: 12px;
   }
 
-  .nutrition-rings-row {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 10px 14px;
-    align-items: center;
-  }
-
-  .nutrition-ring-item {
+  .nutrition-glance-list {
     display: flex;
-    flex-direction: row;
-    align-items: center;
+    flex-direction: column;
     gap: 10px;
-    min-width: 0;
-    text-align: left;
   }
 
   .is-calories {
-    --ring-color: var(--ring-calories);
+    --bar-color: var(--bar-calories);
   }
   .is-protein {
-    --ring-color: var(--ring-protein);
+    --bar-color: var(--bar-protein);
   }
   .is-fat {
-    --ring-color: var(--ring-fat);
+    --bar-color: var(--bar-fat);
   }
   .is-carbs {
-    --ring-color: var(--ring-carbs);
+    --bar-color: var(--bar-carbs);
   }
   .is-fiber {
-    --ring-color: var(--ring-fiber);
+    --bar-color: var(--bar-fiber);
   }
   .is-tone-warn {
-    --ring-color: var(--warning);
+    --bar-color: var(--warning);
   }
   .is-tone-over {
-    --ring-color: var(--negative);
+    --bar-color: var(--negative);
   }
 
-  .nutrition-ring-visual {
-    position: relative;
-    flex: 0 0 auto;
-    display: grid;
-    place-items: center;
-    width: 46px;
-    height: 46px;
+  .nutrition-dot {
+    --cat: var(--bar-color);
   }
 
-  .nutrition-ring-visual svg {
-    width: 100%;
-    height: 100%;
-    transform: rotate(-90deg);
-  }
-
-  .nutrition-ring-track {
-    fill: none;
-    stroke: var(--track);
-  }
-
-  .nutrition-ring-track.is-dashed {
-    stroke-dasharray: 4 4;
-    opacity: 0.7;
-  }
-
-  .nutrition-ring-arc {
-    fill: none;
-    stroke: var(--ring-color);
-    stroke-linecap: round;
-    transition: stroke-dashoffset 280ms ease;
-  }
-
-  .nutrition-ring-arc--planned {
-    opacity: 0.28;
-  }
-
-  .nutrition-ring-pct {
-    position: absolute;
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    font-weight: 500;
-    color: var(--ink);
+  .nutrition-value {
     font-variant-numeric: tabular-nums;
-    line-height: 1;
   }
 
-  .nutrition-ring-pct.is-warn {
+  .nutrition-pct {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .nutrition-pct.is-warn {
     color: var(--warning);
   }
 
-  .nutrition-ring-pct.is-over {
+  .nutrition-pct.is-over {
     color: var(--negative);
   }
 
-  .nutrition-ring-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
-    font-variant-numeric: tabular-nums;
+  .nutrition-meter {
+    position: relative;
   }
 
-  .nutrition-ring-label {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--ink);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .nutrition-meter.is-unset {
+    opacity: 0.45;
   }
 
-  .nutrition-ring-ratio {
-    font-size: 11.5px;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .nutrition-meter-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--bar-color);
+    transition: width 280ms ease;
   }
 
-  .nutrition-rings-foot {
+  .nutrition-meter-fill--planned {
+    opacity: 0.28;
+  }
+
+  .nutrition-bars-foot {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 10px;
-    padding-top: 8px;
+    padding-top: 10px;
     border-top: 1px solid var(--line-soft);
     font-size: 12px;
   }
 
-  .nutrition-rings-legend {
+  .nutrition-bars-legend {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -489,22 +418,10 @@
     width: 10px;
     height: 4px;
     border-radius: 999px;
-    background: var(--ring-calories);
+    background: var(--bar-calories);
   }
 
   .nutrition-legend-swatch.is-planned {
     opacity: 0.28;
-  }
-
-  @media (max-width: 1080px) {
-    .nutrition-rings-row {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 680px) {
-    .nutrition-rings-row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 </style>
