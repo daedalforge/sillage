@@ -631,6 +631,7 @@ fn shopping_stock_events_guard_lot_quantity() {
         purchase_date: "2026-12-28".to_string(),
         expiry_date: None,
         nutrition_id: None,
+        portion_quantity: None,
     });
     let next_event_id = shopping
         .stock_events
@@ -2649,4 +2650,23 @@ fn shopping_supports_per_person_menus_with_shared_stock_and_legacy_migration() {
     let mut duplicate_person_name = reloaded;
     duplicate_person_name.menu_people[1].name = "moi".to_string();
     assert!(save_shopping(&mut conn, duplicate_person_name).is_err());
+}
+
+#[test]
+fn shopping_lot_portion_quantity_is_saved_and_validated() {
+    let mut conn = seeded_connection();
+    let mut shopping = state_of(&conn).shopping;
+    shopping.lots[0].portion_quantity = Some(125.0);
+    save_shopping(&mut conn, shopping.clone()).unwrap();
+
+    let reloaded = state_of(&conn).shopping;
+    assert_eq!(reloaded.lots[0].portion_quantity, Some(125.0));
+
+    let mut zero_portion = reloaded.clone();
+    zero_portion.lots[0].portion_quantity = Some(0.0);
+    assert!(save_shopping(&mut conn, zero_portion).is_err());
+
+    let mut negative_portion = reloaded;
+    negative_portion.lots[0].portion_quantity = Some(-25.0);
+    assert!(save_shopping(&mut conn, negative_portion).is_err());
 }

@@ -166,6 +166,8 @@ export interface PurchaseInput {
   netUnit?: string;
   quantity: number;
   unitPrice: number;
+  portions?: number | null;
+  portionQuantity?: number | null;
   purchaseDate: string;
   expiryDate: string | null;
   label?: string;
@@ -1003,6 +1005,60 @@ export function lotPackLabel(lot: ShoppingLot): string {
   return content ? `${lot.unit} de ${content}` : lot.unit;
 }
 
+/** Indique si le lot porte un conditionnement distinct de son unité de mesure (ex. paquet de 500 g). */
+export function lotHasDistinctPack(lot: ShoppingLot): boolean {
+  return packagingContentLabel(lotContent(lot), lotBaseUnit(lot), lot.unit).length > 0;
+}
+
+/** Quantité correspondant à une portion dans l’unité de base du lot (`netUnit`), si renseignée. */
+export function lotPortionQuantity(lot: ShoppingLot): number | null {
+  return typeof lot.portionQuantity === "number" &&
+    Number.isFinite(lot.portionQuantity) &&
+    lot.portionQuantity > 0
+    ? lot.portionQuantity
+    : null;
+}
+
+/** Nombre de portions restantes dans ce lot selon son stock actuel. */
+export function lotRemainingPortions(lot: ShoppingLot): number | null {
+  const portionQty = lotPortionQuantity(lot);
+  if (portionQty === null) return null;
+  return cleanQuantity(lotBaseQuantity(lot) / portionQty);
+}
+
+/** Prix d’une portion de ce lot, si le nombre de portions a été renseigné. */
+export function lotPortionPrice(lot: ShoppingLot): number | null {
+  const portionQty = lotPortionQuantity(lot);
+  if (portionQty === null) return null;
+  return lotPricePerBase(lot) * portionQty;
+}
+
+/** Quantité d’une portion convertie dans l’unité de base du produit, issue du premier lot actif renseigné. */
+export function productPortionInBase(
+  state: ShoppingState,
+  productId: number
+): number | null {
+  const activeWithPortion = fefoLots(state, productId).find(
+    (lot) => lotPortionQuantity(lot) !== null
+  );
+  const fallback =
+    activeWithPortion ??
+    state.lots
+      .filter((lot) => lot.productId === productId && lotPortionQuantity(lot) !== null)
+      .slice()
+      .sort(
+        (left, right) =>
+          right.purchaseDate.localeCompare(left.purchaseDate) || right.id - left.id
+      )[0];
+  if (!fallback) return null;
+  const portionQty = lotPortionQuantity(fallback)!;
+  const product = productById(state, productId);
+  const targetUnit = baseUnitOf(state, productId);
+  const converted = convertQuantity(portionQty, lotBaseUnit(fallback), targetUnit, product);
+  const raw = converted && converted.value > 0 ? converted.value : portionQty;
+  return cleanQuantity(raw);
+}
+
 export function packQuantityLabel(
   quantity: number,
   unit: string,
@@ -1015,22 +1071,44 @@ export function packQuantityLabel(
   return content ? `${base} de ${content}` : base;
 }
 
-const priceScales: Record<string, { factor: number; label: string }> = {
-  g: { factor: 1000, label: "kg" },
-  kg: { factor: 1, label: "kg" },
-  ml: { factor: 1000, label: "L" },
-  cl: { factor: 100, label: "L" },
-  l: { factor: 1, label: "L" },
-  pièce: { factor: 1, label: "pièce" },
-  piece: { factor: 1, label: "pièce" },
+export interface ReferencePriceScale {
+  /** Nombre d’unités contenues dans 1 unité de prix de référence (ex. 1000 pour g -> kg). */
+  factor: number;
+  /** Unité de référence affichée après « € / » (ex. « kg », « L », « unité »). */
+  label: string;
+  /** Libellé lisible du champ de prix. */
+  fieldLabel: string;
+}
+
+const priceScales: Record<string, ReferencePriceScale> = {
+  mg: { factor: 1_000_000, label: "kg", fieldLabel: "Prix au kilo" },
+  g: { factor: 1000, label: "kg", fieldLabel: "Prix au kilo" },
+  kg: { factor: 1, label: "kg", fieldLabel: "Prix au kilo" },
+  ml: { factor: 1000, label: "L", fieldLabel: "Prix au litre" },
+  cl: { factor: 100, label: "L", fieldLabel: "Prix au litre" },
+  dl: { factor: 10, label: "L", fieldLabel: "Prix au litre" },
+  l: { factor: 1, label: "L", fieldLabel: "Prix au litre" },
+  pièce: { factor: 1, label: "unité", fieldLabel: "Prix à l’unité" },
+  piece: { factor: 1, label: "unité", fieldLabel: "Prix à l’unité" },
+  unité: { factor: 1, label: "unité", fieldLabel: "Prix à l’unité" },
+  unite: { factor: 1, label: "unité", fieldLabel: "Prix à l’unité" },
 };
 
-/** Affiche un prix normalisé dans une unité lisible (€/kg, €/L, €/pièce). */
+/** Retourne l’échelle de prix de référence (€/kg, €/L ou €/unité) pour une unité donnée. */
+export function referencePriceScale(unit: string): ReferencePriceScale {
+  const clean = unit.trim();
+  return (
+    priceScales[clean.toLowerCase()] ?? {
+      factor: 1,
+      label: clean || "unité",
+      fieldLabel: "Prix à l’unité",
+    }
+  );
+}
+
+/** Affiche un prix normalisé dans une unité lisible (€/kg, €/L, €/unité). */
 export function basePriceLabel(pricePerBase: number, baseUnit: string): string {
-  const scale = priceScales[baseUnit.trim().toLowerCase()] ?? {
-    factor: 1,
-    label: baseUnit.trim() || "unité",
-  };
+  const scale = referencePriceScale(baseUnit);
   return `${formatMoney(pricePerBase * scale.factor, 2)} / ${scale.label}`;
 }
 
@@ -1849,6 +1927,18 @@ export function purchaseStock(state: ShoppingState, input: PurchaseInput): Stock
   }
   const lotId = nextId(state.lots);
   const quantity = cleanQuantity(input.quantity);
+  let portionQuantity: number | null = null;
+  if (input.portionQuantity !== undefined && input.portionQuantity !== null) {
+    if (!Number.isFinite(input.portionQuantity) || input.portionQuantity <= 0) {
+      return { ok: false, error: "La quantité d’une portion doit être strictement positive." };
+    }
+    portionQuantity = cleanQuantity(input.portionQuantity);
+  } else if (input.portions !== undefined && input.portions !== null) {
+    if (!Number.isFinite(input.portions) || input.portions <= 0) {
+      return { ok: false, error: "Le nombre de portions doit être strictement positif." };
+    }
+    portionQuantity = cleanQuantity((quantity * netQuantity) / input.portions);
+  }
   const lot: ShoppingLot = {
     id: lotId,
     productId: product.id,
@@ -1862,6 +1952,7 @@ export function purchaseStock(state: ShoppingState, input: PurchaseInput): Stock
     unitPrice: input.unitPrice,
     purchaseDate: input.purchaseDate,
     expiryDate: input.expiryDate || null,
+    ...(portionQuantity !== null ? { portionQuantity } : {}),
   };
   state.lots.push(lot);
   const event = pushStockEvent(state, {

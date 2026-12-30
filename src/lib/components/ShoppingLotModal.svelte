@@ -1,18 +1,30 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { Package, Plus, Trash, X } from "@lucide/svelte";
-  import { formatAmountInput, formatMoney, formatNumber, parseAmount } from "../domain";
+  import { formatAmountInput, formatMoney, parseAmount } from "../domain";
   import {
     baseUnitOf,
     isRecipeCategory,
-    pluralUnit,
+    lotBaseQuantity,
+    lotBaseUnit,
+    lotPortionQuantity,
+    lotPricePerBase,
     pluralizeUnitName,
     purchaseStock,
+    quantityLabel,
+    referencePriceScale,
     wasteStockLot,
   } from "../shopping";
   import { compatibleUnitChoices } from "../units";
-  import { app, closeModal, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
-  import type { NutritionEntry } from "../types";
+  import {
+    app,
+    closeModal,
+    openModal,
+    requestConfirm,
+    showToast,
+    updateShopping,
+  } from "../store.svelte";
+  import type { NutritionEntry, ShoppingLot, ShoppingState } from "../types";
   import BaseModal from "./BaseModal.svelte";
   import NutritionPicker from "./NutritionPicker.svelte";
 
@@ -27,32 +39,66 @@
   const editing = $derived(Boolean(lot));
   const defaultProduct = $derived(lot?.productId ?? presetProductId ?? shopping.products[0]?.id ?? 0);
 
-  const initial = untrack(() => ({
-    productId: defaultProduct,
-    store: lot?.store ?? "",
-    brand: lot?.brand ?? "",
-    unit: lot?.unit ?? "",
-    netQuantity: lot ? formatNumber(lot.netQuantity, 2) : "1",
-    netUnit: lot?.netUnit ?? "",
-    quantity: lot ? formatNumber(lot.quantity, 2) : "1",
-    unitPrice: lot ? formatAmountInput(lot.unitPrice) : "",
-    purchaseDate: lot?.purchaseDate ?? data.today,
-    expiryDate: lot?.expiryDate ?? "",
-    nutritionId: lot?.nutritionId ?? null,
-    selectedNutrition:
-      lot?.nutritionId != null
-        ? data.nutrition.find((entry) => entry.id === lot.nutritionId)
-        : undefined,
-  }));
+  function roundInputPrice(value: number): number {
+    return Math.round(value * 1e6) / 1e6;
+  }
+
+  function initialLotReferenceQuantity(state: ShoppingState, target: ShoppingLot): number {
+    const current = lotBaseQuantity(target);
+    if (current > 0) return current;
+    const purchaseEvent = state.stockEvents.find(
+      (event) =>
+        event.kind === "purchase" &&
+        !event.reversed &&
+        event.items.some((item) => item.lotId === target.id && item.delta > 0)
+    );
+    const delta = purchaseEvent?.items.find((item) => item.lotId === target.id)?.delta ?? 0;
+    return delta > 0 ? delta * (target.netQuantity > 0 ? target.netQuantity : 1) : 0;
+  }
+
+  function unitOptionLabel(choice: string): string {
+    if (choice === "pièce") return "pièce (unité)";
+    return choice;
+  }
+
+  const initial = untrack(() => {
+    const initialUnit = lot ? lotBaseUnit(lot) : baseUnitOf(shopping, defaultProduct);
+    const scale = referencePriceScale(initialUnit);
+    const initialQty = lot ? formatAmountInput(lotBaseQuantity(lot)) : "1";
+    const initialPrice = lot
+      ? formatAmountInput(roundInputPrice(lotPricePerBase(lot) * scale.factor))
+      : "";
+    const pQty = lot ? lotPortionQuantity(lot) : null;
+    const refQty = lot ? initialLotReferenceQuantity(shopping, lot) : 0;
+    const initialPortions =
+      pQty !== null && refQty > 0
+        ? formatAmountInput(Math.round((refQty / pQty) * 1000) / 1000)
+        : "";
+    return {
+      productId: defaultProduct,
+      store: lot?.store ?? "",
+      brand: lot?.brand ?? "",
+      unit: initialUnit,
+      quantity: initialQty,
+      referencePrice: initialPrice,
+      portions: initialPortions,
+      purchaseDate: lot?.purchaseDate ?? data.today,
+      expiryDate: lot?.expiryDate ?? "",
+      nutritionId: lot?.nutritionId ?? null,
+      selectedNutrition:
+        lot?.nutritionId != null
+          ? data.nutrition.find((entry) => entry.id === lot.nutritionId)
+          : undefined,
+    };
+  });
 
   let productId = $state(initial.productId);
   let store = $state(initial.store);
   let brand = $state(initial.brand);
   let unit = $state(initial.unit);
-  let netQuantity = $state(initial.netQuantity);
-  let netUnit = $state(initial.netUnit);
   let quantity = $state(initial.quantity);
-  let unitPrice = $state(initial.unitPrice);
+  let referencePrice = $state(initial.referencePrice);
+  let portions = $state(initial.portions);
   let purchaseDate = $state(initial.purchaseDate);
   let expiryDate = $state(initial.expiryDate);
   let nutritionId = $state<number | null>(initial.nutritionId);
@@ -70,63 +116,82 @@
         ? data.nutrition.find((entry) => entry.id === nutritionId)
         : undefined)
   );
+  const priceScale = $derived(referencePriceScale(unit));
   const parsedQuantity = $derived(parseAmount(quantity));
-  const parsedPrice = $derived(parseAmount(unitPrice));
-  const parsedNetQuantity = $derived(parseAmount(netQuantity));
-  const unitPlural = $derived(pluralizeUnitName(unit));
-  const total = $derived(
-    parsedQuantity !== null && parsedPrice !== null ? parsedQuantity * parsedPrice : 0
+  const effectiveQuantity = $derived(
+    editing && lot ? lotBaseQuantity(lot) : parsedQuantity
   );
+  const parsedPrice = $derived(parseAmount(referencePrice));
+  const pricePerUnit = $derived(
+    parsedPrice !== null ? parsedPrice / priceScale.factor : null
+  );
+  const total = $derived(
+    effectiveQuantity !== null && pricePerUnit !== null
+      ? effectiveQuantity * pricePerUnit
+      : 0
+  );
+  const parsedPortions = $derived(portions.trim() ? parseAmount(portions) : null);
+  const canEditPortions = $derived(
+    !editing || !lot || initialLotReferenceQuantity(shopping, lot) > 0
+  );
+  const portionSummary = $derived.by(() => {
+    if (editing && lot && !canEditPortions) {
+      const pQty = lotPortionQuantity(lot);
+      if (pQty === null) return null;
+      return {
+        portionQty: pQty,
+        portionCost: pricePerUnit !== null ? pQty * pricePerUnit : null,
+      };
+    }
+    if (parsedPortions === null || parsedPortions <= 0) return null;
+    const refQty =
+      editing && lot
+        ? initialLotReferenceQuantity(shopping, lot)
+        : effectiveQuantity ?? 0;
+    if (refQty <= 0) return null;
+    const portionQty = refQty / parsedPortions;
+    const portionCost = pricePerUnit !== null ? portionQty * pricePerUnit : null;
+    return {
+      portionQty,
+      portionCost,
+    };
+  });
   const knownStores = $derived.by(() => {
     const stores = new Set(["E.Leclerc", "Carrefour Market", "Monoprix", "Biocoop"]);
     for (const item of shopping.lots) stores.add(item.store);
     return [...stores].sort((left, right) => left.localeCompare(right, "fr"));
   });
   const unitChoices = $derived.by(() => {
-    const units = new Set<string>([
-      "paquet",
-      "boîte",
-      "sachet",
-      "bouteille",
-      "pot",
-      "flacon",
-      "tube",
-      "pièce",
-    ]);
-    for (const item of shopping.lots) units.add(item.unit);
-    if (unit) units.add(unit);
-    return [...units].filter((entry) => entry.trim().length > 0);
-  });
-  const netUnitChoices = $derived.by(() => {
     const existingLot = shopping.lots.find((item) => item.productId === productId);
     if (existingLot) {
-      return compatibleUnitChoices(existingLot.netUnit, product, netUnit);
+      return compatibleUnitChoices(lotBaseUnit(existingLot), product, unit);
+    }
+    for (const recipe of shopping.recipes) {
+      const ingredient = recipe.ingredients.find((item) => item.productId === productId);
+      if (ingredient && ingredient.unit.trim()) {
+        return compatibleUnitChoices(ingredient.unit, product, unit);
+      }
     }
     const units = new Set<string>(["g", "kg", "ml", "cl", "L", "pièce"]);
-    if (netUnit) units.add(netUnit);
+    if (unit) units.add(unit);
     return [...units].filter((entry) => entry.trim().length > 0);
   });
 
   function applyProductDefaults(): void {
     if (editing) return;
-    const existing = shopping.lots.find((item) => item.productId === productId);
-    if (existing) {
-      unit = existing.unit;
-      netQuantity = formatNumber(existing.netQuantity, 2);
-      netUnit = existing.netUnit;
-      return;
-    }
-    const base = baseUnitOf(shopping, productId);
-    unit = base;
-    netQuantity = "1";
-    netUnit = base;
+    unit = baseUnitOf(shopping, productId);
   }
 
   $effect(() => {
     if (editing) return;
-    if (!productId) return;
-    if (unit || netUnit) return;
-    applyProductDefaults();
+    if (!productId && shopping.products.length > 0) {
+      productId = shopping.products[0].id;
+      applyProductDefaults();
+      return;
+    }
+    if (productId && !unit) {
+      applyProductDefaults();
+    }
   });
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -141,27 +206,19 @@
       return;
     }
     if (!unit.trim()) {
-      error = "Indiquez le conditionnement acheté (paquet, boîte…).";
+      error = "Choisissez une unité.";
       return;
     }
-    if (parsedNetQuantity === null || parsedNetQuantity <= 0) {
-      error = "La contenance d’un conditionnement doit être un nombre positif.";
-      return;
-    }
-    if (!netUnit.trim()) {
-      error = "Indiquez l’unité de la contenance (g, ml, pièce…).";
-      return;
-    }
-    if (!editing && (parsedQuantity === null || parsedQuantity < 0)) {
-      error = "La quantité doit être un nombre positif.";
-      return;
-    }
-    if (!editing && parsedQuantity === 0) {
+    if (!editing && (parsedQuantity === null || parsedQuantity <= 0)) {
       error = "La quantité d’un nouveau lot doit être supérieure à 0.";
       return;
     }
     if (parsedPrice === null || parsedPrice < 0) {
-      error = "Le prix unitaire doit être un nombre positif.";
+      error = "Le prix doit être un nombre positif.";
+      return;
+    }
+    if (portions.trim() && (parsedPortions === null || parsedPortions <= 0)) {
+      error = "Le nombre de portions doit être supérieur à 0.";
       return;
     }
     if (!purchaseDate) {
@@ -175,11 +232,18 @@
         if (target) {
           target.store = store.trim();
           target.brand = brand.trim();
-          target.unit = unit.trim();
-          target.unitPlural = pluralizeUnitName(unit);
-          target.netQuantity = parsedNetQuantity;
-          target.netUnit = netUnit.trim();
-          target.unitPrice = parsedPrice;
+          const content = target.netQuantity > 0 ? target.netQuantity : 1;
+          target.unitPrice = (parsedPrice / priceScale.factor) * content;
+          if (canEditPortions) {
+            if (!portions.trim()) {
+              target.portionQuantity = null;
+            } else if (parsedPortions !== null && parsedPortions > 0) {
+              const refQty = initialLotReferenceQuantity(next, target);
+              if (refQty > 0) {
+                target.portionQuantity = Math.round((refQty / parsedPortions) * 1e9) / 1e9;
+              }
+            }
+          }
           target.purchaseDate = purchaseDate;
           target.expiryDate = expiryDate || null;
           target.nutritionId = productIsFood ? nutritionId ?? null : null;
@@ -193,16 +257,18 @@
 
     let failure = "";
     const ok = await updateShopping((next) => {
+      const cleanUnit = unit.trim();
       const result = purchaseStock(next, {
         productId: product.id,
         store: store.trim(),
         brand: brand.trim(),
-        unit: unit.trim(),
-        unitPlural: pluralizeUnitName(unit),
-        netQuantity: parsedNetQuantity,
-        netUnit: netUnit.trim(),
+        unit: cleanUnit,
+        unitPlural: pluralizeUnitName(cleanUnit),
+        netQuantity: 1,
+        netUnit: cleanUnit,
         quantity: parsedQuantity!,
-        unitPrice: parsedPrice,
+        unitPrice: parsedPrice / priceScale.factor,
+        portions: parsedPortions,
         purchaseDate,
         expiryDate: expiryDate || null,
       });
@@ -322,73 +388,57 @@
 
       <div class="form-grid">
         <label class="field">
-          <span>Conditionnement</span>
-          <input
-            type="text"
-            required
-            list="shopping-lot-units"
-            placeholder="Ex. paquet, boîte, sachet"
-            aria-label="Conditionnement du lot"
-            bind:value={unit}
-          />
-          <datalist id="shopping-lot-units">
-            {#each unitChoices as item (item)}
-              <option value={item}></option>
-            {/each}
-          </datalist>
-        </label>
-        <label class="field">
           <span>Quantité</span>
-          <span class="input-suffix">
-            <input
-              type="text"
-              inputmode="decimal"
-              required
-              bind:value={quantity}
-              aria-label="Quantité du lot"
-              readonly={editing}
-            />
-            <span>{pluralUnit(unit || "unité", parsedQuantity ?? 0, unitPlural)}</span>
-          </span>
-        </label>
-      </div>
-
-      <div class="form-grid">
-        <label class="field">
-          <span>Contenance d’un conditionnement</span>
           <input
             type="text"
             inputmode="decimal"
             required
             placeholder="Ex. 500"
-            aria-label="Contenance d’un conditionnement"
-            bind:value={netQuantity}
+            bind:value={quantity}
+            aria-label="Quantité du lot"
+            readonly={editing}
           />
         </label>
         <label class="field">
-          <span>Unité de contenance</span>
-          <select bind:value={netUnit} aria-label="Unité de contenance du lot">
-            {#each netUnitChoices as choice (choice)}
-              <option value={choice}>{choice}</option>
+          <span>Unité</span>
+          <select bind:value={unit} disabled={editing} aria-label="Unité du lot">
+            {#each unitChoices as choice (choice)}
+              <option value={choice}>{unitOptionLabel(choice)}</option>
             {/each}
           </select>
         </label>
       </div>
 
-      <label class="field">
-        <span>Prix du conditionnement</span>
-        <span class="input-suffix">
-          <input
-            type="text"
-            inputmode="decimal"
-            required
-            placeholder="0,00"
-            bind:value={unitPrice}
-            aria-label="Prix du conditionnement du lot"
-          />
-          <span>€ / {unit || "unité"}</span>
-        </span>
-      </label>
+      <div class="form-grid">
+        <label class="field">
+          <span>{priceScale.fieldLabel}</span>
+          <span class="input-suffix">
+            <input
+              type="text"
+              inputmode="decimal"
+              required
+              placeholder="0,00"
+              bind:value={referencePrice}
+              aria-label={priceScale.fieldLabel}
+            />
+            <span>€ / {priceScale.label}</span>
+          </span>
+        </label>
+        <label class="field">
+          <span>Portions <em>facultatif</em></span>
+          <span class="input-suffix">
+            <input
+              type="text"
+              inputmode="decimal"
+              placeholder="Ex. 4"
+              bind:value={portions}
+              aria-label="Nombre de portions dans ce lot"
+              disabled={!canEditPortions}
+            />
+            <span>portions</span>
+          </span>
+        </label>
+      </div>
 
       {#if editing}
         <p class="form-help">
@@ -397,13 +447,22 @@
         </p>
       {:else}
         <p class="form-help">
-          Cet ajout crée un événement d’achat dans le journal du stock. Pour un
-          réapprovisionnement complet, validez plutôt un bon de commande.
+          Saisissez directement votre quantité, l’unité et le prix au kilo, au litre
+          ou à l’unité : le total du lot est calculé automatiquement.
         </p>
       {/if}
 
       <div class="shop-lot-total">
-        <span>Total du lot</span>
+        <div>
+          <span>Total du lot</span>
+          {#if portionSummary}
+            <small style="display:block;opacity:0.8">
+              1 portion = {quantityLabel(unit || "unité", portionSummary.portionQty)}{#if portionSummary.portionCost !== null}
+                {" "}· {formatMoney(portionSummary.portionCost, 2)} / portion
+              {/if}
+            </small>
+          {/if}
+        </div>
         <strong>{formatMoney(total, 2)}</strong>
       </div>
 

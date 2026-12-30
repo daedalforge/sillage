@@ -296,6 +296,9 @@ pub struct ShoppingLot {
     /// Surcharge nutritionnelle spécifique au lot (marque/gamme), prioritaire sur le produit.
     #[serde(default)]
     pub nutrition_id: Option<i64>,
+    /// Quantité correspondant à une portion dans `net_unit` (facultatif).
+    #[serde(default)]
+    pub portion_quantity: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

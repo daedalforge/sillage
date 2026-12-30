@@ -1096,6 +1096,7 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 purchase_date: purchase_date.to_string(),
                 expiry_date: expiry_date.map(str::to_string),
                 nutrition_id: None,
+                portion_quantity: None,
             }
         },
     )

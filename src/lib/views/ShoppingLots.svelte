@@ -19,11 +19,16 @@
   import {
     basePriceLabel,
     formatQuantity,
+    lotBaseQuantity,
     lotBaseUnit,
-    lotContent,
+    lotHasDistinctPack,
     lotPackLabel,
+    lotPortionPrice,
+    lotPortionQuantity,
     lotPricePerBase,
+    lotRemainingPortions,
     pluralUnit,
+    quantityLabel,
     shoppingCategoryColor,
     shoppingCategoryLabel,
     storeColor,
@@ -248,6 +253,12 @@
               {const product = $derived(lotProduct(lot))}
               {#if product}
                 {const color = $derived(shoppingCategoryColor(shopping, product.category))}
+                {const distinctPack = $derived(lotHasDistinctPack(lot))}
+                {const baseQty = $derived(lotBaseQuantity(lot))}
+                {const baseUnit = $derived(lotBaseUnit(lot))}
+                {const portionQty = $derived(lotPortionQuantity(lot))}
+                {const remainingPortions = $derived(lotRemainingPortions(lot))}
+                {const portionPrice = $derived(lotPortionPrice(lot))}
                 <tr>
                   <td>
                     <span class="shop-store" style={`--store:${storeColor(lot.store)}`}>{lot.store}</span>
@@ -259,20 +270,44 @@
                         <i class="shop-cat-dot" style={`--cat:${color}`}></i>
                         {shoppingCategoryLabel(shopping, product.category)}
                         {#if lot.brand} · {lot.brand}{/if}
-                        {#if lotPackLabel(lot)} · {lotPackLabel(lot)}{/if}
+                        {#if distinctPack} · {lotPackLabel(lot)}{/if}
+                        {#if portionQty !== null}
+                          {" "}· 1 portion = {quantityLabel(baseUnit, portionQty)}
+                        {/if}
                       </small>
                     </div>
                   </td>
                   <td class="num">
                     <span class="shop-unit-price">
-                      {formatQuantity(lot.quantity)}
-                      <small>{lot.quantity > 0 ? pluralUnit(lot.unit, lot.quantity, lot.unitPlural) : "épuisé"}</small>
+                      {formatQuantity(distinctPack ? lot.quantity : baseQty)}
+                      <small>
+                        {#if lot.quantity <= 0}
+                          épuisé
+                        {:else}
+                          {distinctPack
+                            ? pluralUnit(lot.unit, lot.quantity, lot.unitPlural)
+                            : pluralUnit(baseUnit, baseQty)}{#if remainingPortions !== null}
+                            {" "}· {formatQuantity(remainingPortions)} {plural(remainingPortions, "portion", "portions")}
+                          {/if}
+                        {/if}
+                      </small>
                     </span>
                   </td>
                   <td class="num">
                     <span class="shop-unit-price">
-                      {formatPreciseMoney(lot.unitPrice)}
-                      <small>/ {lot.unit} · {basePriceLabel(lotPricePerBase(lot), lotBaseUnit(lot))}</small>
+                      {#if distinctPack}
+                        {formatPreciseMoney(lot.unitPrice)}
+                        <small>
+                          / {lot.unit} · {basePriceLabel(lotPricePerBase(lot), baseUnit)}{#if portionPrice !== null}
+                            {" "}· {formatMoney(portionPrice, 2)} / portion
+                          {/if}
+                        </small>
+                      {:else}
+                        {basePriceLabel(lotPricePerBase(lot), baseUnit)}
+                        {#if portionPrice !== null}
+                          <small>{formatMoney(portionPrice, 2)} / portion</small>
+                        {/if}
+                      {/if}
                     </span>
                   </td>
                   <td class="num">

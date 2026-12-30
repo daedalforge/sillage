@@ -15,8 +15,15 @@
     coverageLabel,
     formatQuantity,
     isRecipeCategory,
+    lotBaseQuantity,
+    lotBaseUnit,
     lotContentInBase,
+    lotHasDistinctPack,
     lotPackLabel,
+    lotPortionPrice,
+    lotPortionQuantity,
+    lotPricePerBase,
+    lotRemainingPortions,
     monthMenuDemand,
     needOf,
     quantityLabel,
@@ -40,7 +47,7 @@
 
   let { productId }: { productId: number } = $props();
 
-  type NutritionScope = "per100" | "perPiece" | "perPack";
+  type NutritionScope = "per100" | "perPiece" | "perPortion" | "perPack";
 
   const data = $derived(app.data!);
   const shopping = $derived(data.shopping);
@@ -92,19 +99,41 @@
       ? productMacros(nutrition, 1, "pièce", { product })
       : null
   );
+  const referencePortionLot = $derived(
+    lots.find((lot) => lotPortionQuantity(lot) !== null)
+  );
+  const perPortion = $derived(
+    nutrition && referencePortionLot && lotPortionQuantity(referencePortionLot) !== null
+      ? productMacros(
+          nutrition,
+          lotPortionQuantity(referencePortionLot)!,
+          lotBaseUnit(referencePortionLot),
+          { product }
+        )
+      : null
+  );
   const perPack = $derived(
-    nutrition && referenceLot
+    nutrition && referenceLot && lotHasDistinctPack(referenceLot)
       ? productMacros(nutrition, referenceLot.netQuantity, referenceLot.netUnit, { product })
       : null
   );
   const displayedMacros = $derived.by(() => {
     if (scope === "perPiece" && perPiece) return perPiece;
+    if (scope === "perPortion" && perPortion) return perPortion;
     if (scope === "perPack" && perPack) return perPack;
     return per100;
   });
   const scopeSubtitle = $derived.by(() => {
     if (scope === "perPiece" && product?.unitWeightG) {
       return `par pièce (${formatNumber(product.unitWeightG, 0)} g)`;
+    }
+    if (
+      scope === "perPortion" &&
+      referencePortionLot &&
+      lotPortionQuantity(referencePortionLot) !== null &&
+      perPortion
+    ) {
+      return `par portion (${quantityLabel(lotBaseUnit(referencePortionLot), lotPortionQuantity(referencePortionLot)!)})`;
     }
     if (scope === "perPack" && referenceLot && perPack) {
       return `par ${lotPackLabel(referenceLot)}`;
@@ -290,6 +319,15 @@
                   1 pièce ({formatNumber(product.unitWeightG!, 0)} g)
                 </button>
               {/if}
+              {#if perPortion && referencePortionLot && lotPortionQuantity(referencePortionLot) !== null}
+                <button
+                  class={["btn btn--sm", scope === "perPortion" ? "btn--dark" : "btn--soft"]}
+                  type="button"
+                  onclick={() => (scope = "perPortion")}
+                >
+                  1 portion ({quantityLabel(lotBaseUnit(referencePortionLot), lotPortionQuantity(referencePortionLot)!)})
+                </button>
+              {/if}
               {#if perPack && referenceLot}
                 <button
                   class={["btn btn--sm", scope === "perPack" ? "btn--dark" : "btn--soft"]}
@@ -373,11 +411,21 @@
         {:else}
           <div class="shop-detail-list">
             {#each lots as lot (lot.id)}
+              {const distinctPack = $derived(lotHasDistinctPack(lot))}
+              {const lotUnit = $derived(lotBaseUnit(lot))}
+              {const portionQty = $derived(lotPortionQuantity(lot))}
+              {const remainingPortions = $derived(lotRemainingPortions(lot))}
+              {const portionPrice = $derived(lotPortionPrice(lot))}
               <div class="shop-detail-lot">
                 <div class="shop-detail-lot-main">
                   <span class="shop-store" style={`--store:${storeColor(lot.store)}`}>{lot.store}</span>
                   <strong>
-                    {quantityLabel(lot.unit, lot.quantity, lot.unitPlural)}
+                    {distinctPack
+                      ? quantityLabel(lot.unit, lot.quantity, lot.unitPlural)
+                      : quantityLabel(lotUnit, lotBaseQuantity(lot))}
+                    {#if remainingPortions !== null && lot.quantity > 0}
+                      {" "}· {formatQuantity(remainingPortions)} portion{remainingPortions > 1 ? "s" : ""}
+                    {/if}
                     {#if lot.quantity <= 0}
                       <span class="shop-pill shop-pill--muted">Épuisé</span>
                     {/if}
@@ -386,14 +434,21 @@
                     {/if}
                   </strong>
                   <small>
-                    {#if lot.brand}{lot.brand} · {/if}{lotPackLabel(lot)} ·
-                    Acheté le {formatDateLong(lot.purchaseDate)}
+                    {#if lot.brand}{lot.brand} · {/if}{#if distinctPack}{lotPackLabel(lot)} · {/if}{#if portionQty !== null}1 portion = {quantityLabel(lotUnit, portionQty)} · {/if}Acheté le {formatDateLong(lot.purchaseDate)}
                     {#if lot.expiryDate} · DLC {formatDateLong(lot.expiryDate)}{/if}
                   </small>
                 </div>
                 <div class="shop-detail-lot-side">
                   <strong>{formatMoney(lot.quantity * lot.unitPrice, 2)}</strong>
-                  <small>{formatPreciseMoney(lot.unitPrice)} / {lot.unit}</small>
+                  <small>
+                    {#if distinctPack}
+                      {formatPreciseMoney(lot.unitPrice)} / {lot.unit}
+                    {:else}
+                      {basePriceLabel(lotPricePerBase(lot), lotUnit)}{#if portionPrice !== null}
+                        {" "}· {formatMoney(portionPrice, 2)} / portion
+                      {/if}
+                    {/if}
+                  </small>
                   {#if lot.quantity > 0}
                     <span class="shop-detail-lot-actions">
                       <button

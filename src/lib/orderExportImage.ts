@@ -1,5 +1,6 @@
 import { formatMoney, plural } from "./domain";
-import { packQuantityLabel, storeColor } from "./shopping";
+import { basePriceLabel, packQuantityLabel, storeColor } from "./shopping";
+import { isDiscretePackUnit } from "./units";
 import type { WeeklyOrderSummary } from "./shoppingOrder";
 
 const WIDTH = 820;
@@ -242,7 +243,9 @@ export function layoutOrderPng(
         const priceLabel =
           item.unitPrice === null
             ? "prix inconnu"
-            : `${formatMoney(item.unitPrice, 2)} / ${item.unit}`;
+            : !isDiscretePackUnit(item.unit)
+              ? basePriceLabel(item.unitPrice, item.unit)
+              : `${formatMoney(item.unitPrice, 2)} / ${item.unit}`;
         text(cost, right, nameBaseline, 18, 600, INK, "right");
         text(priceLabel, right, nameBaseline + 21, 12, 400, MUTED, "right");
 

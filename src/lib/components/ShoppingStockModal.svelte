@@ -7,6 +7,7 @@
     consumeStock,
     formatQuantity,
     pluralUnit,
+    productPortionInBase,
     quantityLabel,
     recordInventory,
     stockOf,
@@ -23,6 +24,7 @@
   const shopping = $derived(data.shopping);
   const product = $derived(shopping.products.find((item) => item.id === productId));
   const baseUnit = $derived(product ? baseUnitOf(shopping, product.id) : "unité");
+  const portionInBase = $derived(product ? productPortionInBase(shopping, product.id) : null);
   const stock = $derived(product ? stockOf(shopping, product.id) : 0);
   const hasLots = $derived(shopping.lots.some((lot) => lot.productId === productId));
   const isConsume = $derived(mode === "consume");
@@ -33,13 +35,21 @@
   }));
 
   let value = $state(initial.value);
+  let consumeByPortion = $state(false);
   let date = $state(initial.date);
   let label = $state("");
   let error = $state("");
 
   const parsed = $derived(parseAmount(value));
+  const effectiveDelta = $derived(
+    parsed === null
+      ? null
+      : isConsume && consumeByPortion && portionInBase !== null
+        ? parsed * portionInBase
+        : parsed
+  );
   const remaining = $derived(
-    isConsume && parsed !== null ? Math.max(0, stock - parsed) : null
+    isConsume && effectiveDelta !== null ? Math.max(0, stock - effectiveDelta) : null
   );
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -49,7 +59,7 @@
       error = "Le produit est introuvable.";
       return;
     }
-    if (parsed === null || !Number.isFinite(parsed)) {
+    if (effectiveDelta === null || !Number.isFinite(effectiveDelta)) {
       error = "Saisissez une quantité valide.";
       return;
     }
@@ -58,18 +68,18 @@
       return;
     }
     if (isConsume) {
-      if (parsed <= 0) {
+      if (effectiveDelta <= 0) {
         error = "La quantité à consommer doit être positive.";
         return;
       }
-      if (parsed > stock + 1e-9) {
+      if (effectiveDelta > stock + 1e-9) {
         error = `Stock insuffisant : ${quantityLabel(baseUnit, stock)} disponible.`;
         return;
       }
-    } else if (parsed < 0) {
+    } else if (effectiveDelta < 0) {
       error = "Le stock cible doit être positif.";
       return;
-    } else if (parsed > stock && !hasLots) {
+    } else if (effectiveDelta > stock && !hasLots) {
       error = "Aucun lot n’existe pour ce produit : enregistrez d’abord un achat.";
       return;
     }
@@ -77,11 +87,11 @@
     let failure = "";
     const ok = await updateShopping((next) => {
       const result = isConsume
-        ? consumeStock(next, product.id, parsed, {
+        ? consumeStock(next, product.id, effectiveDelta, {
             date,
             label: label.trim() || undefined,
           })
-        : recordInventory(next, product.id, parsed, { date });
+        : recordInventory(next, product.id, effectiveDelta, { date });
       if (!result.ok) failure = result.error ?? "L’opération n’a pas pu être enregistrée.";
     });
     if (!ok) return;
@@ -115,9 +125,36 @@
       </div>
     {:else}
       <div class="shop-lot-total">
-        <span>{product.name} · stock actuel</span>
+        <div>
+          <span>{product.name} · stock actuel</span>
+          {#if portionInBase !== null && stock > 0}
+            <small style="display:block;opacity:0.8">
+              ≈ {formatQuantity(Math.round((stock / portionInBase) * 100) / 100)} portions
+              (1 portion = {quantityLabel(baseUnit, portionInBase)})
+            </small>
+          {/if}
+        </div>
         <strong>{quantityLabel(baseUnit, stock)}</strong>
       </div>
+
+      {#if isConsume && portionInBase !== null}
+        <div class="nutrition-scope-bar" role="group" aria-label="Unité de consommation">
+          <button
+            class={["btn btn--sm", !consumeByPortion ? "btn--dark" : "btn--soft"]}
+            type="button"
+            onclick={() => (consumeByPortion = false)}
+          >
+            En {baseUnit}
+          </button>
+          <button
+            class={["btn btn--sm", consumeByPortion ? "btn--dark" : "btn--soft"]}
+            type="button"
+            onclick={() => (consumeByPortion = true)}
+          >
+            En portions ({quantityLabel(baseUnit, portionInBase)})
+          </button>
+        </div>
+      {/if}
 
       <div class="form-grid">
         <label class="field">
@@ -130,7 +167,11 @@
               bind:value={value}
               aria-label={isConsume ? "Quantité consommée" : "Stock après inventaire"}
             />
-            <span>{pluralUnit(baseUnit, parsed ?? 0)}</span>
+            <span>
+              {isConsume && consumeByPortion && portionInBase !== null
+                ? pluralUnit("portion", parsed ?? 0)
+                : pluralUnit(baseUnit, parsed ?? 0)}
+            </span>
           </span>
         </label>
         <label class="field">
@@ -151,7 +192,10 @@
         </label>
         {#if remaining !== null}
           <p class="form-help">
-            Stock restant après sortie : <strong>{formatQuantity(remaining)}</strong>.
+            {#if consumeByPortion && portionInBase !== null && effectiveDelta !== null}
+              Sortie : <strong>{quantityLabel(baseUnit, effectiveDelta)}</strong> ·
+            {/if}
+            Stock restant après sortie : <strong>{quantityLabel(baseUnit, remaining)}</strong>.
             Aucun stock négatif n’est autorisé.
           </p>
         {/if}

@@ -255,6 +255,8 @@ export interface ShoppingLot {
   expiryDate: string | null;
   /** Surcharge nutritionnelle spécifique au lot (marque/gamme). */
   nutritionId?: number | null;
+  /** Quantité correspondant à une portion, exprimée dans `netUnit` (facultatif). */
+  portionQuantity?: number | null;
 }
 
 export interface RecipeIngredient {

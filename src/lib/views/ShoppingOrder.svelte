@@ -25,12 +25,15 @@
     round2,
   } from "../domain";
   import {
+    baseUnitOf,
     cloneShoppingState,
+    referencePriceScale,
     storePrices,
     weekDaysFor,
     weekRangeLabel,
     weekShift,
   } from "../shopping";
+  import { isDiscretePackUnit } from "../units";
   import ShoppingOrderAddForm from "./ShoppingOrderAddForm.svelte";
   import ShoppingOrderSidebar from "./ShoppingOrderSidebar.svelte";
   import ShoppingOrderStoreCard from "./ShoppingOrderStoreCard.svelte";
@@ -141,17 +144,35 @@
       )
       .sort((left, right) => left.name.localeCompare(right.name, "fr"))
   );
-  const addSuggestedPrice = $derived.by(() => {
+  const addSelectedPrice = $derived.by(() => {
     const product = shopping.products.find(
       (entry) => entry.id === Number(addProductId)
     );
-    if (!product) return null;
+    if (!product) return undefined;
     const prices = storePrices(shopping, product.id);
     const store = addStore.trim();
-    const selected = store
+    return store
       ? prices.find((price) => price.store === store)
       : prices[0];
-    return selected?.packPrice ?? null;
+  });
+  const addSelectedUnit = $derived.by(() => {
+    const product = shopping.products.find(
+      (entry) => entry.id === Number(addProductId)
+    );
+    if (!product) return "unité";
+    return addSelectedPrice?.unit || baseUnitOf(shopping, product.id);
+  });
+  const addPriceScale = $derived(
+    !isDiscretePackUnit(addSelectedUnit)
+      ? referencePriceScale(addSelectedUnit)
+      : { factor: 1, label: addSelectedUnit, fieldLabel: "Prix unitaire" }
+  );
+  const addSuggestedPrice = $derived.by(() => {
+    const raw = addSelectedPrice?.packPrice ?? null;
+    if (raw === null) return null;
+    return addPriceScale.factor === 1
+      ? raw
+      : Math.round(raw * addPriceScale.factor * 1e9) / 1e9;
   });
 
   const budgetBridge = $derived.by(() => {
@@ -276,6 +297,9 @@
   }
 
   function updateUnitPrice(row: WeeklyOrderRow, input: HTMLInputElement): void {
+    const scaleFactor = !isDiscretePackUnit(row.unit)
+      ? referencePriceScale(row.unit).factor
+      : 1;
     const raw = input.value.trim();
     if (!raw) {
       input.value = "";
@@ -285,13 +309,21 @@
     const parsed = parseAmount(raw);
     if (parsed === null || parsed < 0) {
       input.value =
-        row.unitPrice === null ? "" : formatAmountInput(row.unitPrice);
+        row.unitPrice === null
+          ? ""
+          : formatAmountInput(
+              scaleFactor === 1
+                ? row.unitPrice
+                : Math.round(row.unitPrice * scaleFactor * 1e9) / 1e9
+            );
       showToast("Le prix unitaire doit être un nombre positif.");
       return;
     }
     const value = parsed;
     input.value = formatAmountInput(value);
-    void setLine(row.product.id, { unitPrice: value });
+    void setLine(row.product.id, {
+      unitPrice: scaleFactor === 1 ? value : value / scaleFactor,
+    });
   }
 
   function updateDiscount(
@@ -458,7 +490,8 @@
         addError = "Le prix unitaire doit être un nombre positif.";
         return;
       }
-      unitPrice = price;
+      unitPrice =
+        addPriceScale.factor === 1 ? price : price / addPriceScale.factor;
     }
     const orderId = selectedOrderId;
     const ok = await updateShopping((next) => {
@@ -856,6 +889,8 @@
         bind:store={addStore}
         bind:quantity={addQuantity}
         bind:price={addPrice}
+        unit={addSelectedUnit}
+        priceScale={addPriceScale}
         suggestedPrice={addSuggestedPrice}
         error={addError}
         saving={app.saving}

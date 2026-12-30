@@ -3,6 +3,7 @@ import {
   DEFAULT_MENU_PERSON_ID,
   assignedSlotCount,
   averageUnitPrice,
+  basePriceLabel,
   baseUnitOf,
   cloneShoppingState,
   consumeStock,
@@ -18,6 +19,10 @@ import {
   getPlanSummary,
   groupMenuGapsByStore,
   groupPlanRowsByStore,
+  lotHasDistinctPack,
+  lotPortionPrice,
+  lotPortionQuantity,
+  lotRemainingPortions,
   menuDemand,
   menuPeopleOf,
   menuRecipes,
@@ -31,6 +36,7 @@ import {
   pluralizeUnitName,
   pluralUnit,
   productHasStockHistory,
+  productPortionInBase,
   purchaseStock,
   quantityLabel,
   receivePurchaseOrder,
@@ -40,6 +46,7 @@ import {
   recipeProducts,
   recipeKindLabel,
   recipeUsageCount,
+  referencePriceScale,
   reopenMenuSlot,
   skipMenuSlot,
   shoppingCategoryColor,
@@ -1180,5 +1187,108 @@ describe("shopping calendar and helpers", () => {
     expect(copied).toBe(1); // Mardi midi de Ma femme est « done » donc préservé ; mercredi soir est copié
     expect(menuSlotFor(shopping, WEEK, 2, "dinner", "wife")?.status).toBe("planned");
     expect(menuSlotFor(shopping, WEEK, 1, "lunch", "wife")?.status).toBe("done");
+  });
+
+  it("gère l'ajout direct d'un lot par quantité, unité, prix au kilo/litre/unité et portions", () => {
+    const shopping = emptyShoppingState();
+    shopping.products = [
+      { id: 1, name: "Poulet", description: "", category: "food" },
+      { id: 2, name: "Lait", description: "", category: "food" },
+      { id: 3, name: "Œufs", description: "", category: "food" },
+    ];
+
+    expect(referencePriceScale("g")).toEqual({
+      factor: 1000,
+      label: "kg",
+      fieldLabel: "Prix au kilo",
+    });
+    expect(referencePriceScale("cl")).toEqual({
+      factor: 100,
+      label: "L",
+      fieldLabel: "Prix au litre",
+    });
+    expect(referencePriceScale("pièce")).toEqual({
+      factor: 1,
+      label: "unité",
+      fieldLabel: "Prix à l’unité",
+    });
+
+    // 600 g de poulet à 12,00 € / kg (= 0,012 €/g), en 4 portions (= 150 g / portion, 1,80 € / portion)
+    const scaleG = referencePriceScale("g");
+    const chickenRes = purchaseStock(shopping, {
+      productId: 1,
+      store: "E.Leclerc",
+      unit: "g",
+      netQuantity: 1,
+      netUnit: "g",
+      quantity: 600,
+      unitPrice: 12 / scaleG.factor,
+      portions: 4,
+      purchaseDate: "2026-12-28",
+      expiryDate: null,
+    });
+    expect(chickenRes.ok).toBe(true);
+    const chickenLot = shopping.lots[0];
+    expect(lotHasDistinctPack(chickenLot)).toBe(false);
+    expect(stockOf(shopping, 1)).toBe(600);
+    expect(stockValueOf(shopping, 1)).toBeCloseTo(7.2);
+    expect(basePriceLabel(averageUnitPrice(shopping, 1)!, "g")).toContain("12,00");
+    expect(lotPortionQuantity(chickenLot)).toBe(150);
+    expect(lotRemainingPortions(chickenLot)).toBe(4);
+    expect(lotPortionPrice(chickenLot)).toBeCloseTo(1.8);
+    expect(productPortionInBase(shopping, 1)).toBe(150);
+
+    // Sortie d'une portion (150 g) -> il reste 450 g soit 3 portions
+    const consumed = consumeStock(shopping, 1, 150, { date: "2026-12-29" });
+    expect(consumed.ok).toBe(true);
+    expect(stockOf(shopping, 1)).toBe(450);
+    expect(lotRemainingPortions(chickenLot)).toBe(3);
+
+    // 50 cl de lait à 1,80 € / L (= 0,018 €/cl) -> total 0,90 €
+    const scaleCl = referencePriceScale("cl");
+    expect(
+      purchaseStock(shopping, {
+        productId: 2,
+        store: "Carrefour Market",
+        unit: "cl",
+        netQuantity: 1,
+        netUnit: "cl",
+        quantity: 50,
+        unitPrice: 1.8 / scaleCl.factor,
+        purchaseDate: "2026-12-28",
+        expiryDate: null,
+      }).ok
+    ).toBe(true);
+    expect(stockValueOf(shopping, 2)).toBeCloseTo(0.9);
+
+    // 6 pièces à 0,40 € / unité -> total 2,40 €
+    expect(
+      purchaseStock(shopping, {
+        productId: 3,
+        store: "Biocoop",
+        unit: "pièce",
+        netQuantity: 1,
+        netUnit: "pièce",
+        quantity: 6,
+        unitPrice: 0.4,
+        purchaseDate: "2026-12-28",
+        expiryDate: null,
+      }).ok
+    ).toBe(true);
+    expect(stockValueOf(shopping, 3)).toBeCloseTo(2.4);
+
+    // Portions invalides rejetées
+    expect(
+      purchaseStock(shopping, {
+        productId: 1,
+        store: "E.Leclerc",
+        unit: "g",
+        quantity: 500,
+        unitPrice: 0.01,
+        portions: 0,
+        purchaseDate: "2026-12-28",
+        expiryDate: null,
+      }).ok
+    ).toBe(false);
   });
 });

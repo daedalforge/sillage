@@ -471,6 +471,11 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         }
         validate_finite_non_negative(lot.quantity, "La quantité d’un lot")?;
         validate_finite_non_negative(lot.unit_price, "Le prix unitaire d’un lot")?;
+        if let Some(portion_qty) = lot.portion_quantity {
+            if !portion_qty.is_finite() || portion_qty <= 0.0 {
+                bail!("La quantité d’une portion d’un lot doit être strictement positive.");
+            }
+        }
         validate_date(&lot.purchase_date)?;
         if let Some(expiry) = &lot.expiry_date {
             validate_date(expiry)?;

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { GripVertical, Plus, Trash } from "@lucide/svelte";
   import { formatAmountInput, formatMoney, plural } from "../domain";
-  import { formatQuantity, pluralUnit, storeColor } from "../shopping";
+  import { formatQuantity, pluralUnit, referencePriceScale, storeColor } from "../shopping";
+  import { isDiscretePackUnit } from "../units";
   import type { WeeklyOrderRow, WeeklyOrderStoreGroup } from "../shoppingOrder";
 
   let {
@@ -98,6 +99,11 @@
       </thead>
       <tbody>
         {#each group.items as item (item.product.id)}
+          {const priceScale = $derived(
+            !isDiscretePackUnit(item.unit)
+              ? referencePriceScale(item.unit)
+              : { factor: 1, label: item.unit }
+          )}
           <tr class={dragProductId === item.product.id ? "is-dragging" : undefined}>
             <td class="shop-order-drag-cell">
               {#if editable && groupCount > 1}
@@ -148,13 +154,19 @@
                 <input
                   type="text"
                   inputmode="decimal"
-                  value={item.unitPrice === null ? "" : formatAmountInput(item.unitPrice)}
+                  value={item.unitPrice === null
+                    ? ""
+                    : formatAmountInput(
+                        priceScale.factor === 1
+                          ? item.unitPrice
+                          : Math.round(item.unitPrice * priceScale.factor * 1e9) / 1e9
+                      )}
                   placeholder="—"
                   aria-label={`Prix unitaire pour ${item.product.name}`}
                   disabled={!editable || busy}
                   onchange={(event) => onUpdateUnitPrice(item, event.currentTarget)}
                 />
-                <small>/ {item.unit}</small>
+                <small>/ {priceScale.label}</small>
               </span>
             </td>
             <td class="num">

@@ -1,5 +1,6 @@
 import { formatMoney, plural } from "./domain";
-import { packQuantityLabel } from "./shopping";
+import { basePriceLabel, packQuantityLabel } from "./shopping";
+import { isDiscretePackUnit } from "./units";
 import type { WeeklyOrderSummary, WeeklyOrderStoreGroup } from "./shoppingOrder";
 import { renderOrderPng } from "./orderExportImage";
 
@@ -40,9 +41,9 @@ function itemPriceLabel(
   unitPrice: number | null,
   unit: string
 ): string {
-  return unitPrice === null
-    ? "prix inconnu"
-    : `${formatMoney(unitPrice, 2)} / ${unit}`;
+  if (unitPrice === null) return "prix inconnu";
+  if (!isDiscretePackUnit(unit)) return basePriceLabel(unitPrice, unit);
+  return `${formatMoney(unitPrice, 2)} / ${unit}`;
 }
 
 function groupSummaryLabel(group: WeeklyOrderStoreGroup): string {

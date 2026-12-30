@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Plus } from "@lucide/svelte";
   import { formatNumber } from "../domain";
+  import type { ReferencePriceScale } from "../shopping";
   import type { ShoppingProduct } from "../types";
 
   let {
@@ -10,6 +11,8 @@
     store = $bindable(),
     quantity = $bindable(),
     price = $bindable(),
+    unit = "",
+    priceScale = { factor: 1, label: "unité", fieldLabel: "Prix unitaire" },
     suggestedPrice,
     error,
     saving,
@@ -23,6 +26,8 @@
     store: string;
     quantity: string;
     price: string;
+    unit?: string;
+    priceScale?: ReferencePriceScale;
     suggestedPrice: number | null;
     error: string;
     saving: boolean;
@@ -60,7 +65,7 @@
       />
     </label>
     <label class="field">
-      <span>Quantité</span>
+      <span>Quantité{unit ? ` (${unit})` : ""}</span>
       <input
         type="text"
         inputmode="decimal"
@@ -70,7 +75,7 @@
       />
     </label>
     <label class="field">
-      <span>Prix unitaire</span>
+      <span>{priceScale.fieldLabel} (€ / {priceScale.label})</span>
       <input
         type="text"
         inputmode="decimal"
