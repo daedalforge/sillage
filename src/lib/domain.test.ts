@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  accountAvailable,
   accountAvailableOnDate,
   accountBalanceOnDate,
   accountFlowOnDate,
-  accountProvisioned,
   advanceRecurrenceDate,
   addMonthsIso,
   assetsAndLiabilities,
@@ -146,7 +144,6 @@ function demoState(): AppState {
         kind: "pea",
         provider: "Courtier",
         contributions: 500,
-        accountId: null,
         supports: [
           {
             id: 1,
@@ -425,7 +422,6 @@ describe("budgets et flux", () => {
       kind: "provision",
       provider: "",
       contributions: 300,
-      accountId: 1,
       supports: [
         {
           id: 2,
@@ -447,12 +443,11 @@ describe("budgets et flux", () => {
     expect(treasurySummary(state)).toEqual({
       accounts: 1100,
       provisions: 300,
-      available: 800,
+      available: 1100,
+      total: 1400,
     });
     expect(investmentEnvelopes(state).map((envelope) => envelope.name)).toEqual(["PEA"]);
     expect(provisionEnvelopes(state).map((envelope) => envelope.name)).toEqual(["Impôt"]);
-    expect(accountProvisioned(state, 1)).toBe(300);
-    expect(accountAvailable(state, state.accounts[0])).toBe(800);
   });
 
   it("compte les biens dans le patrimoine et les laisse hors trésorerie", () => {
@@ -472,7 +467,7 @@ describe("budgets et flux", () => {
   });
 });
 
-describe("provisions rattachées à un compte", () => {
+describe("provisions autonomes", () => {
   function provisionState(): AppState {
     const state = demoState();
     state.accounts = [
@@ -503,7 +498,6 @@ describe("provisions rattachées à un compte", () => {
         kind: "provision",
         provider: "",
         contributions: 300,
-        accountId: 1,
         supports: [
           {
             id: 1,
@@ -519,22 +513,21 @@ describe("provisions rattachées à un compte", () => {
     return state;
   }
 
-  it("réserve une part du solde du compte sans créer d’actif en plus", () => {
+  it("tient une provision hors des comptes et hors patrimoine", () => {
     const state = provisionState();
-    expect(accountProvisioned(state, 1)).toBe(300);
-    expect(accountProvisioned(state, 2)).toBe(0);
-    expect(accountAvailable(state, state.accounts[0])).toBe(700);
-    expect(accountAvailable(state, state.accounts[1])).toBe(500);
+    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-20")).toBe(1000);
     expect(netWorth(state)).toBe(0);
     expect(treasurySummary(state)).toEqual({
       accounts: 1500,
       provisions: 300,
-      available: 1200,
+      available: 1500,
+      total: 1800,
     });
   });
 
-  it("un virement vers la provision du même compte ne change pas son solde", () => {
+  it("débite le compte source lors d’un virement vers une provision", () => {
     const state = provisionState();
+    state.accounts[0].balance -= 100;
     state.envelopes[0].contributions += 100;
     state.envelopes[0].supports[0].value += 100;
     state.transactions.push(
@@ -548,14 +541,14 @@ describe("provisions rattachées à un compte", () => {
         toEnvelopeId: 1,
       })
     );
-    expect(state.accounts[0].balance).toBe(1000);
-    expect(accountAvailable(state, state.accounts[0])).toBe(600);
+    expect(state.accounts[0].balance).toBe(900);
+    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-09")).toBe(1000);
+    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-10")).toBe(900);
     expect(netWorth(state)).toBe(0);
   });
 
-  it("un virement depuis un autre compte déplace l’argent vers le compte hébergeur", () => {
+  it("débite le compte source sans créditer un compte hébergeur", () => {
     const state = provisionState();
-    state.accounts[0].balance += 100;
     state.accounts[1].balance -= 100;
     state.envelopes[0].contributions += 100;
     state.envelopes[0].supports[0].value += 100;
@@ -570,19 +563,24 @@ describe("provisions rattachées à un compte", () => {
         toEnvelopeId: 1,
       })
     );
-    expect(state.accounts[0].balance).toBe(1100);
+    expect(state.accounts[0].balance).toBe(1000);
     expect(state.accounts[1].balance).toBe(400);
-    expect(accountAvailable(state, state.accounts[0])).toBe(700);
-    expect(accountAvailable(state, state.accounts[1])).toBe(400);
-    expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-09")).toBe(1000);
-    expect(accountBalanceOnDate(state, state.accounts[1], "2026-12-09")).toBe(500);
+    expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-10")).toBe(1000);
+    expect(accountBalanceOnDate(state, state.accounts[1], "2026-12-10")).toBe(400);
+    expect(treasurySummary(state)).toEqual({
+      accounts: 1400,
+      provisions: 400,
+      available: 1400,
+      total: 1800,
+    });
     expect(netWorth(state)).toBe(0);
   });
 
-  it("calcule le disponible du jour hors provisions et hors affectations futures", () => {
+  it("calcule le total disponible du jour après un virement vers une provision", () => {
     const state = provisionState();
-    state.envelopes[0].contributions = 400;
-    state.envelopes[0].supports[0].value = 400;
+    state.accounts[0].balance -= 100;
+    state.envelopes[0].contributions += 100;
+    state.envelopes[0].supports[0].value += 100;
     state.transactions.push(
       transaction({
         id: 12,
@@ -594,9 +592,10 @@ describe("provisions rattachées à un compte", () => {
         toEnvelopeId: 1,
       })
     );
-    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-09")).toBe(700);
-    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-10")).toBe(600);
-    expect(totalCashAvailableOnDate(state, "2026-12-09")).toBe(1200);
+    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-09")).toBe(1000);
+    expect(accountAvailableOnDate(state, state.accounts[0], "2026-12-10")).toBe(900);
+    expect(totalCashAvailableOnDate(state, "2026-12-09")).toBe(1500);
+    expect(totalCashAvailableOnDate(state, "2026-12-10")).toBe(1400);
   });
 });
 
@@ -632,6 +631,11 @@ describe("mouvements et soldes du jour", () => {
     expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-20")).toBe(1680);
     expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-24")).toBe(1680);
     expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-25")).toBe(1630);
+  });
+
+  it("calcule la trésorerie sur le solde à aujourd’hui", () => {
+    const state = dayState();
+    expect(treasurySummary(state).accounts).toBe(1680);
   });
 
   it("additionne le solde du jour des comptes bancaires, livrets et espèces", () => {
@@ -689,7 +693,6 @@ describe("pré-calcul et budget variable", () => {
       kind: "provision",
       provider: "",
       contributions: 100,
-      accountId: 1,
       supports: [
         {
           id: 2,
@@ -1015,7 +1018,7 @@ describe("pré-calcul et budget variable", () => {
     expect(openingBankDeficit(state, "2026-12")).toBe(250);
   });
 
-  it("déduit les provisions du solde bancaire au début du mois", () => {
+  it("ne déduit plus les provisions du solde bancaire au début du mois", () => {
     const state = previewState();
     state.accounts = [
       {
@@ -1036,7 +1039,6 @@ describe("pré-calcul et budget variable", () => {
         kind: "provision",
         provider: "",
         contributions: 1200,
-        accountId: 1,
         supports: [
           {
             id: 1,
@@ -1050,8 +1052,8 @@ describe("pré-calcul et budget variable", () => {
       },
     ];
 
-    expect(openingBankBalance(state, "2026-12")).toBe(-200);
-    expect(openingBankDeficit(state, "2026-12")).toBe(200);
+    expect(openingBankBalance(state, "2026-12")).toBe(1000);
+    expect(openingBankDeficit(state, "2026-12")).toBe(0);
   });
 
   it("n’ajoute pas un solde bancaire positif au reste à vivre", () => {
@@ -1068,7 +1070,7 @@ describe("pré-calcul et budget variable", () => {
       },
     ];
 
-    expect(openingBankBalance(state, "2026-12")).toBe(1900);
+    expect(openingBankBalance(state, "2026-12")).toBe(2000);
     expect(openingBankDeficit(state, "2026-12")).toBe(0);
     const summary = budgetSummary(state, "2026-12");
     expect(summary.openingBankDeficit).toBe(0);
@@ -1091,11 +1093,11 @@ describe("pré-calcul et budget variable", () => {
 
     const forecast = budgetForecast(state, "2026-12");
     const summary = budgetSummary(state, "2026-12");
-    expect(forecast.openingBankBalance).toBe(-400);
-    expect(forecast.openingBankDeficit).toBe(400);
-    expect(forecast.disposable).toBe(150);
-    expect(summary.openingBankDeficit).toBe(400);
-    expect(summary.disposable).toBe(150);
+    expect(forecast.openingBankBalance).toBe(-300);
+    expect(forecast.openingBankDeficit).toBe(300);
+    expect(forecast.disposable).toBe(250);
+    expect(summary.openingBankDeficit).toBe(300);
+    expect(summary.disposable).toBe(250);
     expect(summary.goals.emergencyMonthlyExpenses).toBe(1150);
   });
 
@@ -1551,7 +1553,6 @@ describe("pré-calcul et budget variable", () => {
       kind: "provision",
       provider: "",
       contributions: 200,
-      accountId: 2,
       supports: [
         {
           id: 2,
@@ -1563,7 +1564,7 @@ describe("pré-calcul et budget variable", () => {
         },
       ],
     });
-    expect(emergencySavingsBalance(state)).toBe(800);
+    expect(emergencySavingsBalance(state)).toBe(1000);
   });
 });
 

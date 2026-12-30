@@ -37,9 +37,8 @@ bancaire et aucune synchronisation ne sont nécessaires.
   ils ne sont ni des charges fixes ni des dépenses variables. Une catégorie utilisée uniquement
   par des remboursements de crédit est une charge fixe : elle ne porte pas de budget variable.
   Le découvert total des comptes bancaires (comptes courants uniquement, hors livrets et
-  espèces), calculé sur leur solde disponible provisions exclues au début du mois, avant ses
-  premières opérations, est également déduit du reste à vivre ; un solde positif n’augmente
-  pas le budget.
+  espèces), calculé sur leur solde au début du mois, avant ses premières opérations, est
+  également déduit du reste à vivre ; un solde positif n’augmente pas le budget.
   Les anciens budgets, qui mélangeaient charges fixes, dépenses variables récurrentes et
   dépenses variables, sont convertis à l’affichage ; un enregistrement fige la nouvelle
   répartition.
@@ -100,18 +99,17 @@ bancaire et aucune synchronisation ne sont nécessaires.
 - **Patrimoine** : bilan placements + biens − passifs, historique, répartition du patrimoine et
   dettes. Les comptes et les provisions en sont exclus : ce sont des éléments de trésorerie.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde
-  initial, solde actuel calculé, mouvement et solde du jour, et virement interne rapide. Une
-  provision est une somme réservée sur un compte : le compte affiche son solde bancaire et son
-  disponible, qui exclut les provisions. Un compte courant, un livret ou un compte d’espèces
-  peut être marqué comme compte par défaut depuis la liste des comptes : il est alors proposé
-  en premier dans les opérations, les récurrences, les imports et les provisions. Le **solde du
-  jour** suit le disponible à cette date : les provisions sont déduites à hauteur des montants
-  déjà mis de côté, sans tenir compte des affectations futures. Les comptes et les provisions
-  forment la trésorerie : ils ne comptent pas dans le patrimoine net. Seuls les placements, les
-  biens et les crédits composent le patrimoine.
+  initial, solde à aujourd’hui, solde projeté, mouvement, et virement interne rapide. Une
+  provision est une réserve autonome, hors des comptes : un virement depuis un compte la
+  finance et débite ce compte. Un compte courant, un livret ou un compte d’espèces peut être
+  marqué comme compte par défaut depuis la liste des comptes : il est alors proposé en premier
+  dans les opérations, les récurrences et les imports. Le solde affiché suit les opérations
+  jusqu’à aujourd’hui ; les opérations datées plus tard sont regroupées dans le solde projeté.
+  Les comptes et les provisions forment la trésorerie : ils ne comptent pas dans le patrimoine
+  net. Seuls les placements, les biens et les crédits composent le patrimoine.
 - **Investissements** : enveloppes PEA, assurance vie ou compte-titres, supports, allocation,
   plus-value, performance et versements. Les provisions et acomptes ne sont pas des placements :
-  ils sont réservés sur un compte et restent de la trésorerie : ils ne comptent ni comme
+  ils sont réservés hors des comptes et restent de la trésorerie : ils ne comptent ni comme
   investissements ni dans le patrimoine.
 - **Crédits** : capital restant dû, mensualités, taux, fin de crédit et échéancier.
 - **Catégories** : dépenses et revenus, couleur, usage et budget variable. Une catégorie de
@@ -252,8 +250,9 @@ OFX et QIF ne sont pas encore pris en charge.
   pour confirmation : rien n’est inscrit automatiquement, les soldes et le budget ne bougent
   qu’au moment où vous enregistrez l’échéance. Les anciennes opérations marquées comme
   récurrentes sont reprises en récurrences mensuelles à la première ouverture de la base.
-- Un compte bancaire conserve son solde initial ; son solde actuel est ce montant augmenté de
-  ses opérations. Le solde initial reste modifiable dans la fiche du compte.
+- Un compte bancaire conserve son solde initial ; son solde affiché est ce montant augmenté de
+  ses opérations jusqu’à aujourd’hui. Les opérations futures alimentent le solde projeté. Le
+  solde initial reste modifiable dans la fiche du compte.
 - Lors de la première ouverture d’une base existante, le solde initial de chaque compte est
   déduit de son historique afin de conserver son solde actuel.
 

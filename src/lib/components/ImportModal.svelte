@@ -11,6 +11,7 @@
     type ParsedBankExport,
   } from "../bankImport";
   import {
+    accountCurrentBalance,
     cashAccounts,
     categoriesOf,
     formatMoney,
@@ -318,7 +319,7 @@
           {#each accounts as account (account.id)}
             <option value={String(account.id)}>
               {account.name}{account.provider ? ` (${account.provider})` : ""} ·
-              {formatMoney(account.balance, 2)}
+              {formatMoney(accountCurrentBalance(data, account), 2)}
             </option>
           {/each}
         </select>

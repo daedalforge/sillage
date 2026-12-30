@@ -19,12 +19,10 @@
   } from "@lucide/svelte";
   import { api } from "../api";
   import {
-    accountAvailable,
-    accountAvailableOnDate,
+    accountCurrentBalance,
     accountFlow,
     accountFlowOnDate,
     accountKindLabel,
-    accountProvisioned,
     cashAccounts,
     defaultCashAccount,
     envelopeGain,
@@ -89,9 +87,9 @@
   const provisions = $derived(provisionEnvelopes(data));
   const sourceAccounts = $derived(cashAccounts(data));
 
-  const totalChecking = $derived(checkingAccounts.reduce((total, account) => total + account.balance, 0));
-  const totalSavings = $derived(savingsAccounts.reduce((total, account) => total + account.balance, 0));
-  const totalCash = $derived(cashOnlyAccounts.reduce((total, account) => total + account.balance, 0));
+  const totalChecking = $derived(checkingAccounts.reduce((total, account) => total + accountCurrentBalance(data, account), 0));
+  const totalSavings = $derived(savingsAccounts.reduce((total, account) => total + accountCurrentBalance(data, account), 0));
+  const totalCash = $derived(cashOnlyAccounts.reduce((total, account) => total + accountCurrentBalance(data, account), 0));
   const totalPhysical = $derived(physicalAccounts.reduce((total, account) => total + account.balance, 0));
   const totalInvestments = $derived(investments.reduce((total, envelope) => total + envelopeValue(envelope), 0));
   const totalProvisions = $derived(provisions.reduce((total, envelope) => total + envelopeValue(envelope), 0));
@@ -127,7 +125,7 @@
       if (account.id === source?.id) continue;
       list.push({
         value: `account:${account.id}`,
-        label: `${account.name}, ${formatMoney(account.balance)}`,
+        label: `${account.name}, ${formatMoney(accountCurrentBalance(data, account))}`,
         name: account.name,
         toAccountId: account.id,
       });
@@ -208,8 +206,7 @@
   }
 
   function provisionSubtitle(envelope: Envelope): string {
-    const holder = envelope.accountId != null ? data.accounts.find((account) => account.id === envelope.accountId) : undefined;
-    return [holder ? `Sur ${holder.name}` : "", envelope.provider.trim()].filter(Boolean).join(", ");
+    return envelope.provider.trim() || "Réserve hors comptes";
   }
 
   function isCashAccount(account: Account): boolean {
@@ -225,12 +222,17 @@
 
   function accountDayLine(account: Account): string {
     const flow = accountFlowOnDate(data, account.id, data.today);
-    const balance = accountAvailableOnDate(data, account, data.today);
+    const current = accountCurrentBalance(data, account);
+    const projected = account.balance;
     const movement =
       Math.abs(flow) < 0.005
         ? "Aucun mouvement aujourd’hui"
         : `Aujourd’hui ${flow > 0 ? "+" : ""}${formatMoney(flow)}`;
-    return `${movement} · solde du jour ${formatMoney(balance)}`;
+    const projection =
+      Math.abs(projected - current) > 0.005
+        ? ` · solde projeté ${formatMoney(projected)}`
+        : "";
+    return `${movement}${projection}`;
   }
 
   function envelopeVariation(envelope: Envelope): string {
@@ -267,16 +269,16 @@
         <p class="eyebrow">Hors patrimoine</p>
         <h2 class="section-title">Comptes et provisions : votre trésorerie</h2>
         <p class="section-sub">
-          Les comptes courants, livrets, espèces et provisions servent aux dépenses à venir :
-          ce ne sont pas des actifs et ils ne comptent pas dans votre patrimoine. Seuls les
-          placements et les biens le composent, moins les crédits.
+          Les comptes courants, livrets et espèces contiennent votre argent disponible. Les
+          provisions sont des réserves autonomes, hors de vos comptes, pour les dépenses à venir.
+          Seuls les placements et les biens composent votre patrimoine, moins les crédits.
         </p>
       </div>
     </header>
     <div class="portfolio-facts treasury-facts">
       <div><span>Solde des comptes</span><strong>{formatMoney(treasury.accounts)}</strong></div>
       <div><span>Provisions réservées</span><strong>{formatMoney(treasury.provisions)}</strong></div>
-      <div><span>Disponible</span><strong>{formatMoney(treasury.available)}</strong></div>
+      <div><span>Trésorerie totale</span><strong>{formatMoney(treasury.total)}</strong></div>
     </div>
   </article>
 
@@ -311,14 +313,9 @@
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
                 {/if}
-                {#if accountProvisioned(data, account.id) > 0}
-                  <span class="account-initial">
-                    Dont {formatMoney(accountProvisioned(data, account.id))} en provisions · disponible {formatMoney(accountAvailable(data, account))}
-                  </span>
-                {/if}
               </div>
               <div class="account-balance">
-                <strong>{formatMoney(account.balance)}</strong>
+                <strong>{formatMoney(accountCurrentBalance(data, account))}</strong>
                 <span class={accountFlow(data, account.id, currentMonth) > 0 ? "is-positive" : accountFlow(data, account.id, currentMonth) < 0 ? "is-negative" : "is-stable"}>
                   {accountVariation(account)}
                 </span>
@@ -362,14 +359,9 @@
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
                 {/if}
-                {#if accountProvisioned(data, account.id) > 0}
-                  <span class="account-initial">
-                    Dont {formatMoney(accountProvisioned(data, account.id))} en provisions · disponible {formatMoney(accountAvailable(data, account))}
-                  </span>
-                {/if}
               </div>
               <div class="account-balance">
-                <strong>{formatMoney(account.balance)}</strong>
+                <strong>{formatMoney(accountCurrentBalance(data, account))}</strong>
                 <span class={accountFlow(data, account.id, currentMonth) > 0 ? "is-positive" : accountFlow(data, account.id, currentMonth) < 0 ? "is-negative" : "is-stable"}>
                   {accountVariation(account)}
                 </span>
@@ -413,14 +405,9 @@
                 {#if isCashAccount(account)}
                   <span class="account-initial">Solde initial {formatMoney(account.initialBalance)}</span>
                 {/if}
-                {#if accountProvisioned(data, account.id) > 0}
-                  <span class="account-initial">
-                    Dont {formatMoney(accountProvisioned(data, account.id))} en provisions · disponible {formatMoney(accountAvailable(data, account))}
-                  </span>
-                {/if}
               </div>
               <div class="account-balance">
-                <strong>{formatMoney(account.balance)}</strong>
+                <strong>{formatMoney(accountCurrentBalance(data, account))}</strong>
                 <span class={accountFlow(data, account.id, currentMonth) > 0 ? "is-positive" : accountFlow(data, account.id, currentMonth) < 0 ? "is-negative" : "is-stable"}>
                   {accountVariation(account)}
                 </span>
@@ -464,7 +451,7 @@
             </div>
           {/each}
           <p class="form-help">
-            Montants réservés sur les comptes : ils font partie de la trésorerie, jamais du patrimoine.
+            Réserves hors de vos comptes : elles font partie de la trésorerie, jamais du patrimoine.
           </p>
         </div>
       {/if}
@@ -498,7 +485,7 @@
               <span class={`account-badge ${accountBadgeClasses[account.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main"><strong>{account.name}</strong><span>{accountSubtitle(account)}</span></div>
               <div class="account-balance">
-                <strong>{formatMoney(account.balance)}</strong>
+                <strong>{formatMoney(accountCurrentBalance(data, account))}</strong>
                 <span class="is-stable">{accountVariation(account)}</span>
               </div>
               <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier ${account.name}`} onclick={() => openAccountEditor(account)}>
@@ -526,7 +513,7 @@
               <span>Depuis</span>
               <select value={source?.id ?? ""} onchange={(event) => (sourceId = Number(event.currentTarget.value))}>
                 {#each sourceAccounts as account (account.id)}
-                  <option value={account.id}>{account.name}, {formatMoney(account.balance)}</option>
+                  <option value={account.id}>{account.name}, {formatMoney(accountCurrentBalance(data, account))}</option>
                 {/each}
               </select>
             </label>
@@ -561,8 +548,8 @@
             <path d="M12 16v-4M12 8h.01" />
           </svg>
           {#if destinationIsProvision}
-            Une provision réserve une part du solde de son compte. Le montant réservé n’est plus
-            disponible, sans créer de dépense.
+            Un virement vers une provision sort l’argent du compte source et l’ajoute à la
+            réserve, sans créer de dépense.
           {:else}
             Un virement n’est pas une dépense : il ne modifie pas votre budget.
           {/if}

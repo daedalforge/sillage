@@ -93,14 +93,15 @@ financière. Il peut être changé avant le développement.
 
 - Comptes courants, livrets, espèces, comptes d’investissement, biens (par exemple une voiture).
 - Provisions et acomptes : sommes mises de côté pour une dépense future (impôt, travaux,
-  réserve d'entretien). Elles restent dans le solde du compte qui les héberge, mais retirent
-  leur montant du disponible de ce compte. Elles font partie de la trésorerie avec les comptes :
-  elles ne comptent ni dans les actifs ni dans le patrimoine net.
-- La trésorerie regroupe les comptes courants, livrets, espèces et provisions. Elle est suivie
-  à part, avec son solde et son disponible ; elle n’entre pas dans le patrimoine.
-- Solde actuel et variation sur le mois.
+  réserve d'entretien). Ce sont des réserves autonomes, hors des comptes : un virement depuis un
+  compte les finance et retire le montant du solde de ce compte. Elles font partie de la
+  trésorerie mais ne comptent ni dans les actifs ni dans le patrimoine net.
+- La trésorerie regroupe les comptes courants, livrets, espèces et provisions hors comptes.
+  Elle est suivie à part ; le disponible correspond aux soldes des comptes. Elle n’entre pas
+  dans le patrimoine.
+- Solde à aujourd’hui, solde projeté et variation sur le mois.
 - Compte par défaut choisi dans la liste des comptes, proposé à la saisie des opérations,
-  récurrences, imports et provisions.
+  récurrences et imports.
 - **Patrimoine net = placements + biens − passifs**, visible sur la vue d’ensemble et la vue
   Patrimoine.
 - Les crédits sont des passifs, avec leur propre vue et leur propre suivi.

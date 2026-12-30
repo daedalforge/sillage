@@ -2,6 +2,7 @@
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    accountCurrentBalance,
     advanceRecurrenceDate,
     cashAccounts,
     categoriesOf,
@@ -100,7 +101,7 @@
       if (account.id === sourceId) continue;
       options.push({
         value: `account:${account.id}`,
-        label: `Compte ${account.name}, ${formatMoney(account.balance)}`,
+        label: `Compte ${account.name}, ${formatMoney(accountCurrentBalance(data, account))}`,
       });
     }
     for (const envelope of data.envelopes) {
@@ -330,7 +331,7 @@
           aria-label="Compte de la récurrence"
         >
           {#each sourceAccounts as account (account.id)}
-            <option value={String(account.id)}>{account.name}, {formatMoney(account.balance)}</option>
+            <option value={String(account.id)}>{account.name}, {formatMoney(accountCurrentBalance(data, account))}</option>
           {/each}
         </select>
       </label>
@@ -358,8 +359,8 @@
       </label>
       <p class="form-help">
         {#if destinationIsProvision}
-          Une provision réserve une part du solde de son compte. Le montant réservé n’est plus
-          disponible, sans créer de dépense.
+          Cette récurrence sort l’argent du compte source et l’ajoute à la provision, sans créer
+          de dépense.
         {:else}
           Un transfert déplace de l’argent sans compter comme une dépense dans votre budget.
         {/if}

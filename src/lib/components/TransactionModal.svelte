@@ -2,6 +2,7 @@
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    accountCurrentBalance,
     cashAccounts,
     categoriesOf,
     defaultCashAccount,
@@ -76,7 +77,7 @@
       if (account.id === sourceId) continue;
       options.push({
         value: `account:${account.id}`,
-        label: `Compte ${account.name}, ${formatMoney(account.balance)}`,
+        label: `Compte ${account.name}, ${formatMoney(accountCurrentBalance(data, account))}`,
       });
     }
     for (const envelope of data.envelopes) {
@@ -282,7 +283,7 @@
         <span>Compte</span>
         <select value={accountId} onchange={(event) => changeAccount(event.currentTarget.value)} disabled={sourceAccounts.length === 0} aria-label="Compte de l’opération">
           {#each sourceAccounts as account (account.id)}
-            <option value={String(account.id)}>{account.name}, {formatMoney(account.balance)}</option>
+            <option value={String(account.id)}>{account.name}, {formatMoney(accountCurrentBalance(data, account))}</option>
           {/each}
         </select>
       </label>
@@ -361,8 +362,8 @@
       </label>
       <p class="form-help">
         {#if destinationIsProvision}
-          Une provision réserve une part du solde de son compte. Le montant réservé n’est plus
-          disponible, sans créer de dépense.
+          Ce virement sort l’argent du compte source et l’ajoute à la provision, sans créer de
+          dépense.
         {:else}
           Un transfert déplace de l’argent sans compter comme une dépense dans votre budget.
         {/if}

@@ -56,7 +56,6 @@ pub struct Envelope {
     pub kind: String,
     pub provider: String,
     pub contributions: f64,
-    pub account_id: Option<i64>,
     pub supports: Vec<Support>,
 }
 
@@ -578,8 +577,6 @@ pub struct EnvelopeInput {
     pub kind: String,
     pub provider: String,
     pub contributions: f64,
-    #[serde(default)]
-    pub account_id: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -609,8 +606,6 @@ pub struct EnvelopeFullInput {
     pub kind: String,
     pub provider: String,
     pub contributions: f64,
-    #[serde(default)]
-    pub account_id: Option<i64>,
     pub supports: Vec<EnvelopeSupportInput>,
 }
 

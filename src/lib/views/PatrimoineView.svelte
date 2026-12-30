@@ -214,8 +214,8 @@
         <p class="eyebrow">Hors patrimoine</p>
         <h2 class="section-title">Votre trésorerie du quotidien</h2>
         <p class="section-sub">
-          Les comptes et les provisions servent aux dépenses à venir : ils ne sont pas comptés
-          dans votre patrimoine.
+          Les comptes contiennent votre argent disponible, et les provisions sont des réserves
+          autonomes hors de ces comptes. L’ensemble forme la trésorerie, hors patrimoine.
         </p>
       </div>
       <button class="text-link" type="button" onclick={() => navigate("comptes")}>
@@ -225,7 +225,7 @@
     <div class="portfolio-facts treasury-facts">
       <div><span>Solde des comptes</span><strong>{formatMoney(treasury.accounts)}</strong></div>
       <div><span>Provisions réservées</span><strong>{formatMoney(treasury.provisions)}</strong></div>
-      <div><span>Disponible</span><strong>{formatMoney(treasury.available)}</strong></div>
+      <div><span>Trésorerie totale</span><strong>{formatMoney(treasury.total)}</strong></div>
     </div>
   </article>
 </section>

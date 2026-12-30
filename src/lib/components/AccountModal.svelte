@@ -2,6 +2,7 @@
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    accountCurrentBalance,
     accountKindLabel,
     formatMoney,
     formatNumber,
@@ -44,7 +45,7 @@
     parsedInitial === null
       ? null
       : account
-        ? account.balance + (parsedInitial - account.initialBalance)
+        ? accountCurrentBalance(data, account) + (parsedInitial - account.initialBalance)
         : parsedInitial
   );
 

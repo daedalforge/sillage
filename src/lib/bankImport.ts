@@ -659,11 +659,6 @@ export function accountEffect(
     if (transaction.accountId === targetAccountId) effect -= transaction.amount;
     if (transaction.toAccountId === targetAccountId) {
       effect += transaction.amount;
-    } else if (transaction.toEnvelopeId != null) {
-      const envelope = envelopes.find((item) => item.id === transaction.toEnvelopeId);
-      if (envelope?.kind === "provision" && envelope.accountId === targetAccountId) {
-        effect += transaction.amount;
-      }
     }
     return effect;
   }

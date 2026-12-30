@@ -291,30 +291,17 @@ export function envelopeValue(envelope: Envelope): number {
   return round2(envelope.supports.reduce((total, support) => total + support.value, 0));
 }
 
-export function provisionEnvelopesOfAccount(state: AppState, accountId: number): Envelope[] {
-  return provisionEnvelopes(state).filter((envelope) => envelope.accountId === accountId);
-}
-
-export function accountProvisioned(state: AppState, accountId: number): number {
-  return round2(
-    provisionEnvelopesOfAccount(state, accountId).reduce(
-      (total, envelope) => total + envelopeValue(envelope),
-      0
-    )
-  );
-}
-
-export function accountAvailable(state: AppState, account: Account): number {
-  return round2(account.balance - accountProvisioned(state, account.id));
-}
-
 export function treasurySummary(state: AppState): {
   accounts: number;
   provisions: number;
   available: number;
+  total: number;
 } {
   const accounts = round2(
-    cashAccounts(state).reduce((total, account) => total + account.balance, 0)
+    cashAccounts(state).reduce(
+      (total, account) => total + accountCurrentBalance(state, account),
+      0
+    )
   );
   const provisions = round2(
     provisionEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
@@ -322,7 +309,8 @@ export function treasurySummary(state: AppState): {
   return {
     accounts,
     provisions,
-    available: round2(accounts - provisions),
+    available: accounts,
+    total: round2(accounts + provisions),
   };
 }
 
@@ -1255,15 +1243,9 @@ export function cashFlow(state: AppState, month: string): FlowSummary {
 }
 
 function transferDestinationAccount(
-  state: AppState,
   transaction: Transaction
 ): number | null {
-  if (transaction.toAccountId != null) return transaction.toAccountId;
-  if (transaction.toEnvelopeId != null) {
-    const envelope = envelopeById(state, transaction.toEnvelopeId);
-    if (envelope && isProvisionEnvelope(envelope)) return envelope.accountId;
-  }
-  return null;
+  return transaction.toAccountId;
 }
 
 function accountTransactionDelta(
@@ -1279,7 +1261,7 @@ function accountTransactionDelta(
   }
   if (transaction.kind !== "transfer") return 0;
   const outgoing = transaction.accountId === accountId ? -transaction.amount : 0;
-  const incoming = transferDestinationAccount(state, transaction) === accountId ? transaction.amount : 0;
+  const incoming = transferDestinationAccount(transaction) === accountId ? transaction.amount : 0;
   return outgoing + incoming;
 }
 
@@ -1311,6 +1293,10 @@ export function accountBalanceOnDate(
   return round2(account.balance - future);
 }
 
+export function accountCurrentBalance(state: AppState, account: Account): number {
+  return accountBalanceOnDate(state, account, state.today);
+}
+
 /**
  * Solde disponible des comptes bancaires (comptes courants uniquement, hors
  * livrets et espèces), provisions exclues, à la fin du jour précédant le
@@ -1333,42 +1319,12 @@ export function openingBankDeficit(state: AppState, month: string): number {
   return round2(Math.max(0, -openingBankBalance(state, month)));
 }
 
-export function provisionValueOnDate(
-  state: AppState,
-  envelope: Envelope,
-  date: string
-): number {
-  let future = 0;
-  for (const transaction of state.transactions) {
-    if (transaction.kind !== "transfer") continue;
-    if (transaction.toEnvelopeId !== envelope.id) continue;
-    if (transaction.date > date) future += transaction.amount;
-  }
-  return Math.max(round2(envelopeValue(envelope) - future), 0);
-}
-
-export function accountProvisionedOnDate(
-  state: AppState,
-  accountId: number,
-  date: string
-): number {
-  return round2(
-    provisionEnvelopesOfAccount(state, accountId).reduce(
-      (total, envelope) => total + provisionValueOnDate(state, envelope, date),
-      0
-    )
-  );
-}
-
 export function accountAvailableOnDate(
   state: AppState,
   account: Account,
   date: string
 ): number {
-  return round2(
-    accountBalanceOnDate(state, account, date) -
-      accountProvisionedOnDate(state, account.id, date)
-  );
+  return accountBalanceOnDate(state, account, date);
 }
 
 export function totalCashBalanceOnDate(state: AppState, date: string): number {

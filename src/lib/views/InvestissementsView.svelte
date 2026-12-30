@@ -184,7 +184,7 @@
   </p>
   {#if provisionCount > 0}
     <p class="fine-print investments-note">
-      {provisionCount} {plural(provisionCount, "provision est réservée sur vos comptes", "provisions sont réservées sur vos comptes")}, hors investissements et hors patrimoine.
+      {provisionCount} {plural(provisionCount, "provision est une réserve hors de vos comptes", "provisions sont des réserves hors de vos comptes")}, hors investissements et hors patrimoine.
       <button class="text-link" type="button" onclick={() => navigate("comptes")}>
         Voir les comptes <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
       </button>

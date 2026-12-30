@@ -2,8 +2,6 @@
   import { Lock, Plus, Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
-    cashAccounts,
-    defaultCashAccount,
     envelopeKindOptions,
     envelopeKindLabel,
     formatMoney,
@@ -42,12 +40,6 @@
   let name = $state(envelope?.name ?? "");
   let kind = $state<EnvelopeKind>(envelope?.kind ?? presetKind ?? "pea");
   const isProvision = $derived(kind === "provision");
-  const holderAccounts = $derived(cashAccounts(data));
-  let accountId = $state(
-    envelope?.accountId != null
-      ? String(envelope.accountId)
-      : String(defaultCashAccount(data)?.id ?? "")
-  );
   const kindOptions = $derived.by(() => {
     let options = envelopeKindOptions();
     if (editing) {
@@ -108,10 +100,6 @@
         : "Les versements doivent être un nombre positif.";
       return;
     }
-    if (isProvision && !accountId) {
-      error = "Choisissez le compte qui héberge la provision.";
-      return;
-    }
     const parsedSupports: EnvelopeSupportInput[] = [];
     if (isProvision) {
       parsedSupports.push({
@@ -146,7 +134,6 @@
         kind,
         provider: provider.trim(),
         contributions: parsedContributions,
-        accountId: isProvision ? Number(accountId) : null,
         supports: parsedSupports,
       })
     );
@@ -209,35 +196,14 @@
     </div>
 
     {#if isProvision}
-      <div class="form-grid">
-        <label class="field">
-          <span>Compte qui héberge la provision</span>
-          <select bind:value={accountId} required disabled={editing && usedCount > 0}>
-            {#if holderAccounts.length === 0}
-              <option value="" disabled>Aucun compte courant ou livret</option>
-            {/if}
-            {#each holderAccounts as account (account.id)}
-              <option value={String(account.id)}>{account.name}, {formatMoney(account.balance)}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="field">
-          <span>Montant réservé</span>
-          <span class="input-suffix"><input type="text" inputmode="decimal" required bind:value={contributions} /><span>€</span></span>
-        </label>
-      </div>
+      <label class="field">
+        <span>Montant réservé</span>
+        <span class="input-suffix"><input type="text" inputmode="decimal" required bind:value={contributions} /><span>€</span></span>
+      </label>
       <label class="field">
         <span>Précision <em>facultatif</em></span>
         <input type="text" maxlength="80" placeholder="Ex. échéance septembre" bind:value={provider} />
       </label>
-      {#if editing && usedCount > 0}
-        <p class="form-help">Le compte ne peut pas changer tant que la provision reçoit des virements ou des récurrences.</p>
-      {:else if editing}
-        <p class="form-help">Changer de compte déplace le montant réservé par un virement interne.</p>
-      {/if}
-      {#if holderAccounts.length === 0}
-        <p class="form-error">Ajoutez d’abord un compte courant, un livret ou des espèces pour créer une provision.</p>
-      {/if}
     {:else}
       <div class="form-grid">
         <label class="field">
@@ -253,10 +219,9 @@
 
     {#if isProvision}
       <p class="form-help">
-        Une provision est une somme réservée dans un compte pour une dépense future. Elle reste
-        dans le solde bancaire du compte, mais elle n’est plus disponible pour le budget. Elle ne
-        compte ni dans votre patrimoine ni dans vos investissements : c’est de la trésorerie
-        réservée.
+        Une provision est une réserve autonome, hors de vos comptes, pour une dépense future.
+        Pour la financer, faites un virement depuis le compte de votre choix. Elle ne compte ni
+        dans votre patrimoine ni dans vos investissements : c’est de la trésorerie réservée.
       </p>
     {:else}
     <section class="form-section">
@@ -335,7 +300,7 @@
         </button>
       {/if}
       <button class="btn btn--outline" type="button" onclick={closeModal}>Annuler</button>
-      <button class="btn btn--primary" type="submit" disabled={app.saving || (isProvision && !accountId)}>
+      <button class="btn btn--primary" type="submit" disabled={app.saving}>
         {editing ? "Enregistrer" : isProvision ? "Créer la provision" : "Créer l’enveloppe"}
       </button>
     </div>
