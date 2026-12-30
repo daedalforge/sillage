@@ -11,14 +11,24 @@
   import ShoppingOrder from "./ShoppingOrder.svelte";
   import ShoppingPlan from "./ShoppingPlan.svelte";
   import ShoppingProducts from "./ShoppingProducts.svelte";
+  import ShoppingRecipes from "./ShoppingRecipes.svelte";
 
-  type ShoppingTab = "overview" | "products" | "lots" | "menus" | "order" | "journal" | "plan";
+  type ShoppingTab =
+    | "overview"
+    | "products"
+    | "lots"
+    | "menus"
+    | "recipes"
+    | "order"
+    | "journal"
+    | "plan";
 
   const tabs: Array<{ id: ShoppingTab; label: string }> = [
     { id: "overview", label: "Vue d’ensemble" },
     { id: "products", label: "Produits" },
     { id: "lots", label: "Lots & prix" },
     { id: "menus", label: "Menus" },
+    { id: "recipes", label: "Recettes" },
     { id: "order", label: "Bon de commande" },
     { id: "journal", label: "Journal" },
     { id: "plan", label: "À acheter" },
@@ -118,6 +128,17 @@
       {weekStart}
       onWeekChange={(next) => (weekStart = next)}
     />
+  </div>
+
+  <div
+    class="shop-panel"
+    id="shopping-panel-recipes"
+    role="tabpanel"
+    aria-labelledby="shopping-tab-recipes"
+    tabindex="0"
+    hidden={tab !== "recipes"}
+  >
+    <ShoppingRecipes {shopping} {weekStart} />
   </div>
 
   <div

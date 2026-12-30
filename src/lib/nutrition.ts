@@ -1,4 +1,10 @@
-import type { NutritionEntry, Recipe, ShoppingProduct } from "./types";
+import type {
+  MenuMeal,
+  NutritionEntry,
+  Recipe,
+  ShoppingProduct,
+  ShoppingState,
+} from "./types";
 
 export interface MacroValues {
   energyKcal: number;
@@ -13,6 +19,16 @@ export interface RecipeNutrition {
   missing: string[];
   approximate: boolean;
 }
+
+export interface MenuDayNutrition {
+  total: MacroValues | null;
+  portions: number;
+  meals: number;
+  missing: string[];
+  approximate: boolean;
+}
+
+const MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "dinner"];
 
 type CompleteEntry = NutritionEntry & {
   energyKcal: number;
@@ -116,6 +132,56 @@ export function recipeNutrition(
       carbohydrateG: total.carbohydrateG / servings,
       fatG: total.fatG / servings,
     },
+    missing: [...missing],
+    approximate,
+  };
+}
+
+/** Additionne les macros des repas prévus ou faits d’une journée de menu. */
+export function menuDayNutrition(
+  state: ShoppingState,
+  entries: NutritionEntry[],
+  weekStart: string,
+  dayIndex: number
+): MenuDayNutrition {
+  const recipes = new Map(state.recipes.map((recipe) => [recipe.id, recipe]));
+  const total: MacroValues = { energyKcal: 0, proteinG: 0, carbohydrateG: 0, fatG: 0 };
+  const missing = new Set<string>();
+  let portions = 0;
+  let meals = 0;
+  let counted = 0;
+  let approximate = false;
+
+  for (const meal of MENU_MEALS) {
+    const slot = state.menuSlots.find(
+      (item) =>
+        item.weekStart === weekStart && item.dayIndex === dayIndex && item.meal === meal
+    );
+    if (!slot || slot.status === "skipped") continue;
+    const recipe = recipes.get(slot.recipeId);
+    if (!recipe) continue;
+
+    meals += 1;
+    const wanted =
+      slot.status === "done" && slot.portions !== null ? slot.portions : recipe.servings;
+    portions += wanted;
+
+    const nutrition = recipeNutrition(recipe, state.products, entries);
+    for (const name of nutrition.missing) missing.add(name);
+    if (!nutrition.perPortion) continue;
+
+    counted += 1;
+    total.energyKcal += nutrition.perPortion.energyKcal * wanted;
+    total.proteinG += nutrition.perPortion.proteinG * wanted;
+    total.carbohydrateG += nutrition.perPortion.carbohydrateG * wanted;
+    total.fatG += nutrition.perPortion.fatG * wanted;
+    approximate = approximate || nutrition.approximate;
+  }
+
+  return {
+    total: counted > 0 ? total : null,
+    portions,
+    meals,
     missing: [...missing],
     approximate,
   };

@@ -8,13 +8,12 @@
     Copy,
     Plus,
     RotateCcw,
-    Scale,
     Sparkles,
     TriangleExclamationPoint,
-    Users,
     X,
   } from "@lucide/svelte";
-  import { formatMoney, plural } from "../domain";
+  import { formatMoney, formatNumber, plural } from "../domain";
+  import { menuDayNutrition } from "../nutrition";
   import {
     MENU_MEALS,
     formatQuantity,
@@ -26,9 +25,6 @@
     planMenuDayConsumption,
     quantityLabel,
     recipeCost,
-    recipeCostPerPortion,
-    recipeKindLabel,
-    recipeUsageCount,
     reopenMenuSlot,
     skipMenuSlot,
     storeColor,
@@ -60,6 +56,7 @@
   const days = $derived(weekDaysFor(weekStart));
   const weekLabel = $derived(weekRangeLabel(weekStart));
   const today = $derived(app.data!.today);
+  const nutritionEntries = $derived(app.data!.nutrition);
   const currentWeek = $derived(weekStart === weekStartOf(today));
   const todayIndex = $derived(days.find((day) => day.iso === today)?.index ?? -1);
   const overdueCount = $derived.by(() => {
@@ -303,6 +300,18 @@
               <th scope="col">Midi</th>
               <th scope="col">Soir</th>
               <th scope="col" class="num">Coût</th>
+              <th scope="col" class="num shop-menu-nutrition-th">
+                <abbr title="Énergie estimée par jour (kilocalories)">kcal</abbr>
+              </th>
+              <th scope="col" class="num shop-menu-nutrition-th">
+                <abbr title="Protéines par jour (grammes)">Prot.</abbr>
+              </th>
+              <th scope="col" class="num shop-menu-nutrition-th">
+                <abbr title="Glucides par jour (grammes)">Gluc.</abbr>
+              </th>
+              <th scope="col" class="num shop-menu-nutrition-th">
+                <abbr title="Lipides par jour (grammes)">Lip.</abbr>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -313,6 +322,7 @@
               {@const breakfastRecipe = breakfastSlot ? shopping.recipes.find((item) => item.id === breakfastSlot.recipeId) : undefined}
               {@const lunchRecipe = lunchSlot ? shopping.recipes.find((item) => item.id === lunchSlot.recipeId) : undefined}
               {@const dinnerRecipe = dinnerSlot ? shopping.recipes.find((item) => item.id === dinnerSlot.recipeId) : undefined}
+              {@const dayNutrition = menuDayNutrition(shopping, nutritionEntries, weekStart, day.index)}
               <tr>
                 <td>
                   <div class="shop-menu-day">
@@ -412,11 +422,38 @@
                 <td class="num">
                   <span class="shop-menu-day-cost">{formatMoney(dayCost(day.index), 2)}</span>
                 </td>
+                <td class="num shop-menu-nutrition-cell">
+                  {#if dayNutrition.total}
+                    <span
+                      title={dayNutrition.missing.length
+                        ? `Données manquantes : ${dayNutrition.missing.join(", ")}`
+                        : undefined}
+                    >
+                      {dayNutrition.approximate || dayNutrition.missing.length > 0 ? "≈ " : ""}{formatNumber(dayNutrition.total.energyKcal, 0)}
+                    </span>
+                  {:else}
+                    <span class="shop-menu-nutrition-empty" title="Données nutritionnelles incomplètes">—</span>
+                  {/if}
+                </td>
+                <td class="num shop-menu-nutrition-cell">
+                  {dayNutrition.total ? formatNumber(dayNutrition.total.proteinG, 0) : "—"}
+                </td>
+                <td class="num shop-menu-nutrition-cell">
+                  {dayNutrition.total ? formatNumber(dayNutrition.total.carbohydrateG, 0) : "—"}
+                </td>
+                <td class="num shop-menu-nutrition-cell">
+                  {dayNutrition.total ? formatNumber(dayNutrition.total.fatG, 0) : "—"}
+                </td>
               </tr>
             {/each}
           </tbody>
         </table>
       </div>
+      <p class="form-help shop-menu-nutrition-note">
+        Nutrition estimée par jour pour les repas prévus ou faits (repas sautés exclus) :
+        énergie en kcal, protéines, glucides et lipides en grammes. « ≈ » indique une
+        estimation partielle.
+      </p>
     </section>
 
     <aside class="panel shop-card shop-menu-side" aria-label="Ce qu’il manque pour les menus">
@@ -510,62 +547,4 @@
       {/if}
     </aside>
   </div>
-
-  <section class="panel shop-list-panel" aria-labelledby="shopping-recipes-title">
-    <div class="shop-list-head">
-      <div>
-        <p class="eyebrow">Bibliothèque</p>
-        <h2 class="shop-panel-title" id="shopping-recipes-title">Recettes</h2>
-        <p class="shop-panel-sub">Le coût par portion utilise le meilleur prix connu pour chaque ingrédient.</p>
-      </div>
-      <button class="btn btn--outline btn--sm" type="button" onclick={() => openModal({ type: "shopping-recipe" })}>
-        <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter une recette
-      </button>
-    </div>
-
-    {#if shopping.recipes.length === 0}
-      <div class="empty-state">
-        <span class="empty-icon"><ChefHat size={17} strokeWidth={1.75} aria-hidden="true" /></span>
-        <strong>Aucune recette pour l’instant</strong>
-        <span>Créez une recette pour composer vos menus de la semaine.</span>
-        <button class="btn btn--primary btn--sm" type="button" onclick={() => openModal({ type: "shopping-recipe" })}>
-          <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter une recette
-        </button>
-      </div>
-    {:else}
-      <div class="shop-recipes-grid">
-        {#each shopping.recipes as recipe (recipe.id)}
-          {@const usage = recipeUsageCount(shopping, recipe.id, weekStart)}
-          <article class="shop-recipe-card">
-            <div class="shop-recipe-head">
-              <span class="shop-recipe-icon">
-                <ChefHat size={17} strokeWidth={1.75} aria-hidden="true" />
-              </span>
-              <span class="shop-pill shop-pill--muted">{recipeKindLabel(recipe.kind)}</span>
-            </div>
-            <h3>{recipe.name}</h3>
-            {#if recipe.description}
-              <p>{recipe.description}</p>
-            {/if}
-            <div class="shop-recipe-meta">
-              <span><Users size={13} strokeWidth={1.8} aria-hidden="true" />{recipe.servings} portion{recipe.servings > 1 ? "s" : ""}</span>
-              <span><Scale size={13} strokeWidth={1.8} aria-hidden="true" />{formatMoney(recipeCostPerPortion(shopping, recipe), 2)} / portion</span>
-              <span>{recipe.ingredients.length} ingrédient{recipe.ingredients.length > 1 ? "s" : ""}</span>
-            </div>
-            <div class="shop-recipe-foot">
-              <span class="shop-recipe-use">{usage ? `Dans ${usage} menu${usage > 1 ? "s" : ""}` : "Pas encore au menu"}</span>
-              <button
-                class="link-button"
-                type="button"
-                aria-label={`Voir la recette ${recipe.name}`}
-                onclick={() => openModal({ type: "shopping-recipe-detail", recipeId: recipe.id, weekStart })}
-              >
-                Voir <ChevronRight size={14} strokeWidth={1.8} aria-hidden="true" />
-              </button>
-            </div>
-          </article>
-        {/each}
-      </div>
-    {/if}
-  </section>
 </div>
