@@ -1859,6 +1859,40 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             bail!("Un produit est adapté deux fois pour le même bon de commande.");
         }
     }
+    let mut order_ids = HashSet::new();
+    for order in &shopping.orders {
+        if order.id <= 0 || !order_ids.insert(order.id) {
+            bail!("Un identifiant de bon de commande est invalide ou en double.");
+        }
+        validate_date(&order.start_date)?;
+        validate_date(&order.created_at)?;
+        if let Some(validated_at) = &order.validated_at {
+            validate_date(validated_at)?;
+        }
+        let mut line_product_ids = HashSet::new();
+        for line in &order.lines {
+            if !product_by_id.contains_key(&line.product_id) {
+                bail!("Un bon de commande référence un produit inconnu.");
+            }
+            if !line_product_ids.insert(line.product_id) {
+                bail!("Un produit figure deux fois dans le même bon de commande.");
+            }
+            if !line.quantity.is_finite() || line.quantity <= 0.0 {
+                bail!("La quantité d’une ligne de bon de commande doit être positive.");
+            }
+            if let Some(unit_price) = line.unit_price {
+                validate_finite_non_negative(
+                    unit_price,
+                    "Le prix unitaire d’une ligne de bon de commande",
+                )?;
+            }
+            if let Some(store) = &line.store {
+                if store.trim().is_empty() {
+                    bail!("L’enseigne d’une ligne de bon de commande est obligatoire.");
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -2569,6 +2603,7 @@ fn demo_shopping_state() -> ShoppingState {
         monthly_budget: 180.0,
         plan_overrides: Vec::new(),
         order_overrides: Vec::new(),
+        orders: Vec::new(),
         stock_events: Vec::new(),
     };
     seed_initial_stock_events(&mut shopping);
@@ -4712,6 +4747,96 @@ mod tests {
             included: true,
         });
         assert!(save_shopping(&mut conn, duplicate).is_err());
+    }
+
+    #[test]
+    fn shopping_orders_round_trip_and_are_validated() {
+        let mut conn = seeded_connection();
+        let mut shopping = state_of(&conn).shopping;
+        shopping.orders.push(ShoppingOrder {
+            id: 1,
+            start_date: "2026-12-26".to_string(),
+            created_at: "2026-12-26".to_string(),
+            validated_at: None,
+            lines: vec![ShoppingOrderLine {
+                product_id: 1,
+                store: Some("Carrefour Market".to_string()),
+                quantity: 0.125,
+                unit_price: Some(3.4),
+                added: false,
+            }],
+        });
+
+        let json = serde_json::to_value(&shopping).unwrap();
+        assert_eq!(json["orders"][0]["startDate"].as_str(), Some("2026-12-26"));
+        assert_eq!(json["orders"][0]["validatedAt"], serde_json::Value::Null);
+        assert_eq!(json["orders"][0]["lines"][0]["productId"].as_i64(), Some(1));
+        assert_eq!(
+            json["orders"][0]["lines"][0]["quantity"].as_f64(),
+            Some(0.125)
+        );
+        assert_eq!(
+            json["orders"][0]["lines"][0]["unitPrice"].as_f64(),
+            Some(3.4)
+        );
+        assert_eq!(
+            json["orders"][0]["lines"][0]["added"],
+            serde_json::Value::Bool(false)
+        );
+
+        save_shopping(&mut conn, shopping.clone()).unwrap();
+        let loaded = state_of(&conn).shopping;
+        let order = loaded.orders.first().unwrap();
+        assert_eq!(order.id, 1);
+        assert_eq!(order.start_date, "2026-12-26");
+        assert_eq!(order.created_at, "2026-12-26");
+        assert_eq!(order.validated_at, None);
+        let line = order.lines.first().unwrap();
+        assert_eq!(line.product_id, 1);
+        assert_eq!(line.store.as_deref(), Some("Carrefour Market"));
+        assert_eq!(line.quantity, 0.125);
+        assert_eq!(line.unit_price, Some(3.4));
+        assert!(!line.added);
+
+        let mut unknown_product = shopping.clone();
+        unknown_product.orders[0].lines[0].product_id = 999;
+        assert!(save_shopping(&mut conn, unknown_product).is_err());
+
+        let mut duplicate_line = shopping.clone();
+        duplicate_line.orders[0].lines.push(ShoppingOrderLine {
+            product_id: 1,
+            store: None,
+            quantity: 1.0,
+            unit_price: None,
+            added: true,
+        });
+        assert!(save_shopping(&mut conn, duplicate_line).is_err());
+
+        let mut zero_quantity = shopping.clone();
+        zero_quantity.orders[0].lines[0].quantity = 0.0;
+        assert!(save_shopping(&mut conn, zero_quantity).is_err());
+
+        let mut negative_price = shopping.clone();
+        negative_price.orders[0].lines[0].unit_price = Some(-1.0);
+        assert!(save_shopping(&mut conn, negative_price).is_err());
+
+        let mut empty_store = shopping.clone();
+        empty_store.orders[0].lines[0].store = Some("  ".to_string());
+        assert!(save_shopping(&mut conn, empty_store).is_err());
+
+        let mut duplicate_order = shopping.clone();
+        duplicate_order.orders.push(ShoppingOrder {
+            id: 1,
+            start_date: "2026-12-26".to_string(),
+            created_at: "2026-12-26".to_string(),
+            validated_at: None,
+            lines: Vec::new(),
+        });
+        assert!(save_shopping(&mut conn, duplicate_order).is_err());
+
+        let mut bad_date = shopping;
+        bad_date.orders[0].start_date = "26/12/2026".to_string();
+        assert!(save_shopping(&mut conn, bad_date).is_err());
     }
 
     #[test]

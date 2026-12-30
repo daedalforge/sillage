@@ -192,7 +192,7 @@ export interface ShoppingWeekDay {
 }
 
 const quantityFormatter = new Intl.NumberFormat("fr-FR", {
-  maximumFractionDigits: 2,
+  maximumFractionDigits: 3,
 });
 const needFormatter = new Intl.NumberFormat("fr-FR", {
   minimumFractionDigits: 1,
@@ -241,6 +241,7 @@ export function emptyShoppingState(): ShoppingState {
     monthlyBudget: 0,
     planOverrides: [],
     orderOverrides: [],
+    orders: [],
     stockEvents: [],
   };
 }

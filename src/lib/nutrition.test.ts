@@ -149,6 +149,7 @@ function shoppingState(
     monthlyBudget: 0,
     planOverrides: [],
     orderOverrides: [],
+    orders: [],
     stockEvents: [],
     ...overrides,
   };

@@ -103,6 +103,16 @@ describe("export du bon de commande", () => {
     expect(text).not.toContain("Total :");
   });
 
+  it("distingue un bon validé dans le texte exporté", () => {
+    const text = buildOrderText(sample, "28 décembre 2026 – 3 janvier 2027", true);
+    expect(text).toContain("7 jours · Bon validé");
+    expect(text).not.toContain("Bon non validé");
+    expect(text).toContain(
+      "Bon validé — les achats ont été enregistrés dans le stock."
+    );
+    expect(text).not.toContain("restent modifiables");
+  });
+
   it("génère un PDF valide avec accents et structure xref", () => {
     const bytes = buildOrderPdf(sample, "28 décembre 2026 – 3 janvier 2027");
     const pdf = latin1(bytes);

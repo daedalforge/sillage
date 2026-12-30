@@ -157,7 +157,10 @@
       meal={app.modal.meal}
     />
   {:else if app.modal?.type === "shopping-order-export"}
-    <ShoppingOrderExportModal startDate={app.modal.startDate} />
+    <ShoppingOrderExportModal
+      startDate={app.modal.startDate}
+      orderId={app.modal.orderId ?? null}
+    />
   {/if}
   <Toast />
 {/if}

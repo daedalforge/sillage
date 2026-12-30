@@ -329,6 +329,31 @@ pub struct ShoppingOrderOverride {
     pub included: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShoppingOrderLine {
+    pub product_id: i64,
+    #[serde(default)]
+    pub store: Option<String>,
+    pub quantity: f64,
+    #[serde(default)]
+    pub unit_price: Option<f64>,
+    #[serde(default)]
+    pub added: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShoppingOrder {
+    pub id: i64,
+    pub start_date: String,
+    pub created_at: String,
+    #[serde(default)]
+    pub validated_at: Option<String>,
+    #[serde(default)]
+    pub lines: Vec<ShoppingOrderLine>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ShoppingState {
@@ -340,6 +365,8 @@ pub struct ShoppingState {
     pub plan_overrides: Vec<ShoppingPlanOverride>,
     #[serde(default)]
     pub order_overrides: Vec<ShoppingOrderOverride>,
+    #[serde(default)]
+    pub orders: Vec<ShoppingOrder>,
     #[serde(default)]
     pub stock_events: Vec<StockEvent>,
 }

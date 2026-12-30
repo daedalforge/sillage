@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  addOrderLine,
   clearOrderOverrides,
+  createOrderFromWeek,
+  deleteOrder,
+  getOrder,
+  getOrderSummary,
   getWeeklyOrder,
   hasOrderOverrides,
   orderEndDate,
+  receiveOrder,
+  removeOrderLine,
   setOrderOverride,
+  setOrderLine,
   UNASSIGNED_STORE,
   weeklyMenuDemand,
 } from "./shoppingOrder";
@@ -73,6 +81,8 @@ function state(overrides: Partial<ShoppingState> = {}): ShoppingState {
     monthlyBudget: 0,
     planOverrides: [],
     orderOverrides: [],
+    orders: [],
+    stockEvents: [],
     ...overrides,
   } as unknown as ShoppingState;
 }
@@ -186,6 +196,16 @@ describe("bon de commande hebdomadaire", () => {
     expect(order.groups).toEqual([]);
     expect(order.total).toBe(0);
     expect(order.itemCount).toBe(0);
+  });
+
+  it("arrondit les quantités au millième supérieur", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Farine" })],
+      recipes: [recipe(1, 1, 0.3334)],
+      menuSlots: [slot("2026-12-21", 5, 1)],
+    });
+    const order = getWeeklyOrder(shopping, "2026-12-26");
+    expect(order.rows[0].need).toBe(0.334);
   });
 });
 
@@ -307,5 +327,131 @@ describe("adaptations du bon de commande", () => {
     expect(hasOrderOverrides(shopping, "2026-12-26")).toBe(false);
     expect(shopping.orderOverrides).toEqual([]);
     expect(getWeeklyOrder(shopping, "2026-12-26").rows).toHaveLength(2);
+  });
+
+  it("normalise les quantités au millième et les prix aux centimes", () => {
+    const shopping = orderState();
+    setOrderOverride(shopping, "2026-12-26", 1, {
+      quantity: 0.1234,
+      unitPrice: 1.239,
+    });
+    expect(shopping.orderOverrides[0].quantity).toBe(0.123);
+    expect(shopping.orderOverrides[0].unitPrice).toBe(1.24);
+    const order = getWeeklyOrder(shopping, "2026-12-26");
+    const cafe = order.rows.find((row) => row.product.id === 1);
+    expect(cafe?.need).toBe(0.123);
+    expect(cafe?.unitPrice).toBe(1.24);
+  });
+
+  it("crée un bon persistant depuis la proposition et libère les adaptations", () => {
+    const shopping = orderState();
+    setOrderOverride(shopping, "2026-12-26", 1, {
+      quantity: 5,
+      unitPrice: 1.5,
+    });
+    setOrderOverride(shopping, "2026-12-26", 3, {
+      store: "Biocoop",
+      quantity: 1,
+      unitPrice: 4,
+    });
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    expect(order.id).toBe(1);
+    expect(order.startDate).toBe("2026-12-26");
+    expect(order.createdAt).toBe("2026-12-26");
+    expect(order.validatedAt).toBeNull();
+    expect(order.lines.find((line) => line.productId === 1)).toMatchObject({
+      quantity: 5,
+      unitPrice: 1.5,
+      added: false,
+    });
+    expect(order.lines.find((line) => line.productId === 3)).toMatchObject({
+      store: "Biocoop",
+      quantity: 1,
+      unitPrice: 4,
+      added: true,
+    });
+    expect(shopping.orderOverrides).toEqual([]);
+    expect(getOrder(shopping, 1)?.id).toBe(1);
+
+    const second = createOrderFromWeek(shopping, "2026-12-26", "2026-12-27");
+    expect(second.id).toBe(2);
+    expect(shopping.orders).toHaveLength(2);
+  });
+
+  it("gère les lignes d'un bon persistant et leur résumé", () => {
+    const shopping = orderState();
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    const initial = getOrderSummary(shopping, order);
+    expect(initial.itemCount).toBe(2);
+    expect(initial.total).toBeCloseTo(6);
+
+    addOrderLine(shopping, order.id, {
+      productId: 3,
+      store: "Biocoop",
+      quantity: 0.3336,
+      unitPrice: 4.567,
+    });
+    const riz = order.lines.find((line) => line.productId === 3);
+    expect(riz).toMatchObject({
+      store: "Biocoop",
+      quantity: 0.334,
+      unitPrice: 4.57,
+      added: true,
+    });
+
+    setOrderLine(shopping, order.id, 1, {
+      quantity: 0.1234,
+      unitPrice: 1.239,
+    });
+    expect(order.lines.find((line) => line.productId === 1)).toMatchObject({
+      quantity: 0.123,
+      unitPrice: 1.24,
+    });
+    const adapted = getOrderSummary(shopping, order);
+    expect(adapted.itemCount).toBe(3);
+    expect(adapted.total).toBeCloseTo(0.15 + 1.53);
+
+    removeOrderLine(shopping, order.id, 2);
+    expect(order.lines.map((line) => line.productId)).not.toContain(2);
+    expect(getOrderSummary(shopping, order).itemCount).toBe(2);
+
+    deleteOrder(shopping, order.id);
+    expect(shopping.orders).toEqual([]);
+    expect(getOrder(shopping, order.id)).toBeUndefined();
+  });
+
+  it("valide un bon en créant les achats rattachés au bon", () => {
+    const shopping = orderState();
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    const eventsBefore = shopping.stockEvents.length;
+    const result = receiveOrder(shopping, order.id, "2026-12-26");
+    expect(result.ok).toBe(true);
+    expect(result.purchased).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(order.validatedAt).toBe("2026-12-26");
+    expect(order.lines).toHaveLength(2);
+    expect(shopping.stockEvents).toHaveLength(eventsBefore + 1);
+    const purchase = shopping.stockEvents[shopping.stockEvents.length - 1];
+    expect(purchase.kind).toBe("purchase");
+    expect(purchase.orderId).toBe(order.id);
+
+    const again = receiveOrder(shopping, order.id, "2026-12-26");
+    expect(again.ok).toBe(false);
+    expect(shopping.stockEvents).toHaveLength(eventsBefore + 1);
+  });
+
+  it("refuse de valider un bon sans ligne chiffrée", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Lait" })],
+      recipes: [recipe(1, 1, 2)],
+      menuSlots: [slot("2026-12-21", 5, 1)],
+    });
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    expect(order.lines).toHaveLength(1);
+    const result = receiveOrder(shopping, order.id, "2026-12-26");
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("Aucune ligne chiffrée à réceptionner.");
+    expect(order.validatedAt).toBeNull();
+    expect(shopping.stockEvents).toHaveLength(0);
   });
 });

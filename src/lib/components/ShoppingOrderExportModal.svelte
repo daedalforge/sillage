@@ -15,16 +15,25 @@
     type OrderExportFormat,
   } from "../orderExport";
   import { weekRangeLabel } from "../shopping";
-  import { getWeeklyOrder } from "../shoppingOrder";
+  import { getOrder, getOrderSummary, getWeeklyOrder } from "../shoppingOrder";
   import { app, closeModal, showError, showToast } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
 
-  let { startDate }: { startDate: string } = $props();
+  let { startDate, orderId = null }: { startDate: string; orderId?: number | null } = $props();
 
   const data = $derived(app.data!);
-  const order = $derived(getWeeklyOrder(data.shopping, startDate));
-  const rangeLabel = $derived(weekRangeLabel(startDate));
+  const savedOrder = $derived(
+    orderId === null ? undefined : getOrder(data.shopping, orderId)
+  );
+  const order = $derived(
+    savedOrder
+      ? getOrderSummary(data.shopping, savedOrder)
+      : getWeeklyOrder(data.shopping, startDate)
+  );
+  const exportStart = $derived(savedOrder?.startDate ?? startDate);
+  const rangeLabel = $derived(weekRangeLabel(exportStart));
   const hasRows = $derived(order.rows.length > 0);
+  const validated = $derived(savedOrder?.validatedAt != null);
 
   const FORMAT_OPTIONS = [
     {
@@ -46,7 +55,7 @@
 
   let format = $state<OrderExportFormat>("pdf");
   let exporting = $state(false);
-  const filename = $derived(orderExportFilename(startDate, format));
+  const filename = $derived(orderExportFilename(exportStart, format));
 
   async function exportOrder(): Promise<void> {
     if (!hasRows || exporting || app.saving) return;
@@ -56,9 +65,10 @@
     try {
       const file = await buildOrderExportFile(
         order,
-        startDate,
+        exportStart,
         rangeLabel,
-        format
+        format,
+        validated
       );
       savedPath = await api.saveOrderExport(
         file.filename,
@@ -92,7 +102,9 @@
     <header class="dialog-head">
       <div>
         <p class="eyebrow">Bon de commande</p>
-        <h2 id="shopping-order-export-title">Exporter avant validation</h2>
+        <h2 id="shopping-order-export-title">
+          {validated ? "Exporter le bon validé" : "Exporter avant validation"}
+        </h2>
       </div>
       <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
         <X size={17} strokeWidth={1.75} aria-hidden="true" />
@@ -100,8 +112,12 @@
     </header>
 
     <p class="section-sub">
-      Choisissez un format lisible sur votre téléphone. Le bon n’est pas validé :
-      toutes les lignes restent modifiables dans Sillage.
+      {#if validated}
+        Le bon est validé. Choisissez un format pour conserver ou imprimer ses lignes.
+      {:else}
+        Choisissez un format lisible sur votre téléphone. Le bon n’est pas validé :
+        toutes les lignes restent modifiables dans Sillage.
+      {/if}
     </p>
 
     <div class="order-export-summary" aria-label="Bon à exporter">

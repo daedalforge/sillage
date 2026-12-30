@@ -191,6 +191,7 @@ function state(): ShoppingState {
     monthlyBudget: 40,
     planOverrides: [],
     orderOverrides: [],
+    orders: [],
     stockEvents: [],
   };
 }
@@ -824,6 +825,7 @@ describe("shopping calendar and helpers", () => {
     const cafe = shopping.products[0];
     expect(formatQuantity(1.5)).toBe("1,5");
     expect(formatQuantity(0.05)).toBe("0,05");
+    expect(formatQuantity(0.123)).toBe("0,123");
     expect(formatNeed(1.2)).toBe("1,2");
     expect(formatNeed(2)).toBe("2,0");
     expect(pluralUnit(cafe, 1)).toBe("paquet");
@@ -859,6 +861,7 @@ describe("shopping calendar and helpers", () => {
       monthlyBudget: 0,
       planOverrides: [],
       orderOverrides: [],
+      orders: [],
       stockEvents: [],
     });
     expect(nextId(shopping.products)).toBe(7);

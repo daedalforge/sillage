@@ -12,11 +12,10 @@
     Trash,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
-  import { formatMoney, formatNumber, parseAmount, plural } from "../domain";
+  import { formatDateShort, formatMoney, formatNumber, parseAmount, plural, round2 } from "../domain";
   import {
     formatQuantity,
     pluralUnit,
-    receivePurchaseOrder,
     storeColor,
     storePrices,
     weekDaysFor,
@@ -25,19 +24,33 @@
   } from "../shopping";
   import { buildOrderText } from "../orderExport";
   import {
+    addOrderLine,
     clearOrderOverrides,
+    createOrderFromWeek,
+    deleteOrder,
+    getOrderSummary,
     getWeeklyOrder,
     hasOrderOverrides,
+    receiveOrder,
+    removeOrderLine,
+    roundQuantity,
+    setOrderLine,
     setOrderOverride,
     UNASSIGNED_STORE,
     type WeeklyOrderRow,
   } from "../shoppingOrder";
   import { app, openModal, showToast, updateShopping } from "../store.svelte";
-  import type { ShoppingOrderOverride, ShoppingState } from "../types";
+  import type {
+    ShoppingOrder,
+    ShoppingOrderOverride,
+    ShoppingState,
+  } from "../types";
 
   let { shopping, today }: { shopping: ShoppingState; today: string } = $props();
 
-  let startDate = $state(today);
+  let previewStart = $state(today);
+  let selectedOrderId = $state<number | null>(null);
+  let selectionInitialized = false;
   let validating = $state(false);
   let adding = $state(false);
   let addProductId = $state("");
@@ -45,18 +58,40 @@
   let addQuantity = $state("1");
   let addPrice = $state("");
   let addError = $state("");
-  const order = $derived(getWeeklyOrder(shopping, startDate));
-  const days = $derived(weekDaysFor(startDate));
-  const rangeLabel = $derived(weekRangeLabel(startDate));
+
+  const orders = $derived(
+    [...(shopping.orders ?? [])].sort((left, right) => right.id - left.id)
+  );
+  const selectedOrder = $derived(
+    selectedOrderId === null
+      ? null
+      : (orders.find((order) => order.id === selectedOrderId) ?? null)
+  );
+  const previewOrder = $derived(getWeeklyOrder(shopping, previewStart));
+  const order = $derived(
+    selectedOrder ? getOrderSummary(shopping, selectedOrder) : previewOrder
+  );
+  const orderStart = $derived(order.startDate);
+  const days = $derived(weekDaysFor(orderStart));
+  const rangeLabel = $derived(weekRangeLabel(orderStart));
   const firstDay = $derived(days[0]);
   const lastDay = $derived(days[6]);
-  const hasOverrides = $derived(hasOrderOverrides(shopping, startDate));
+  const orderEditable = $derived(
+    selectedOrder === null || selectedOrder.validatedAt === null
+  );
+  const orderValidated = $derived(selectedOrder?.validatedAt != null);
+  const hasOverrides = $derived(
+    selectedOrder === null && hasOrderOverrides(shopping, previewStart)
+  );
   const knownStores = $derived(
     [
       ...new Set([
         ...shopping.lots.map((lot) => lot.store),
         ...(shopping.orderOverrides ?? [])
           .map((override) => override.store)
+          .filter((store): store is string => Boolean(store)),
+        ...(shopping.orders ?? [])
+          .flatMap((saved) => saved.lines.map((line) => line.store))
           .filter((store): store is string => Boolean(store)),
       ]),
     ].sort((left, right) => left.localeCompare(right, "fr"))
@@ -81,9 +116,28 @@
     return selected?.unitPrice ?? null;
   });
 
+  $effect(() => {
+    if (selectionInitialized) return;
+    selectionInitialized = true;
+    if (orders.length > 0) selectedOrderId = orders[0].id;
+  });
+
+  function selectPreview(): void {
+    selectedOrderId = null;
+    adding = false;
+    addError = "";
+  }
+
+  function selectOrder(orderId: number): void {
+    selectedOrderId = orderId;
+    adding = false;
+    addError = "";
+  }
+
   function setStartDate(value: string): void {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-    startDate = value;
+    if (selectedOrderId !== null) return;
+    previewStart = value;
     adding = false;
     addError = "";
   }
@@ -94,6 +148,7 @@
   }
 
   function openAdd(store = ""): void {
+    if (!orderEditable) return;
     adding = true;
     addError = "";
     addStore = store;
@@ -111,46 +166,73 @@
       >
     >,
     message?: string
-  ): Promise<void> {
-    await updateShopping((next) => {
-      setOrderOverride(next, startDate, productId, patch);
+  ): Promise<boolean> {
+    const orderId = selectedOrderId;
+    return updateShopping((next) => {
+      if (orderId === null) {
+        setOrderOverride(next, previewStart, productId, patch);
+      } else {
+        const savedPatch: {
+          store?: string | null;
+          quantity?: number;
+          unitPrice?: number | null;
+        } = {};
+        if (patch.store !== undefined) savedPatch.store = patch.store;
+        if (typeof patch.quantity === "number") savedPatch.quantity = patch.quantity;
+        if (patch.unitPrice !== undefined) savedPatch.unitPrice = patch.unitPrice;
+        setOrderLine(next, orderId, productId, savedPatch);
+      }
     }, message);
   }
 
   function updateQuantity(row: WeeklyOrderRow, input: HTMLInputElement): void {
-    const value = parseAmount(input.value);
+    const parsed = parseAmount(input.value);
+    const value = parsed === null ? null : roundQuantity(parsed);
     if (value === null || value <= 0) {
       input.value = String(row.need);
       showToast("La quantité doit être un nombre positif.");
       return;
     }
+    input.value = String(value);
     void setLine(row.product.id, { quantity: value });
   }
 
   function updateUnitPrice(row: WeeklyOrderRow, input: HTMLInputElement): void {
     const raw = input.value.trim();
     if (!raw) {
+      input.value = "";
       void setLine(row.product.id, { unitPrice: null });
       return;
     }
-    const value = parseAmount(raw);
-    if (value === null || value < 0) {
+    const parsed = parseAmount(raw);
+    if (parsed === null || parsed < 0) {
       input.value = row.unitPrice === null ? "" : String(row.unitPrice);
       showToast("Le prix unitaire doit être un nombre positif.");
       return;
     }
+    const value = round2(parsed);
+    input.value = String(value);
     void setLine(row.product.id, { unitPrice: value });
   }
 
   function deleteLine(row: WeeklyOrderRow): void {
-    void setLine(
-      row.product.id,
-      { included: false },
+    const orderId = selectedOrderId;
+    if (orderId === null) {
+      void setLine(
+        row.product.id,
+        { included: false },
+        "Ligne supprimée du bon."
+      );
+      return;
+    }
+    void updateShopping(
+      (next) => removeOrderLine(next, orderId, row.product.id),
       "Ligne supprimée du bon."
     );
   }
 
   async function resetOrder(): Promise<void> {
+    if (selectedOrderId !== null) return;
     if (
       !window.confirm(
         "Revenir au bon calculé automatiquement ? Les lignes adaptées seront perdues."
@@ -159,7 +241,7 @@
       return;
     }
     const ok = await updateShopping(
-      (next) => clearOrderOverrides(next, startDate),
+      (next) => clearOrderOverrides(next, previewStart),
       "Bon réinitialisé."
     );
     if (ok) cancelAdd();
@@ -179,7 +261,9 @@
       addError = "L’enseigne est obligatoire.";
       return;
     }
-    const quantity = parseAmount(addQuantity);
+    const parsedQuantity = parseAmount(addQuantity);
+    const quantity =
+      parsedQuantity === null ? null : roundQuantity(parsedQuantity);
     if (quantity === null || quantity <= 0) {
       addError = "La quantité doit être un nombre positif.";
       return;
@@ -191,23 +275,69 @@
         addError = "Le prix unitaire doit être un nombre positif.";
         return;
       }
-      unitPrice = price;
+      unitPrice = round2(price);
     }
+    const orderId = selectedOrderId;
     const ok = await updateShopping((next) => {
-      setOrderOverride(next, startDate, product.id, {
-        store,
-        quantity,
-        unitPrice,
-        included: true,
-      });
+      if (orderId === null) {
+        setOrderOverride(next, previewStart, product.id, {
+          store,
+          quantity,
+          unitPrice,
+          included: true,
+        });
+      } else {
+        addOrderLine(next, orderId, {
+          productId: product.id,
+          store,
+          quantity,
+          unitPrice,
+          added: true,
+        });
+      }
     });
     if (!ok) return;
     showToast("Ligne ajoutée au bon.");
     cancelAdd();
   }
 
+  async function createOrder(): Promise<void> {
+    if (app.saving || validating) return;
+    let createdId = 0;
+    const ok = await updateShopping((next) => {
+      createdId = createOrderFromWeek(next, previewStart, today).id;
+    });
+    if (!ok || createdId === 0) return;
+    selectedOrderId = createdId;
+    adding = false;
+    addError = "";
+    showToast(`Bon de commande #${createdId} créé.`);
+  }
+
+  async function removeOrder(entry: ShoppingOrder): Promise<void> {
+    if (
+      !window.confirm(
+        `Supprimer le bon de commande #${entry.id} du ${weekRangeLabel(entry.startDate)} ?`
+      )
+    ) {
+      return;
+    }
+    const ok = await updateShopping(
+      (next) => deleteOrder(next, entry.id),
+      "Bon de commande supprimé."
+    );
+    if (!ok) return;
+    if (selectedOrderId === entry.id) {
+      selectedOrderId = null;
+      adding = false;
+      addError = "";
+    }
+  }
+
   async function copyOrder(): Promise<void> {
-    const text = order.rows.length ? buildOrderText(order, rangeLabel) : "";
+    const text = order.rows.length
+      ? buildOrderText(order, rangeLabel, orderValidated)
+      : "";
     if (!text) {
       showToast("Rien à commander sur cette période.");
       return;
@@ -239,7 +369,17 @@
     showToast(copied ? "Bon de commande copié." : "La copie est indisponible dans cet aperçu.");
   }
 
+  function openExport(): void {
+    openModal({
+      type: "shopping-order-export",
+      startDate: orderStart,
+      orderId: selectedOrder?.id ?? null,
+    });
+  }
+
   async function validateOrder(): Promise<void> {
+    if (!selectedOrder || selectedOrder.validatedAt !== null) return;
+    const orderId = selectedOrder.id;
     const pricedRows = order.rows.filter(
       (row) => row.unitPrice !== null && row.store && row.store !== UNASSIGNED_STORE
     );
@@ -249,7 +389,7 @@
     }
     const skipped = order.rows.length - pricedRows.length;
     const message =
-      `Valider le bon de commande du ${rangeLabel} ?\n\n` +
+      `Valider le bon de commande #${orderId} du ${rangeLabel} ?\n\n` +
       `${pricedRows.length} achat${pricedRows.length > 1 ? "s" : ""} ` +
       `sera${pricedRows.length > 1 ? "ont" : ""} enregistré${pricedRows.length > 1 ? "s" : ""} ` +
       `dans le stock sous forme d’événements.` +
@@ -263,22 +403,12 @@
     let created = 0;
     try {
       const ok = await updateShopping((next) => {
-        const result = receivePurchaseOrder(
-          next,
-          order.rows.map((row) => ({
-            productId: row.product.id,
-            store: row.store,
-            quantity: row.need,
-            unitPrice: row.unitPrice,
-          })),
-          { date: today, label: `Bon de commande ${rangeLabel}` }
-        );
+        const result = receiveOrder(next, orderId, today);
         if (!result.ok) {
           failure = result.error ?? "Un achat n’a pas pu être enregistré.";
           return;
         }
         created = result.purchased;
-        clearOrderOverrides(next, startDate);
       });
       if (!ok) return;
       if (failure) {
@@ -286,7 +416,7 @@
         return;
       }
       showToast(
-        `Bon de commande validé : ${created} achat${created > 1 ? "s" : ""} enregistré${created > 1 ? "s" : ""}.`
+        `Bon de commande #${orderId} validé : ${created} achat${created > 1 ? "s" : ""} enregistré${created > 1 ? "s" : ""}.`
       );
     } finally {
       validating = false;
@@ -294,362 +424,495 @@
   }
 </script>
 
-<div class="shop-panel shop-order-panel">
-  <section class="panel shop-card shop-order-head" aria-labelledby="shopping-order-title">
-    <div class="shop-order-head-top">
+<div class="shop-order-layout">
+  <aside class="panel shop-order-sidebar" aria-labelledby="shopping-order-list-title">
+    <div class="shop-order-sidebar-head">
       <div>
         <p class="eyebrow">Commande</p>
-        <h2 class="shop-panel-title" id="shopping-order-title">Bon de commande de la semaine</h2>
-        <p class="shop-panel-sub">
-          Un seul bon, divisé par enseigne, pour exactement 7 jours. Par défaut, la semaine glissante
-          commence aujourd’hui. Les lignes restent modifiables jusqu’à la validation.
+        <h2 class="shop-order-sidebar-title" id="shopping-order-list-title">Bons de commande</h2>
+        <p class="shop-order-sidebar-count">
+          {orders.length} {plural(orders.length, "bon", "bons")}
+          {orders.length > 1 ? "créés" : "créé"}
         </p>
       </div>
-      <div class="shop-order-tools">
-        <label class="field shop-order-date">
-          <span>Début de la période</span>
-          <span class="shop-order-input">
-            <CalendarDays size={14} strokeWidth={1.8} aria-hidden="true" />
-            <input
-              type="date"
-              data-date={startDate}
-              value={startDate}
-              required
-              aria-label="Début de la période de commande de 7 jours"
-              onchange={(event) => setStartDate(event.currentTarget.value)}
-            />
+      <button
+        class="btn btn--primary btn--sm"
+        type="button"
+        disabled={app.saving || validating}
+        aria-label={`Créer un bon de commande depuis la proposition du ${weekRangeLabel(previewStart)}`}
+        title={`Créer un bon de commande depuis la proposition du ${weekRangeLabel(previewStart)}`}
+        onclick={() => void createOrder()}
+      >
+        <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Créer
+      </button>
+    </div>
+
+    <nav class="shop-order-list" aria-label="Liste des bons de commande">
+      <div class="shop-order-list-row">
+        <button
+          class="shop-order-list-item"
+          class:is-active={selectedOrderId === null}
+          type="button"
+          aria-current={selectedOrderId === null ? "true" : undefined}
+          onclick={selectPreview}
+        >
+          <span class="shop-order-list-top">
+            <strong>Calcul auto</strong>
+            <span class="status">Aperçu</span>
           </span>
-        </label>
-        {#if addChoices.length > 0}
+          <small>{weekRangeLabel(previewStart)}</small>
+          <small>{previewOrder.itemCount} article{previewOrder.itemCount > 1 ? "s" : ""}</small>
+        </button>
+      </div>
+      {#each orders as entry (entry.id)}
+        <div class="shop-order-list-row">
           <button
-            class="btn btn--soft btn--sm"
+            class="shop-order-list-item"
+            class:is-active={selectedOrderId === entry.id}
             type="button"
-            disabled={app.saving || validating}
-            onclick={() => openAdd()}
+            aria-current={selectedOrderId === entry.id ? "true" : undefined}
+            onclick={() => selectOrder(entry.id)}
           >
-            <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter une ligne
-          </button>
-        {/if}
-        {#if hasOverrides}
-          <button
-            class="btn btn--soft btn--sm"
-            type="button"
-            disabled={app.saving || validating}
-            title="Revenir au calcul automatique"
-            onclick={() => void resetOrder()}
-          >
-            <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />Réinitialiser
-          </button>
-        {/if}
-        {#if order.rows.length > 0}
-          <button
-            class="btn btn--soft btn--sm"
-            type="button"
-            disabled={app.saving || validating}
-            onclick={() => openModal({ type: "shopping-order-export", startDate })}
-          >
-            <FileDown size={14} strokeWidth={1.8} aria-hidden="true" />Exporter
-          </button>
-          <button class="btn btn--soft btn--sm" type="button" onclick={() => void copyOrder()}>
-            <Copy size={14} strokeWidth={1.8} aria-hidden="true" />Copier le bon
-          </button>
-          <button
-            class="btn btn--primary btn--sm"
-            type="button"
-            disabled={validating}
-            onclick={() => void validateOrder()}
-          >
-            <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />Valider le bon
-          </button>
-        {/if}
-      </div>
-    </div>
-
-    <div class="shop-order-period" aria-label="Période du bon de commande">
-      <button
-        class="icon-button icon-button--tiny"
-        type="button"
-        aria-label="Période précédente de 7 jours"
-        onclick={() => setStartDate(weekShift(startDate, -1))}
-      >
-        <ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true" />
-      </button>
-      <div class="shop-order-period-copy">
-        <strong>{rangeLabel}</strong>
-        <span>{firstDay.label} → {lastDay.label} · 7 jours</span>
-      </div>
-      <button
-        class="icon-button icon-button--tiny"
-        type="button"
-        aria-label="Période suivante de 7 jours"
-        onclick={() => setStartDate(weekShift(startDate, 1))}
-      >
-        <ChevronRight size={14} strokeWidth={1.8} aria-hidden="true" />
-      </button>
-      <button class="btn btn--outline btn--sm" type="button" onclick={() => setStartDate(today)}>
-        <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />Aujourd’hui
-      </button>
-    </div>
-
-    <div class="stat-strip shop-order-stats" aria-label="Résumé du bon de commande">
-      <div class="stat">
-        <span>Total à commander</span>
-        <strong>{formatMoney(order.total, 2)}</strong>
-        <small>sur 7 jours</small>
-      </div>
-      <div class="stat">
-        <span>Produits</span>
-        <strong>{order.itemCount}</strong>
-        <small>à acheter</small>
-      </div>
-      <div class="stat">
-        <span>Enseignes</span>
-        <strong>{order.storeCount}</strong>
-        <small>dans le même bon</small>
-      </div>
-      <div class="stat">
-        <span>Sans prix connu</span>
-        <strong>{order.unpriced}</strong>
-        <small>non comptés dans le total</small>
-      </div>
-    </div>
-  </section>
-
-  {#if adding}
-    <section class="panel shop-card shop-order-add-panel" aria-label="Ajouter une ligne au bon">
-      <form
-        class="shop-order-add"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void addLine();
-        }}
-      >
-        <label class="field shop-order-add-product">
-          <span>Produit</span>
-          <select bind:value={addProductId} disabled={app.saving}>
-            {#each addChoices as product (product.id)}
-              <option value={String(product.id)}>{product.name}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="field">
-          <span>Enseigne</span>
-          <input
-            type="text"
-            list="shop-order-store-options"
-            required
-            placeholder="Ex. Carrefour Market"
-            bind:value={addStore}
-            disabled={app.saving}
-          />
-        </label>
-        <label class="field">
-          <span>Quantité</span>
-          <input
-            type="number"
-            min="0.1"
-            step="0.1"
-            value={addQuantity}
-            oninput={(event) => (addQuantity = event.currentTarget.value)}
-            disabled={app.saving}
-          />
-        </label>
-        <label class="field">
-          <span>Prix unitaire</span>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder={addSuggestedPrice === null
-              ? "—"
-              : formatNumber(addSuggestedPrice, 2)}
-            value={addPrice}
-            oninput={(event) => (addPrice = event.currentTarget.value)}
-            disabled={app.saving}
-          />
-        </label>
-        <div class="shop-order-add-actions">
-          <button
-            class="btn btn--primary btn--sm"
-            type="submit"
-            disabled={app.saving || validating}
-          >
-            <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter
-          </button>
-          <button class="btn btn--soft btn--sm" type="button" onclick={cancelAdd}>
-            Annuler
-          </button>
-        </div>
-        {#if addError}
-          <p class="form-error shop-order-add-error" role="alert">{addError}</p>
-        {/if}
-      </form>
-      <datalist id="shop-order-store-options">
-        {#each knownStores as store (store)}
-          <option value={store}></option>
-        {/each}
-      </datalist>
-    </section>
-  {/if}
-
-  {#if order.rows.length === 0}
-    <section class="panel shop-card shop-order-empty" aria-label="Bon de commande vide">
-      <div class="empty-state">
-        <span class="empty-icon"><CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" /></span>
-        <strong>Rien à commander sur ces 7 jours</strong>
-        <span>
-          Votre stock couvre les ingrédients des menus planifiés de la période. Vous pouvez
-          ajouter une ligne manuellement si besoin.
-        </span>
-      </div>
-    </section>
-  {:else}
-    <section class="panel shop-card shop-order-sheet" aria-label="Bon de commande par enseigne">
-      <div class="shop-order-sheet-head">
-        <div>
-          <p class="eyebrow">Bon de commande</p>
-          <h2 class="shop-panel-title">{rangeLabel}</h2>
-          <p class="shop-panel-sub">
-            Besoin sur 7 jours : ingrédients des repas prévus sur la période, stock actuel
-            déduit. Ajustez les quantités et les prix, ajoutez ou supprimez des lignes par
-            enseigne avant de valider.
-          </p>
-        </div>
-        <span class="status status--good">
-          <ClipboardList size={13} strokeWidth={1.8} aria-hidden="true" />7 jours
-        </span>
-      </div>
-
-      {#each order.groups as group (group.store)}
-        <section class="shop-order-store" aria-label={`Commandes pour ${group.store}`}>
-          <div class="shop-order-store-head">
-            <strong>
-              <span class="shop-store" style={`--store:${storeColor(group.store)}`}>{group.store}</span>
-            </strong>
-            <span>
-              {group.items.length} {plural(group.items.length, "article", "articles")} ·
-              {formatMoney(group.total, 2)}
-              {#if group.unpriced > 0}
-                · {group.unpriced} sans prix
+            <span class="shop-order-list-top">
+              <strong>Bon #{entry.id}</strong>
+              {#if entry.validatedAt}
+                <span class="status status--good">Validé</span>
+              {:else}
+                <span class="status">Brouillon</span>
               {/if}
             </span>
-            {#if addChoices.length > 0}
-              <button
-                class="btn btn--soft btn--sm shop-order-store-add"
-                type="button"
-                disabled={app.saving || validating}
-                aria-label={`Ajouter une ligne chez ${group.store}`}
-                onclick={() => openAdd(group.store)}
-              >
-                <Plus size={13} strokeWidth={1.8} aria-hidden="true" />Ajouter
-              </button>
-            {/if}
-          </div>
-          <div class="table-wrap shop-table-wrap">
-            <table class="shop-table shop-order-table">
-              <thead>
-                <tr>
-                  <th scope="col">Produit</th>
-                  <th scope="col" class="num">Stock</th>
-                  <th scope="col" class="num">Besoin 7 j</th>
-                  <th scope="col" class="num">À commander</th>
-                  <th scope="col" class="num">Prix unit.</th>
-                  <th scope="col" class="num">Total</th>
-                  <th scope="col"><span class="sr-only">Action</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each group.items as item (item.product.id)}
-                  <tr>
-                    <td>
-                      <div class="shop-order-product">
-                        <strong>{item.product.name}</strong>
-                        {#if item.added}
-                          <small>Ligne ajoutée</small>
-                        {/if}
-                      </div>
-                    </td>
-                    <td class="num">
-                      {formatQuantity(item.stock)} {pluralUnit(item.product, item.stock)}
-                    </td>
-                    <td class="num">
-                      {formatQuantity(item.usage)} {pluralUnit(item.product, item.usage)}
-                    </td>
-                    <td class="num">
-                      <span class="shop-order-qty">
-                        <input
-                          type="number"
-                          min="0.1"
-                          step="0.1"
-                          value={item.need}
-                          aria-label={`Quantité à commander pour ${item.product.name} chez ${group.store}`}
-                          disabled={app.saving || validating}
-                          onchange={(event) => updateQuantity(item, event.currentTarget)}
-                        />
-                        <small>{pluralUnit(item.product, item.need)}</small>
-                      </span>
-                    </td>
-                    <td class="num">
-                      <span class="shop-order-price">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={item.unitPrice ?? ""}
-                          placeholder="—"
-                          aria-label={`Prix unitaire pour ${item.product.name}`}
-                          disabled={app.saving || validating}
-                          onchange={(event) => updateUnitPrice(item, event.currentTarget)}
-                        />
-                        <small>/ {item.product.unit}</small>
-                      </span>
-                    </td>
-                    <td class="num">
-                      {#if item.unitPrice === null}
-                        <span class="shop-cell-muted">—</span>
-                      {:else}
-                        <span class="shop-plan-total">{formatMoney(item.cost, 2)}</span>
-                      {/if}
-                    </td>
-                    <td>
-                      <button
-                        class="icon-button icon-button--tiny"
-                        type="button"
-                        aria-label={`Supprimer ${item.product.name} du bon`}
-                        title="Supprimer la ligne"
-                        disabled={app.saving || validating}
-                        onclick={() => deleteLine(item)}
-                      >
-                        <Trash size={14} strokeWidth={1.8} aria-hidden="true" />
-                      </button>
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      {/each}
-
-      <footer class="shop-order-total">
-        <div>
-          <span>Total du bon</span>
-          <small>{order.itemCount} produit{order.itemCount > 1 ? "s" : ""} · {order.groups.length} enseigne{order.groups.length > 1 ? "s" : ""}</small>
+            <small>{weekRangeLabel(entry.startDate)}</small>
+            <small>
+              {entry.validatedAt
+                ? `Validé le ${formatDateShort(entry.validatedAt)}`
+                : `${entry.lines.length} article${entry.lines.length > 1 ? "s" : ""}`}
+            </small>
+          </button>
+          {#if !entry.validatedAt}
+            <button
+              class="icon-button icon-button--tiny shop-order-list-delete"
+              type="button"
+              disabled={app.saving || validating}
+              aria-label={`Supprimer le bon de commande #${entry.id}`}
+              title="Supprimer le brouillon"
+              onclick={() => void removeOrder(entry)}
+            >
+              <Trash size={14} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          {/if}
         </div>
-        <strong>{formatMoney(order.total, 2)}</strong>
-      </footer>
+      {/each}
+    </nav>
+  </aside>
 
-      {#if order.unpriced > 0}
-        <div class="shop-order-warning">
-          <TriangleExclamationPoint size={14} strokeWidth={1.8} aria-hidden="true" />
+  <div class="shop-order-main">
+    <section class="panel shop-card shop-order-head" aria-labelledby="shopping-order-title">
+      <div class="shop-order-head-top">
+        <div>
+          <p class="eyebrow">Commande</p>
+          <h2 class="shop-panel-title" id="shopping-order-title">
+            {selectedOrder ? `Bon de commande #${selectedOrder.id}` : "Bon de commande de la semaine"}
+          </h2>
+          <p class="shop-panel-sub">
+            {#if selectedOrder}
+              {#if selectedOrder.validatedAt}
+                Bon validé le {formatDateShort(selectedOrder.validatedAt)} : les achats ont été
+                enregistrés dans le stock.
+              {:else}
+                Brouillon enregistré le {formatDateShort(selectedOrder.createdAt)}. Les lignes
+                restent modifiables jusqu’à la validation.
+              {/if}
+            {:else}
+              Un seul bon, divisé par enseigne, pour exactement 7 jours. Par défaut, la semaine
+              glissante commence aujourd’hui. Créez-le pour le conserver et le modifier.
+            {/if}
+          </p>
+        </div>
+        <div class="shop-order-tools">
+          {#if selectedOrder === null}
+            <label class="field shop-order-date">
+              <span>Début de la période</span>
+              <span class="shop-order-input">
+                <CalendarDays size={14} strokeWidth={1.8} aria-hidden="true" />
+                <input
+                  type="date"
+                  data-date={previewStart}
+                  value={previewStart}
+                  required
+                  aria-label="Début de la période de commande de 7 jours"
+                  onchange={(event) => setStartDate(event.currentTarget.value)}
+                />
+              </span>
+            </label>
+          {/if}
+          {#if orderEditable && addChoices.length > 0}
+            <button
+              class="btn btn--soft btn--sm"
+              type="button"
+              disabled={app.saving || validating}
+              onclick={() => openAdd()}
+            >
+              <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter une ligne
+            </button>
+          {/if}
+          {#if hasOverrides}
+            <button
+              class="btn btn--soft btn--sm"
+              type="button"
+              disabled={app.saving || validating}
+              title="Revenir au calcul automatique"
+              onclick={() => void resetOrder()}
+            >
+              <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />Réinitialiser
+            </button>
+          {/if}
+          {#if order.rows.length > 0}
+            <button
+              class="btn btn--soft btn--sm"
+              type="button"
+              disabled={app.saving || validating}
+              onclick={openExport}
+            >
+              <FileDown size={14} strokeWidth={1.8} aria-hidden="true" />Exporter
+            </button>
+            <button class="btn btn--soft btn--sm" type="button" onclick={() => void copyOrder()}>
+              <Copy size={14} strokeWidth={1.8} aria-hidden="true" />Copier le bon
+            </button>
+          {/if}
+          {#if selectedOrder && selectedOrder.validatedAt === null && order.rows.length > 0}
+            <button
+              class="btn btn--primary btn--sm"
+              type="button"
+              disabled={validating}
+              onclick={() => void validateOrder()}
+            >
+              <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />Valider le bon
+            </button>
+          {/if}
+        </div>
+      </div>
+
+      <div class="shop-order-period" aria-label="Période du bon de commande">
+        {#if selectedOrder}
+          <div class="shop-order-period-copy">
+            <strong>{rangeLabel}</strong>
+            <span>{firstDay.label} → {lastDay.label} · 7 jours</span>
+          </div>
+          <span class:status--good={selectedOrder.validatedAt !== null} class="status">
+            {selectedOrder.validatedAt
+              ? `Validé le ${formatDateShort(selectedOrder.validatedAt)}`
+              : "Brouillon"}
+          </span>
+        {:else}
+          <button
+            class="icon-button icon-button--tiny"
+            type="button"
+            aria-label="Période précédente de 7 jours"
+            onclick={() => setStartDate(weekShift(previewStart, -1))}
+          >
+            <ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+          <div class="shop-order-period-copy">
+            <strong>{rangeLabel}</strong>
+            <span>{firstDay.label} → {lastDay.label} · 7 jours</span>
+          </div>
+          <button
+            class="icon-button icon-button--tiny"
+            type="button"
+            aria-label="Période suivante de 7 jours"
+            onclick={() => setStartDate(weekShift(previewStart, 1))}
+          >
+            <ChevronRight size={14} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+          <button class="btn btn--outline btn--sm" type="button" onclick={() => setStartDate(today)}>
+            <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />Aujourd’hui
+          </button>
+        {/if}
+      </div>
+
+      <div class="stat-strip shop-order-stats" aria-label="Résumé du bon de commande">
+        <div class="stat">
+          <span>Total à commander</span>
+          <strong>{formatMoney(order.total, 2)}</strong>
+          <small>sur 7 jours</small>
+        </div>
+        <div class="stat">
+          <span>Produits</span>
+          <strong>{order.itemCount}</strong>
+          <small>à acheter</small>
+        </div>
+        <div class="stat">
+          <span>Enseignes</span>
+          <strong>{order.storeCount}</strong>
+          <small>dans le même bon</small>
+        </div>
+        <div class="stat">
+          <span>Sans prix connu</span>
+          <strong>{order.unpriced}</strong>
+          <small>non comptés dans le total</small>
+        </div>
+      </div>
+    </section>
+
+    {#if adding}
+      <section class="panel shop-card shop-order-add-panel" aria-label="Ajouter une ligne au bon">
+        <form
+          class="shop-order-add"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void addLine();
+          }}
+        >
+          <label class="field shop-order-add-product">
+            <span>Produit</span>
+            <select bind:value={addProductId} disabled={app.saving}>
+              {#each addChoices as product (product.id)}
+                <option value={String(product.id)}>{product.name}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="field">
+            <span>Enseigne</span>
+            <input
+              type="text"
+              list="shop-order-store-options"
+              required
+              placeholder="Ex. Carrefour Market"
+              bind:value={addStore}
+              disabled={app.saving}
+            />
+          </label>
+          <label class="field">
+            <span>Quantité</span>
+            <input
+              type="number"
+              min="0.001"
+              step="0.001"
+              value={addQuantity}
+              oninput={(event) => (addQuantity = event.currentTarget.value)}
+              disabled={app.saving}
+            />
+          </label>
+          <label class="field">
+            <span>Prix unitaire</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder={addSuggestedPrice === null
+                ? "—"
+                : formatNumber(addSuggestedPrice, 2)}
+              value={addPrice}
+              oninput={(event) => (addPrice = event.currentTarget.value)}
+              disabled={app.saving}
+            />
+          </label>
+          <div class="shop-order-add-actions">
+            <button
+              class="btn btn--primary btn--sm"
+              type="submit"
+              disabled={app.saving || validating}
+            >
+              <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter
+            </button>
+            <button class="btn btn--soft btn--sm" type="button" onclick={cancelAdd}>
+              Annuler
+            </button>
+          </div>
+          {#if addError}
+            <p class="form-error shop-order-add-error" role="alert">{addError}</p>
+          {/if}
+        </form>
+        <datalist id="shop-order-store-options">
+          {#each knownStores as store (store)}
+            <option value={store}></option>
+          {/each}
+        </datalist>
+      </section>
+    {/if}
+
+    {#if order.rows.length === 0}
+      <section class="panel shop-card shop-order-empty" aria-label="Bon de commande vide">
+        <div class="empty-state">
+          <span class="empty-icon"><CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" /></span>
+          <strong>{selectedOrder ? "Ce bon ne contient aucune ligne" : "Rien à commander sur ces 7 jours"}</strong>
           <span>
-            {order.unpriced} ligne{order.unpriced > 1 ? "s" : ""} sans prix connu
-            {order.unpriced > 1 ? "ne sont pas comptées" : "n’est pas comptée"} dans le total et
-            {order.unpriced > 1 ? "ne seront pas réceptionnées" : "ne sera pas réceptionnée"} à la
-            validation. Renseignez un prix ou supprimez la ligne.
+            {#if selectedOrder}
+              Ajoutez une ligne manuellement pour compléter ce bon de commande.
+            {:else}
+              Votre stock couvre les ingrédients des menus planifiés de la période. Vous pouvez
+              ajouter une ligne manuellement si besoin.
+            {/if}
           </span>
         </div>
-      {/if}
-    </section>
-  {/if}
+      </section>
+    {:else}
+      <section class="panel shop-card shop-order-sheet" aria-label="Bon de commande par enseigne">
+        <div class="shop-order-sheet-head">
+          <div>
+            <p class="eyebrow">Bon de commande</p>
+            <h2 class="shop-panel-title">{rangeLabel}</h2>
+            <p class="shop-panel-sub">
+              {#if selectedOrder?.validatedAt}
+                Commandes validées pour la période : les quantités et les prix ne sont plus
+                modifiables.
+              {:else}
+                Besoin sur 7 jours : ingrédients des repas prévus sur la période, stock actuel
+                déduit. Ajustez les quantités et les prix, ajoutez ou supprimez des lignes par
+                enseigne avant de valider.
+              {/if}
+            </p>
+          </div>
+          <span class:status--good={selectedOrder?.validatedAt != null} class="status">
+            <ClipboardList size={13} strokeWidth={1.8} aria-hidden="true" />
+            {#if selectedOrder?.validatedAt}
+              Validé
+            {:else if selectedOrder}
+              Brouillon
+            {:else}
+              7 jours
+            {/if}
+          </span>
+        </div>
+
+        {#each order.groups as group (group.store)}
+          <section class="shop-order-store" aria-label={`Commandes pour ${group.store}`}>
+            <div class="shop-order-store-head">
+              <strong>
+                <span class="shop-store" style={`--store:${storeColor(group.store)}`}>{group.store}</span>
+              </strong>
+              <span>
+                {group.items.length} {plural(group.items.length, "article", "articles")} ·
+                {formatMoney(group.total, 2)}
+                {#if group.unpriced > 0}
+                  · {group.unpriced} sans prix
+                {/if}
+              </span>
+              {#if orderEditable && addChoices.length > 0}
+                <button
+                  class="btn btn--soft btn--sm shop-order-store-add"
+                  type="button"
+                  disabled={app.saving || validating}
+                  aria-label={`Ajouter une ligne chez ${group.store}`}
+                  onclick={() => openAdd(group.store)}
+                >
+                  <Plus size={13} strokeWidth={1.8} aria-hidden="true" />Ajouter
+                </button>
+              {/if}
+            </div>
+            <div class="table-wrap shop-table-wrap">
+              <table class="shop-table shop-order-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Produit</th>
+                    <th scope="col" class="num">Stock</th>
+                    <th scope="col" class="num">Besoin 7 j</th>
+                    <th scope="col" class="num">À commander</th>
+                    <th scope="col" class="num">Prix unit.</th>
+                    <th scope="col" class="num">Total</th>
+                    <th scope="col"><span class="sr-only">Action</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each group.items as item (item.product.id)}
+                    <tr>
+                      <td>
+                        <div class="shop-order-product">
+                          <strong>{item.product.name}</strong>
+                          {#if item.added}
+                            <small>Ligne ajoutée</small>
+                          {/if}
+                        </div>
+                      </td>
+                      <td class="num">
+                        {formatQuantity(item.stock)} {pluralUnit(item.product, item.stock)}
+                      </td>
+                      <td class="num">
+                        {formatQuantity(item.usage)} {pluralUnit(item.product, item.usage)}
+                      </td>
+                      <td class="num">
+                        <span class="shop-order-qty">
+                          <input
+                            type="number"
+                            min="0.001"
+                            step="0.001"
+                            value={item.need}
+                            aria-label={`Quantité à commander pour ${item.product.name} chez ${group.store}`}
+                            disabled={!orderEditable || app.saving || validating}
+                            onchange={(event) => updateQuantity(item, event.currentTarget)}
+                          />
+                          <small>{pluralUnit(item.product, item.need)}</small>
+                        </span>
+                      </td>
+                      <td class="num">
+                        <span class="shop-order-price">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.unitPrice ?? ""}
+                            placeholder="—"
+                            aria-label={`Prix unitaire pour ${item.product.name}`}
+                            disabled={!orderEditable || app.saving || validating}
+                            onchange={(event) => updateUnitPrice(item, event.currentTarget)}
+                          />
+                          <small>/ {item.product.unit}</small>
+                        </span>
+                      </td>
+                      <td class="num">
+                        {#if item.unitPrice === null}
+                          <span class="shop-cell-muted">—</span>
+                        {:else}
+                          <span class="shop-plan-total">{formatMoney(item.cost, 2)}</span>
+                        {/if}
+                      </td>
+                      <td>
+                        {#if orderEditable}
+                          <button
+                            class="icon-button icon-button--tiny"
+                            type="button"
+                            aria-label={`Supprimer ${item.product.name} du bon`}
+                            title="Supprimer la ligne"
+                            disabled={app.saving || validating}
+                            onclick={() => deleteLine(item)}
+                          >
+                            <Trash size={14} strokeWidth={1.8} aria-hidden="true" />
+                          </button>
+                        {/if}
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        {/each}
+
+        <footer class="shop-order-total">
+          <div>
+            <span>Total du bon</span>
+            <small>{order.itemCount} produit{order.itemCount > 1 ? "s" : ""} · {order.groups.length} enseigne{order.groups.length > 1 ? "s" : ""}</small>
+          </div>
+          <strong>{formatMoney(order.total, 2)}</strong>
+        </footer>
+
+        {#if order.unpriced > 0}
+          <div class="shop-order-warning">
+            <TriangleExclamationPoint size={14} strokeWidth={1.8} aria-hidden="true" />
+            <span>
+              {order.unpriced} ligne{order.unpriced > 1 ? "s" : ""} sans prix connu
+              {#if selectedOrder?.validatedAt}
+                {order.unpriced > 1 ? "n’ont pas été réceptionnées" : "n’a pas été réceptionnée"}
+                lors de la validation.
+              {:else}
+                {order.unpriced > 1 ? "ne sont pas comptées" : "n’est pas comptée"} dans le total et
+                {order.unpriced > 1 ? "ne seront pas réceptionnées" : "ne sera pas réceptionnée"} à la
+                validation. Renseignez un prix ou supprimez la ligne.
+              {/if}
+            </span>
+          </div>
+        {/if}
+      </section>
+    {/if}
+  </div>
 </div>

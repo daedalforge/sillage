@@ -56,9 +56,14 @@ function groupSummaryLabel(group: WeeklyOrderStoreGroup): string {
 
 export function buildOrderText(
   order: WeeklyOrderSummary,
-  rangeLabel: string
+  rangeLabel: string,
+  validated = false
 ): string {
-  const lines = [`Bon de commande — ${rangeLabel}`, "7 jours · Bon non validé", ""];
+  const lines = [
+    `Bon de commande — ${rangeLabel}`,
+    validated ? "7 jours · Bon validé" : "7 jours · Bon non validé",
+    "",
+  ];
 
   if (order.rows.length === 0) {
     lines.push("Aucun article à commander sur cette période.");
@@ -86,7 +91,11 @@ export function buildOrderText(
     }
   }
 
-  lines.push("Les lignes restent modifiables dans Sillage jusqu’à la validation.");
+  lines.push(
+    validated
+      ? "Bon validé — les achats ont été enregistrés dans le stock."
+      : "Les lignes restent modifiables dans Sillage jusqu’à la validation."
+  );
   return lines.join("\n");
 }
 
@@ -232,7 +241,10 @@ class PdfBuilder {
   private current: string[] = [];
   private y = 0;
 
-  constructor(private readonly rangeLabel: string) {}
+  constructor(
+    private readonly rangeLabel: string,
+    private readonly validated = false
+  ) {}
 
   private startPage(): void {
     this.current = [];
@@ -367,7 +379,7 @@ class PdfBuilder {
     this.y -= 24;
     this.text(this.rangeLabel, 11);
     this.y -= 17;
-    this.text("7 jours · Bon non validé", 9.5);
+    this.text(this.validated ? "7 jours · Bon validé" : "7 jours · Bon non validé", 9.5);
     this.y -= 26;
 
     if (order.rows.length === 0) {
@@ -424,7 +436,9 @@ class PdfBuilder {
       }
     }
 
-    const footer = `Bon non validé — les lignes restent modifiables dans Sillage jusqu’à la validation.`;
+    const footer = this.validated
+      ? "Bon validé — les achats ont été enregistrés dans le stock."
+      : "Bon non validé — les lignes restent modifiables dans Sillage jusqu’à la validation.";
     const pageCount = this.pages.length;
     for (let index = 0; index < pageCount; index += 1) {
       const page = this.pages[index];
@@ -503,9 +517,10 @@ class PdfBuilder {
 
 export function buildOrderPdf(
   order: WeeklyOrderSummary,
-  rangeLabel: string
+  rangeLabel: string,
+  validated = false
 ): Uint8Array {
-  return new PdfBuilder(rangeLabel).build(order);
+  return new PdfBuilder(rangeLabel, validated).build(order);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -514,9 +529,10 @@ export function buildOrderPdf(
 
 export async function buildOrderPng(
   order: WeeklyOrderSummary,
-  rangeLabel: string
+  rangeLabel: string,
+  validated = false
 ): Promise<Uint8Array> {
-  return renderOrderPng(order, rangeLabel);
+  return renderOrderPng(order, rangeLabel, validated);
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -535,25 +551,31 @@ export async function buildOrderExportFile(
   order: WeeklyOrderSummary,
   startDate: string,
   rangeLabel: string,
-  format: OrderExportFormat
+  format: OrderExportFormat,
+  validated = false
 ): Promise<OrderExportFile> {
   const filename = orderExportFilename(startDate, format);
   const mime = MIME_TYPES[format];
   if (format === "pdf") {
-    return { format, filename, mime, bytes: buildOrderPdf(order, rangeLabel) };
+    return {
+      format,
+      filename,
+      mime,
+      bytes: buildOrderPdf(order, rangeLabel, validated),
+    };
   }
   if (format === "png") {
     return {
       format,
       filename,
       mime,
-      bytes: await buildOrderPng(order, rangeLabel),
+      bytes: await buildOrderPng(order, rangeLabel, validated),
     };
   }
   return {
     format,
     filename,
     mime,
-    bytes: new TextEncoder().encode(buildOrderText(order, rangeLabel)),
+    bytes: new TextEncoder().encode(buildOrderText(order, rangeLabel, validated)),
   };
 }

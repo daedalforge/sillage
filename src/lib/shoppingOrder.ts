@@ -1,12 +1,17 @@
 import { addDaysIso, round2 } from "./domain";
 import {
   plannedMenuDemand,
+  receivePurchaseOrder,
   stockOf,
   storePrices,
+  weekRangeLabel,
+  type PurchaseOrderReceiptResult,
   type StorePrice,
 } from "./shopping";
 import type {
+  ShoppingOrder,
   ShoppingOrderOverride,
+  ShoppingOrderLine,
   ShoppingProduct,
   ShoppingState,
 } from "./types";
@@ -19,7 +24,7 @@ export interface WeeklyOrderRow {
   stock: number;
   /** Ingrédients des repas prévus sur les dates exactes de la période. */
   usage: number;
-  /** Quantité à commander, arrondie au dixième supérieur. */
+  /** Quantité à commander, arrondie au millième supérieur. */
   need: number;
   store: string | null;
   unitPrice: number | null;
@@ -51,9 +56,21 @@ export function orderEndDate(startDate: string): string {
   return addDaysIso(startDate, ORDER_DAYS - 1);
 }
 
+/** Arrondit une quantité au millième (précision du gramme pour des kilos). */
+export function roundQuantity(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const rounded = Math.round((value + Number.EPSILON) * 1000) / 1000;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
 function preciseNeed(raw: number): number {
   if (raw <= 1e-9) return 0;
-  return Math.ceil(raw * 10 - 1e-9) / 10;
+  return Math.ceil(raw * 1000 - 1e-9) / 1000;
+}
+
+function normalizedStore(store: string | null | undefined): string | null {
+  const clean = store?.trim();
+  return clean ? clean : null;
 }
 
 export function orderOverrideFor(
@@ -88,7 +105,11 @@ export function setOrderOverride(
     };
     state.orderOverrides.push(override);
   }
-  Object.assign(override, patch);
+  const next = { ...patch };
+  if (typeof next.quantity === "number") next.quantity = roundQuantity(next.quantity);
+  if (typeof next.unitPrice === "number") next.unitPrice = round2(next.unitPrice);
+  if (next.store !== undefined) next.store = normalizedStore(next.store);
+  Object.assign(override, next);
 }
 
 export function clearOrderOverrides(
@@ -122,72 +143,11 @@ export function weeklyMenuDemand(
   return plannedMenuDemand(state, startDate, endDate);
 }
 
-export function getWeeklyOrder(
-  state: ShoppingState,
-  startDate: string
+function summarizeOrder(
+  startDate: string,
+  endDate: string,
+  rows: WeeklyOrderRow[]
 ): WeeklyOrderSummary {
-  const endDate = orderEndDate(startDate);
-  const menuDemand = weeklyMenuDemand(state, startDate, endDate);
-  const rows: WeeklyOrderRow[] = [];
-  const overrides = new Map(
-    (state.orderOverrides ?? [])
-      .filter((override) => override.startDate === startDate)
-      .map((override) => [override.productId, override])
-  );
-
-  for (const product of state.products) {
-    const stock = stockOf(state, product.id);
-    const usage = menuDemand.get(product.id) ?? 0;
-    const autoNeed = preciseNeed(usage - stock);
-    const override = overrides.get(product.id);
-    if (override?.included === false) continue;
-
-    let need = autoNeed;
-    let added = false;
-    if (autoNeed > 0) {
-      if (override?.quantity !== null && override?.quantity !== undefined) {
-        need = override.quantity;
-      }
-    } else {
-      if (
-        override?.quantity === null ||
-        override?.quantity === undefined ||
-        override.quantity <= 0
-      ) {
-        continue;
-      }
-      need = override.quantity;
-      added = true;
-    }
-    if (need <= 0) continue;
-
-    const prices = storePrices(state, product.id);
-    const best = prices[0] ?? null;
-    const overrideStore = override?.store?.trim() || null;
-    const store = overrideStore ?? (best ? best.store : null);
-    const selectedPrice = store
-      ? prices.find((entry) => entry.store === store)
-      : undefined;
-    const defaultPrice =
-      selectedPrice?.unitPrice ??
-      (!overrideStore ? (best?.unitPrice ?? null) : null);
-    const unitPrice =
-      override?.unitPrice !== null && override?.unitPrice !== undefined
-        ? override.unitPrice
-        : defaultPrice;
-    rows.push({
-      product,
-      stock,
-      usage,
-      need,
-      store,
-      unitPrice,
-      prices,
-      cost: unitPrice === null ? 0 : round2(need * unitPrice),
-      added,
-    });
-  }
-
   rows.sort(
     (left, right) =>
       right.cost - left.cost ||
@@ -230,4 +190,254 @@ export function getWeeklyOrder(
     storeCount: groups.length,
     unpriced: rows.filter((row) => row.unitPrice === null).length,
   };
+}
+
+export function getWeeklyOrder(
+  state: ShoppingState,
+  startDate: string
+): WeeklyOrderSummary {
+  const endDate = orderEndDate(startDate);
+  const menuDemand = weeklyMenuDemand(state, startDate, endDate);
+  const rows: WeeklyOrderRow[] = [];
+  const overrides = new Map(
+    (state.orderOverrides ?? [])
+      .filter((override) => override.startDate === startDate)
+      .map((override) => [override.productId, override])
+  );
+
+  for (const product of state.products) {
+    const stock = stockOf(state, product.id);
+    const usage = menuDemand.get(product.id) ?? 0;
+    const autoNeed = preciseNeed(usage - stock);
+    const override = overrides.get(product.id);
+    if (override?.included === false) continue;
+
+    let need = autoNeed;
+    let added = false;
+    if (autoNeed > 0) {
+      if (override?.quantity !== null && override?.quantity !== undefined) {
+        need = roundQuantity(override.quantity);
+      }
+    } else {
+      if (
+        override?.quantity === null ||
+        override?.quantity === undefined ||
+        override.quantity <= 0
+      ) {
+        continue;
+      }
+      need = roundQuantity(override.quantity);
+      added = true;
+    }
+    if (need <= 0) continue;
+
+    const prices = storePrices(state, product.id);
+    const best = prices[0] ?? null;
+    const overrideStore = normalizedStore(override?.store);
+    const store = overrideStore ?? (best ? best.store : null);
+    const selectedPrice = store
+      ? prices.find((entry) => entry.store === store)
+      : undefined;
+    const rawDefaultPrice =
+      selectedPrice?.unitPrice ??
+      (!overrideStore ? (best?.unitPrice ?? null) : null);
+    const defaultPrice = rawDefaultPrice === null ? null : round2(rawDefaultPrice);
+    const unitPrice =
+      override?.unitPrice !== null && override?.unitPrice !== undefined
+        ? round2(override.unitPrice)
+        : defaultPrice;
+    rows.push({
+      product,
+      stock,
+      usage,
+      need,
+      store,
+      unitPrice,
+      prices,
+      cost: unitPrice === null ? 0 : round2(need * unitPrice),
+      added,
+    });
+  }
+
+  return summarizeOrder(startDate, endDate, rows);
+}
+
+export function getOrder(
+  state: ShoppingState,
+  orderId: number
+): ShoppingOrder | undefined {
+  return (state.orders ?? []).find((order) => order.id === orderId);
+}
+
+export function getOrderSummary(
+  state: ShoppingState,
+  order: ShoppingOrder
+): WeeklyOrderSummary {
+  const endDate = orderEndDate(order.startDate);
+  const menuDemand = weeklyMenuDemand(state, order.startDate, endDate);
+  const rows: WeeklyOrderRow[] = [];
+  for (const line of order.lines ?? []) {
+    const product = state.products.find(
+      (entry) => entry.id === line.productId
+    );
+    if (!product) continue;
+    const need = roundQuantity(line.quantity);
+    if (need <= 0) continue;
+    const store = normalizedStore(line.store);
+    const unitPrice =
+      line.unitPrice === null || line.unitPrice === undefined
+        ? null
+        : round2(line.unitPrice);
+    rows.push({
+      product,
+      stock: stockOf(state, product.id),
+      usage: menuDemand.get(product.id) ?? 0,
+      need,
+      store,
+      unitPrice,
+      prices: storePrices(state, product.id),
+      cost: unitPrice === null ? 0 : round2(need * unitPrice),
+      added: Boolean(line.added),
+    });
+  }
+  return summarizeOrder(order.startDate, endDate, rows);
+}
+
+/**
+ * Enregistre la proposition calculée pour la période comme un vrai bon de
+ * commande, puis libère les adaptations de la proposition.
+ */
+export function createOrderFromWeek(
+  state: ShoppingState,
+  startDate: string,
+  today: string
+): ShoppingOrder {
+  const weekly = getWeeklyOrder(state, startDate);
+  if (!state.orders) state.orders = [];
+  const id = state.orders.reduce((max, order) => Math.max(max, order.id), 0) + 1;
+  const order: ShoppingOrder = {
+    id,
+    startDate,
+    createdAt: today,
+    validatedAt: null,
+    lines: weekly.rows.map((row) => ({
+      productId: row.product.id,
+      store: row.store,
+      quantity: roundQuantity(row.need),
+      unitPrice: row.unitPrice === null ? null : round2(row.unitPrice),
+      added: row.added,
+    })),
+  };
+  state.orders.push(order);
+  clearOrderOverrides(state, startDate);
+  return order;
+}
+
+export function deleteOrder(state: ShoppingState, orderId: number): void {
+  state.orders = (state.orders ?? []).filter((order) => order.id !== orderId);
+}
+
+export function setOrderLine(
+  state: ShoppingState,
+  orderId: number,
+  productId: number,
+  patch: Partial<Pick<ShoppingOrderLine, "store" | "quantity" | "unitPrice">>
+): void {
+  const order = getOrder(state, orderId);
+  const line = order?.lines.find((entry) => entry.productId === productId);
+  if (!line) return;
+  const next = { ...patch };
+  if (typeof next.quantity === "number") next.quantity = roundQuantity(next.quantity);
+  if (typeof next.unitPrice === "number") next.unitPrice = round2(next.unitPrice);
+  if (next.store !== undefined) next.store = normalizedStore(next.store);
+  Object.assign(line, next);
+}
+
+export function addOrderLine(
+  state: ShoppingState,
+  orderId: number,
+  input: {
+    productId: number;
+    store: string | null;
+    quantity: number;
+    unitPrice: number | null;
+    added?: boolean;
+  }
+): void {
+  const order = getOrder(state, orderId);
+  if (!order) return;
+  const normalized = {
+    store: normalizedStore(input.store),
+    quantity: roundQuantity(input.quantity),
+    unitPrice: input.unitPrice === null ? null : round2(input.unitPrice),
+  };
+  const existing = order.lines.find((line) => line.productId === input.productId);
+  if (existing) {
+    Object.assign(existing, normalized);
+    return;
+  }
+  order.lines.push({
+    productId: input.productId,
+    ...normalized,
+    added: input.added ?? true,
+  });
+}
+
+export function removeOrderLine(
+  state: ShoppingState,
+  orderId: number,
+  productId: number
+): void {
+  const order = getOrder(state, orderId);
+  if (!order) return;
+  order.lines = order.lines.filter((line) => line.productId !== productId);
+}
+
+export function receiveOrder(
+  state: ShoppingState,
+  orderId: number,
+  date: string
+): PurchaseOrderReceiptResult {
+  const order = getOrder(state, orderId);
+  if (!order) {
+    return {
+      ok: false,
+      error: "Le bon de commande est introuvable.",
+      purchased: 0,
+      skipped: 0,
+      events: [],
+    };
+  }
+  if (order.validatedAt !== null && order.validatedAt !== undefined) {
+    return {
+      ok: false,
+      error: "Ce bon de commande est déjà validé.",
+      purchased: 0,
+      skipped: 0,
+      events: [],
+    };
+  }
+  const result = receivePurchaseOrder(
+    state,
+    (order.lines ?? []).map((line) => ({
+      productId: line.productId,
+      store: line.store,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+    })),
+    {
+      date,
+      label: `Achat du ${weekRangeLabel(order.startDate)}`,
+      orderId: order.id,
+    }
+  );
+  if (result.ok && result.purchased === 0) {
+    return {
+      ...result,
+      ok: false,
+      error: "Aucune ligne chiffrée à réceptionner.",
+    };
+  }
+  if (result.ok) order.validatedAt = date;
+  return result;
 }

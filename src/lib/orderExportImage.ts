@@ -96,7 +96,8 @@ function wrapText(
 export function layoutOrderPng(
   order: WeeklyOrderSummary,
   rangeLabel: string,
-  measure: MeasureText
+  measure: MeasureText,
+  validated = false
 ): OrderPngLayout {
   const operations: Operation[] = [];
   const right = WIDTH - PADDING;
@@ -161,7 +162,14 @@ export function layoutOrderPng(
   y += 40;
   text(rangeLabel, PADDING, y + 20, 18, 500);
   y += 28;
-  text("7 jours · Bon non validé", PADDING, y + 16, 14, 400, MUTED);
+  text(
+    validated ? "7 jours · Bon validé" : "7 jours · Bon non validé",
+    PADDING,
+    y + 16,
+    14,
+    400,
+    MUTED
+  );
   y += 34;
 
   if (order.rows.length === 0) {
@@ -268,8 +276,9 @@ export function layoutOrderPng(
   y += 10;
   line(y);
   y += 16;
-  const footer =
-    "Bon non validé — les lignes restent modifiables dans Sillage jusqu’à la validation.";
+  const footer = validated
+    ? "Bon validé — les achats ont été enregistrés dans le stock."
+    : "Bon non validé — les lignes restent modifiables dans Sillage jusqu’à la validation.";
   const footerLines = wrapText(footer, 13, 500, fullWidth, measure);
   for (const entry of footerLines) {
     text(entry, PADDING, y + 14, 13, 500, MUTED);
@@ -282,7 +291,8 @@ export function layoutOrderPng(
 
 export async function renderOrderPng(
   order: WeeklyOrderSummary,
-  rangeLabel: string
+  rangeLabel: string,
+  validated = false
 ): Promise<Uint8Array> {
   if (typeof document === "undefined") {
     throw new Error("L’export image nécessite un navigateur.");
@@ -297,7 +307,7 @@ export async function renderOrderPng(
     measureContext.font = `${weight} ${size}px ${FONT_STACK}`;
     return measureContext.measureText(value).width;
   };
-  const layout = layoutOrderPng(order, rangeLabel, measure);
+  const layout = layoutOrderPng(order, rangeLabel, measure, validated);
 
   canvas.width = layout.width * SCALE;
   canvas.height = layout.height * SCALE;

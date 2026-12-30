@@ -268,6 +268,25 @@ export interface ShoppingOrderOverride {
   included: boolean;
 }
 
+export interface ShoppingOrderLine {
+  productId: number;
+  store: string | null;
+  /** Quantité commandée, précision au millième. */
+  quantity: number;
+  /** Prix unitaire, limité à deux décimales. */
+  unitPrice: number | null;
+  /** Ligne ajoutée manuellement, sans besoin calculé. */
+  added: boolean;
+}
+
+export interface ShoppingOrder {
+  id: number;
+  startDate: string;
+  createdAt: string;
+  validatedAt: string | null;
+  lines: ShoppingOrderLine[];
+}
+
 export interface ShoppingState {
   products: ShoppingProduct[];
   lots: ShoppingLot[];
@@ -276,6 +295,7 @@ export interface ShoppingState {
   monthlyBudget: number;
   planOverrides: ShoppingPlanOverride[];
   orderOverrides: ShoppingOrderOverride[];
+  orders: ShoppingOrder[];
   stockEvents: StockEvent[];
 }
 
@@ -455,4 +475,4 @@ export type ModalState =
   | { type: "shopping-recipe"; recipeId?: number }
   | { type: "shopping-recipe-detail"; recipeId: number; weekStart: string }
   | { type: "shopping-slot"; weekStart: string; dayIndex: number; meal: MenuMeal }
-  | { type: "shopping-order-export"; startDate: string };
+  | { type: "shopping-order-export"; startDate: string; orderId?: number | null };

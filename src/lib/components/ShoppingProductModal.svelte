@@ -207,6 +207,13 @@
       next.planOverrides = next.planOverrides.filter(
         (planOverride) => planOverride.productId !== product.id
       );
+      next.orderOverrides = (next.orderOverrides ?? []).filter(
+        (orderOverride) => orderOverride.productId !== product.id
+      );
+      next.orders = (next.orders ?? []).map((order) => ({
+        ...order,
+        lines: order.lines.filter((line) => line.productId !== product.id),
+      }));
     });
     if (!ok) return;
     showToast("Produit supprimé.");
