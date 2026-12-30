@@ -34,10 +34,14 @@
     receiveOrder,
     removeOrderLine,
     roundQuantity,
+    setOrderDiscount,
+    setOrderDiscountOverride,
     setOrderLine,
     setOrderOverride,
+    setOrderStartDate,
     UNASSIGNED_STORE,
     type WeeklyOrderRow,
+    type WeeklyOrderStoreGroup,
   } from "../shoppingOrder";
   import { app, openModal, showToast, updateShopping } from "../store.svelte";
   import type {
@@ -136,7 +140,17 @@
 
   function setStartDate(value: string): void {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-    if (selectedOrderId !== null) return;
+    if (selectedOrderId !== null) {
+      if (!selectedOrder || selectedOrder.validatedAt !== null) return;
+      const orderId = selectedOrderId;
+      void updateShopping(
+        (next) => setOrderStartDate(next, orderId, value),
+        "Date du bon modifiée."
+      );
+      adding = false;
+      addError = "";
+      return;
+    }
     previewStart = value;
     adding = false;
     addError = "";
@@ -213,6 +227,43 @@
     const value = round2(parsed);
     input.value = String(value);
     void setLine(row.product.id, { unitPrice: value });
+  }
+
+  function updateDiscount(
+    group: WeeklyOrderStoreGroup,
+    input: HTMLInputElement
+  ): void {
+    const raw = input.value.trim();
+    if (!raw) {
+      input.value = "";
+      void setDiscount(group.store, 0);
+      return;
+    }
+    const parsed = parseAmount(raw);
+    if (parsed === null || parsed < 0) {
+      input.value = group.discount > 0 ? String(group.discount) : "";
+      showToast("La remise doit être un nombre positif.");
+      return;
+    }
+    const value = round2(parsed);
+    if (value > group.subtotal) {
+      input.value = group.discount > 0 ? String(group.discount) : "";
+      showToast("La remise ne peut pas dépasser le sous-total de l’enseigne.");
+      return;
+    }
+    input.value = value > 0 ? String(value) : "";
+    void setDiscount(group.store, value);
+  }
+
+  async function setDiscount(store: string, amount: number): Promise<void> {
+    const orderId = selectedOrderId;
+    await updateShopping((next) => {
+      if (orderId === null) {
+        setOrderDiscountOverride(next, previewStart, store, amount);
+      } else {
+        setOrderDiscount(next, orderId, store, amount);
+      }
+    });
   }
 
   function deleteLine(row: WeeklyOrderRow): void {
@@ -529,15 +580,15 @@
           </p>
         </div>
         <div class="shop-order-tools">
-          {#if selectedOrder === null}
+          {#if selectedOrder === null || selectedOrder.validatedAt === null}
             <label class="field shop-order-date">
               <span>Début de la période</span>
               <span class="shop-order-input">
                 <CalendarDays size={14} strokeWidth={1.8} aria-hidden="true" />
                 <input
                   type="date"
-                  data-date={previewStart}
-                  value={previewStart}
+                  data-date={orderStart}
+                  value={orderStart}
                   required
                   aria-label="Début de la période de commande de 7 jours"
                   onchange={(event) => setStartDate(event.currentTarget.value)}
@@ -685,9 +736,8 @@
           <label class="field">
             <span>Quantité</span>
             <input
-              type="number"
-              min="0.001"
-              step="0.001"
+              type="text"
+              inputmode="decimal"
               value={addQuantity}
               oninput={(event) => (addQuantity = event.currentTarget.value)}
               disabled={app.saving}
@@ -696,9 +746,8 @@
           <label class="field">
             <span>Prix unitaire</span>
             <input
-              type="number"
-              min="0"
-              step="0.01"
+              type="text"
+              inputmode="decimal"
               placeholder={addSuggestedPrice === null
                 ? "—"
                 : formatNumber(addSuggestedPrice, 2)}
@@ -784,6 +833,9 @@
               <span>
                 {group.items.length} {plural(group.items.length, "article", "articles")} ·
                 {formatMoney(group.total, 2)}
+                {#if group.discount > 0}
+                  · remise −{formatMoney(group.discount, 2)}
+                {/if}
                 {#if group.unpriced > 0}
                   · {group.unpriced} sans prix
                 {/if}
@@ -833,9 +885,8 @@
                       <td class="num">
                         <span class="shop-order-qty">
                           <input
-                            type="number"
-                            min="0.001"
-                            step="0.001"
+                            type="text"
+                            inputmode="decimal"
                             value={item.need}
                             aria-label={`Quantité à commander pour ${item.product.name} chez ${group.store}`}
                             disabled={!orderEditable || app.saving || validating}
@@ -847,9 +898,8 @@
                       <td class="num">
                         <span class="shop-order-price">
                           <input
-                            type="number"
-                            min="0"
-                            step="0.01"
+                            type="text"
+                            inputmode="decimal"
                             value={item.unitPrice ?? ""}
                             placeholder="—"
                             aria-label={`Prix unitaire pour ${item.product.name}`}
@@ -884,6 +934,30 @@
                   {/each}
                 </tbody>
               </table>
+            </div>
+            <div class="shop-order-store-discount">
+              <label class="shop-order-discount-field">
+                <span>Remise</span>
+                <span class="shop-order-discount-input">
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    value={group.discount > 0 ? group.discount : ""}
+                    placeholder="0,00"
+                    aria-label={`Remise sur ${group.store}`}
+                    disabled={!orderEditable || app.saving || validating}
+                    onchange={(event) =>
+                      updateDiscount(group, event.currentTarget)}
+                  />
+                  <small>€</small>
+                </span>
+              </label>
+              {#if group.discount > 0}
+                <span class="shop-order-discount-note">
+                  Sous-total {formatMoney(group.subtotal, 2)} ·
+                  remise −{formatMoney(group.discount, 2)}
+                </span>
+              {/if}
             </div>
           </section>
         {/each}

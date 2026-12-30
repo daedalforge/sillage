@@ -51,6 +51,9 @@ function groupSummaryLabel(group: WeeklyOrderStoreGroup): string {
     group.unpriced > 0
       ? `${formatMoney(group.total, 2)} + ${group.unpriced} sans prix`
       : formatMoney(group.total, 2);
+  if (group.discount > 0) {
+    return `${count} · sous-total ${formatMoney(group.subtotal, 2)} − remise ${formatMoney(group.discount, 2)} = ${total}`;
+  }
   return `${count} · ${total}`;
 }
 
@@ -76,6 +79,11 @@ export function buildOrderText(
           item.unitPrice === null ? "" : ` — ${formatMoney(item.cost, 2)}`;
         lines.push(
           `[ ] ${item.product.name} : ${quantityLabel(item.product, item.need)} (${price}${cost})`
+        );
+      }
+      if (group.discount > 0) {
+        lines.push(
+          `Remise sur ${group.store} : −${formatMoney(group.discount, 2)} (sous-total ${formatMoney(group.subtotal, 2)})`
         );
       }
       lines.push("");
@@ -373,6 +381,30 @@ class PdfBuilder {
     this.y -= 2;
   }
 
+  private drawDiscount(group: WeeklyOrderStoreGroup): void {
+    if (group.discount <= 0) return;
+    if (this.y - BODY_LINE - 2 < CONTENT_BOTTOM) {
+      this.pageBreak(group);
+    }
+    this.pushText(
+      this.current,
+      `Remise sur l’enseigne (sous-total ${formatMoney(group.subtotal, 2)})`,
+      MARGIN,
+      this.y,
+      BODY_SIZE
+    );
+    this.pushText(
+      this.current,
+      `−${formatMoney(group.discount, 2)}`,
+      TOTAL_RIGHT,
+      this.y,
+      BODY_SIZE,
+      false,
+      "right"
+    );
+    this.y -= BODY_LINE + 2;
+  }
+
   build(order: WeeklyOrderSummary): Uint8Array {
     this.startPage();
     this.text("Bon de commande", 18, true);
@@ -410,6 +442,7 @@ class PdfBuilder {
         for (let index = 0; index < group.items.length; index += 1) {
           this.drawItem(group, index);
         }
+        this.drawDiscount(group);
         this.y -= 8;
       }
 

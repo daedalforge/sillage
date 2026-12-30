@@ -1859,6 +1859,23 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             bail!("Un produit est adapté deux fois pour le même bon de commande.");
         }
     }
+    let mut order_discount_keys = HashSet::new();
+    for discount in &shopping.order_discounts {
+        validate_date(&discount.start_date)?;
+        if discount.store.trim().is_empty() {
+            bail!("L’enseigne d’une remise de bon de commande est obligatoire.");
+        }
+        validate_finite_non_negative(
+            discount.amount,
+            "Le montant d’une remise de bon de commande",
+        )?;
+        if !order_discount_keys.insert((
+            discount.start_date.clone(),
+            discount.store.trim().to_string(),
+        )) {
+            bail!("Une enseigne porte deux remises pour le même bon de commande.");
+        }
+    }
     let mut order_ids = HashSet::new();
     for order in &shopping.orders {
         if order.id <= 0 || !order_ids.insert(order.id) {
@@ -1890,6 +1907,19 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
                 if store.trim().is_empty() {
                     bail!("L’enseigne d’une ligne de bon de commande est obligatoire.");
                 }
+            }
+        }
+        let mut discount_stores = HashSet::new();
+        for discount in &order.discounts {
+            if discount.store.trim().is_empty() {
+                bail!("L’enseigne d’une remise de bon de commande est obligatoire.");
+            }
+            validate_finite_non_negative(
+                discount.amount,
+                "Le montant d’une remise de bon de commande",
+            )?;
+            if !discount_stores.insert(discount.store.trim().to_string()) {
+                bail!("Une enseigne porte deux remises dans le même bon de commande.");
             }
         }
     }
@@ -2603,6 +2633,7 @@ fn demo_shopping_state() -> ShoppingState {
         monthly_budget: 180.0,
         plan_overrides: Vec::new(),
         order_overrides: Vec::new(),
+        order_discounts: Vec::new(),
         orders: Vec::new(),
         stock_events: Vec::new(),
     };
@@ -4747,6 +4778,37 @@ mod tests {
             included: true,
         });
         assert!(save_shopping(&mut conn, duplicate).is_err());
+
+        let mut with_discount = state_of(&conn).shopping;
+        with_discount
+            .order_discounts
+            .push(ShoppingOrderDiscountOverride {
+                start_date: "2026-12-26".to_string(),
+                store: "Carrefour Market".to_string(),
+                amount: 2.5,
+            });
+        save_shopping(&mut conn, with_discount.clone()).unwrap();
+        let loaded = state_of(&conn).shopping;
+        assert_eq!(loaded.order_discounts[0].store, "Carrefour Market");
+        assert_eq!(loaded.order_discounts[0].amount, 2.5);
+
+        let mut duplicate_discount = with_discount.clone();
+        duplicate_discount
+            .order_discounts
+            .push(ShoppingOrderDiscountOverride {
+                start_date: "2026-12-26".to_string(),
+                store: "Carrefour Market".to_string(),
+                amount: 1.0,
+            });
+        assert!(save_shopping(&mut conn, duplicate_discount).is_err());
+
+        let mut negative_discount = with_discount.clone();
+        negative_discount.order_discounts[0].amount = -1.0;
+        assert!(save_shopping(&mut conn, negative_discount).is_err());
+
+        let mut empty_discount_store = with_discount;
+        empty_discount_store.order_discounts[0].store = "  ".to_string();
+        assert!(save_shopping(&mut conn, empty_discount_store).is_err());
     }
 
     #[test]
@@ -4764,6 +4826,10 @@ mod tests {
                 quantity: 0.125,
                 unit_price: Some(3.4),
                 added: false,
+            }],
+            discounts: vec![ShoppingOrderDiscount {
+                store: "Carrefour Market".to_string(),
+                amount: 2.0,
             }],
         });
 
@@ -4783,6 +4849,14 @@ mod tests {
             json["orders"][0]["lines"][0]["added"],
             serde_json::Value::Bool(false)
         );
+        assert_eq!(
+            json["orders"][0]["discounts"][0]["store"].as_str(),
+            Some("Carrefour Market")
+        );
+        assert_eq!(
+            json["orders"][0]["discounts"][0]["amount"].as_f64(),
+            Some(2.0)
+        );
 
         save_shopping(&mut conn, shopping.clone()).unwrap();
         let loaded = state_of(&conn).shopping;
@@ -4797,6 +4871,9 @@ mod tests {
         assert_eq!(line.quantity, 0.125);
         assert_eq!(line.unit_price, Some(3.4));
         assert!(!line.added);
+        let discount = order.discounts.first().unwrap();
+        assert_eq!(discount.store, "Carrefour Market");
+        assert_eq!(discount.amount, 2.0);
 
         let mut unknown_product = shopping.clone();
         unknown_product.orders[0].lines[0].product_id = 999;
@@ -4824,6 +4901,23 @@ mod tests {
         empty_store.orders[0].lines[0].store = Some("  ".to_string());
         assert!(save_shopping(&mut conn, empty_store).is_err());
 
+        let mut duplicate_discount = shopping.clone();
+        duplicate_discount.orders[0]
+            .discounts
+            .push(ShoppingOrderDiscount {
+                store: "Carrefour Market".to_string(),
+                amount: 1.0,
+            });
+        assert!(save_shopping(&mut conn, duplicate_discount).is_err());
+
+        let mut negative_discount = shopping.clone();
+        negative_discount.orders[0].discounts[0].amount = -1.0;
+        assert!(save_shopping(&mut conn, negative_discount).is_err());
+
+        let mut empty_discount_store = shopping.clone();
+        empty_discount_store.orders[0].discounts[0].store = "  ".to_string();
+        assert!(save_shopping(&mut conn, empty_discount_store).is_err());
+
         let mut duplicate_order = shopping.clone();
         duplicate_order.orders.push(ShoppingOrder {
             id: 1,
@@ -4831,6 +4925,7 @@ mod tests {
             created_at: "2026-12-26".to_string(),
             validated_at: None,
             lines: Vec::new(),
+            discounts: Vec::new(),
         });
         assert!(save_shopping(&mut conn, duplicate_order).is_err());
 

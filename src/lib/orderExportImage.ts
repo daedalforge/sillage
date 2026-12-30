@@ -245,6 +245,28 @@ export function layoutOrderPng(
         y = Math.max(y + 46, bottom + 12);
       }
 
+      if (group.discount > 0) {
+        y += 2;
+        text(
+          `Remise sur l’enseigne (sous-total ${formatMoney(group.subtotal, 2)})`,
+          PADDING + 30,
+          y + 14,
+          14,
+          400,
+          MUTED
+        );
+        text(
+          `−${formatMoney(group.discount, 2)}`,
+          right,
+          y + 14,
+          14,
+          500,
+          MUTED,
+          "right"
+        );
+        y += 22;
+      }
+
       if (groupIndex < order.groups.length - 1) {
         y += 10;
         line(y);

@@ -191,6 +191,7 @@ function state(): ShoppingState {
     monthlyBudget: 40,
     planOverrides: [],
     orderOverrides: [],
+    orderDiscounts: [],
     orders: [],
     stockEvents: [],
   };
@@ -861,6 +862,7 @@ describe("shopping calendar and helpers", () => {
       monthlyBudget: 0,
       planOverrides: [],
       orderOverrides: [],
+      orderDiscounts: [],
       orders: [],
       stockEvents: [],
     });

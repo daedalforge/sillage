@@ -10,6 +10,8 @@ import {
 } from "./shopping";
 import type {
   ShoppingOrder,
+  ShoppingOrderDiscount,
+  ShoppingOrderDiscountOverride,
   ShoppingOrderOverride,
   ShoppingOrderLine,
   ShoppingProduct,
@@ -37,6 +39,10 @@ export interface WeeklyOrderRow {
 export interface WeeklyOrderStoreGroup {
   store: string;
   items: WeeklyOrderRow[];
+  /** Somme des lignes de l'enseigne, avant remise. */
+  subtotal: number;
+  /** Remise effective de l'enseigne, plafonnée au sous-total. */
+  discount: number;
   total: number;
   unpriced: number;
 }
@@ -119,14 +125,22 @@ export function clearOrderOverrides(
   state.orderOverrides = (state.orderOverrides ?? []).filter(
     (override) => override.startDate !== startDate
   );
+  state.orderDiscounts = (state.orderDiscounts ?? []).filter(
+    (discount) => discount.startDate !== startDate
+  );
 }
 
 export function hasOrderOverrides(
   state: ShoppingState,
   startDate: string
 ): boolean {
-  return (state.orderOverrides ?? []).some(
-    (override) => override.startDate === startDate
+  return (
+    (state.orderOverrides ?? []).some(
+      (override) => override.startDate === startDate
+    ) ||
+    (state.orderDiscounts ?? []).some(
+      (discount) => discount.startDate === startDate
+    )
   );
 }
 
@@ -146,14 +160,9 @@ export function weeklyMenuDemand(
 function summarizeOrder(
   startDate: string,
   endDate: string,
-  rows: WeeklyOrderRow[]
+  rows: WeeklyOrderRow[],
+  discounts: Map<string, number> = new Map()
 ): WeeklyOrderSummary {
-  rows.sort(
-    (left, right) =>
-      right.cost - left.cost ||
-      left.product.name.localeCompare(right.product.name, "fr")
-  );
-
   const byStore = new Map<string, WeeklyOrderRow[]>();
   for (const row of rows) {
     const key = row.store ?? UNASSIGNED_STORE;
@@ -163,31 +172,35 @@ function summarizeOrder(
   }
 
   const groups: WeeklyOrderStoreGroup[] = [...byStore.entries()].map(
-    ([store, items]) => ({
-      store,
-      items,
-      total: round2(items.reduce((sum, item) => sum + item.cost, 0)),
-      unpriced: items.filter((item) => item.unitPrice === null).length,
-    })
+    ([store, items]) => {
+      const subtotal = round2(
+        items.reduce((sum, item) => sum + item.cost, 0)
+      );
+      const requested = Math.max(0, discounts.get(store) ?? 0);
+      const discount = round2(Math.min(requested, subtotal));
+      return {
+        store,
+        items,
+        subtotal,
+        discount,
+        total: round2(subtotal - discount),
+        unpriced: items.filter((item) => item.unitPrice === null).length,
+      };
+    }
   );
-  groups.sort((left, right) => {
-    const leftUnassigned = left.store === UNASSIGNED_STORE ? 1 : 0;
-    const rightUnassigned = right.store === UNASSIGNED_STORE ? 1 : 0;
-    return (
-      leftUnassigned - rightUnassigned ||
-      right.total - left.total ||
-      left.store.localeCompare(right.store, "fr")
-    );
-  });
+  const orderedGroups = [
+    ...groups.filter((group) => group.store !== UNASSIGNED_STORE),
+    ...groups.filter((group) => group.store === UNASSIGNED_STORE),
+  ];
 
   return {
     startDate,
     endDate,
     rows,
-    groups,
-    total: round2(rows.reduce((sum, row) => sum + row.cost, 0)),
+    groups: orderedGroups,
+    total: round2(orderedGroups.reduce((sum, group) => sum + group.total, 0)),
     itemCount: rows.length,
-    storeCount: groups.length,
+    storeCount: orderedGroups.length,
     unpriced: rows.filter((row) => row.unitPrice === null).length,
   };
 }
@@ -203,6 +216,11 @@ export function getWeeklyOrder(
     (state.orderOverrides ?? [])
       .filter((override) => override.startDate === startDate)
       .map((override) => [override.productId, override])
+  );
+  const discounts = new Map(
+    (state.orderDiscounts ?? [])
+      .filter((discount) => discount.startDate === startDate)
+      .map((discount) => [discount.store, discount.amount])
   );
 
   for (const product of state.products) {
@@ -259,7 +277,7 @@ export function getWeeklyOrder(
     });
   }
 
-  return summarizeOrder(startDate, endDate, rows);
+  return summarizeOrder(startDate, endDate, rows, discounts);
 }
 
 export function getOrder(
@@ -276,6 +294,12 @@ export function getOrderSummary(
   const endDate = orderEndDate(order.startDate);
   const menuDemand = weeklyMenuDemand(state, order.startDate, endDate);
   const rows: WeeklyOrderRow[] = [];
+  const discounts = new Map(
+    (order.discounts ?? []).map((discount) => [
+      discount.store,
+      discount.amount,
+    ])
+  );
   for (const line of order.lines ?? []) {
     const product = state.products.find(
       (entry) => entry.id === line.productId
@@ -300,7 +324,7 @@ export function getOrderSummary(
       added: Boolean(line.added),
     });
   }
-  return summarizeOrder(order.startDate, endDate, rows);
+  return summarizeOrder(order.startDate, endDate, rows, discounts);
 }
 
 /**
@@ -327,6 +351,9 @@ export function createOrderFromWeek(
       unitPrice: row.unitPrice === null ? null : round2(row.unitPrice),
       added: row.added,
     })),
+    discounts: weekly.groups
+      .filter((group) => group.discount > 0)
+      .map((group) => ({ store: group.store, amount: group.discount })),
   };
   state.orders.push(order);
   clearOrderOverrides(state, startDate);
@@ -391,6 +418,97 @@ export function removeOrderLine(
   const order = getOrder(state, orderId);
   if (!order) return;
   order.lines = order.lines.filter((line) => line.productId !== productId);
+}
+
+export function setOrderStartDate(
+  state: ShoppingState,
+  orderId: number,
+  startDate: string
+): void {
+  const order = getOrder(state, orderId);
+  if (!order || order.validatedAt !== null) return;
+  order.startDate = startDate;
+}
+
+function orderDiscountFor(
+  discounts: ShoppingOrderDiscount[] | undefined,
+  store: string
+): ShoppingOrderDiscount | undefined {
+  return (discounts ?? []).find((discount) => discount.store === store);
+}
+
+function applyDiscount(
+  list: ShoppingOrderDiscount[],
+  store: string,
+  amount: number
+): void {
+  const clean = normalizedStore(store);
+  if (!clean) return;
+  const value = round2(Math.max(0, amount));
+  const existing = orderDiscountFor(list, clean);
+  if (value <= 0) {
+    const index = existing ? list.indexOf(existing) : -1;
+    if (index >= 0) list.splice(index, 1);
+    return;
+  }
+  if (existing) {
+    existing.amount = value;
+    return;
+  }
+  list.push({ store: clean, amount: value });
+}
+
+export function setOrderDiscountOverride(
+  state: ShoppingState,
+  startDate: string,
+  store: string,
+  amount: number
+): void {
+  if (!state.orderDiscounts) state.orderDiscounts = [];
+  const clean = normalizedStore(store);
+  if (!clean) return;
+  const value = round2(Math.max(0, amount));
+  const existing = (state.orderDiscounts ?? []).find(
+    (discount) =>
+      discount.startDate === startDate && discount.store === clean
+  );
+  if (value <= 0) {
+    state.orderDiscounts = (state.orderDiscounts ?? []).filter(
+      (discount) =>
+        !(discount.startDate === startDate && discount.store === clean)
+    );
+    return;
+  }
+  if (existing) {
+    existing.amount = value;
+    return;
+  }
+  state.orderDiscounts.push({ startDate, store: clean, amount: value });
+}
+
+export function getOrderDiscountOverride(
+  state: ShoppingState,
+  startDate: string,
+  store: string
+): ShoppingOrderDiscountOverride | undefined {
+  const clean = normalizedStore(store);
+  if (!clean) return undefined;
+  return (state.orderDiscounts ?? []).find(
+    (discount) =>
+      discount.startDate === startDate && discount.store === clean
+  );
+}
+
+export function setOrderDiscount(
+  state: ShoppingState,
+  orderId: number,
+  store: string,
+  amount: number
+): void {
+  const order = getOrder(state, orderId);
+  if (!order) return;
+  if (!order.discounts) order.discounts = [];
+  applyDiscount(order.discounts, store, amount);
 }
 
 export function receiveOrder(

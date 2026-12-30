@@ -241,6 +241,7 @@ export function emptyShoppingState(): ShoppingState {
     monthlyBudget: 0,
     planOverrides: [],
     orderOverrides: [],
+    orderDiscounts: [],
     orders: [],
     stockEvents: [],
   };

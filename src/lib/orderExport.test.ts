@@ -44,6 +44,8 @@ function order(rows: WeeklyOrderRow[]): WeeklyOrderSummary {
   const groups = [...byStore.entries()].map(([store, items]) => ({
     store,
     items,
+    subtotal: Math.round(items.reduce((sum, item) => sum + item.cost, 0) * 100) / 100,
+    discount: 0,
     total: Math.round(items.reduce((sum, item) => sum + item.cost, 0) * 100) / 100,
     unpriced: items.filter((item) => item.unitPrice === null).length,
   }));

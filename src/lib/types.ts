@@ -279,12 +279,23 @@ export interface ShoppingOrderLine {
   added: boolean;
 }
 
+export interface ShoppingOrderDiscount {
+  store: string;
+  /** Montant libre retiré du total de l'enseigne. */
+  amount: number;
+}
+
+export interface ShoppingOrderDiscountOverride extends ShoppingOrderDiscount {
+  startDate: string;
+}
+
 export interface ShoppingOrder {
   id: number;
   startDate: string;
   createdAt: string;
   validatedAt: string | null;
   lines: ShoppingOrderLine[];
+  discounts: ShoppingOrderDiscount[];
 }
 
 export interface ShoppingState {
@@ -295,6 +306,7 @@ export interface ShoppingState {
   monthlyBudget: number;
   planOverrides: ShoppingPlanOverride[];
   orderOverrides: ShoppingOrderOverride[];
+  orderDiscounts: ShoppingOrderDiscountOverride[];
   orders: ShoppingOrder[];
   stockEvents: StockEvent[];
 }

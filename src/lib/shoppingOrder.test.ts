@@ -11,8 +11,11 @@ import {
   orderEndDate,
   receiveOrder,
   removeOrderLine,
+  setOrderDiscount,
+  setOrderDiscountOverride,
   setOrderOverride,
   setOrderLine,
+  setOrderStartDate,
   UNASSIGNED_STORE,
   weeklyMenuDemand,
 } from "./shoppingOrder";
@@ -81,6 +84,7 @@ function state(overrides: Partial<ShoppingState> = {}): ShoppingState {
     monthlyBudget: 0,
     planOverrides: [],
     orderOverrides: [],
+    orderDiscounts: [],
     orders: [],
     stockEvents: [],
     ...overrides,
@@ -127,6 +131,46 @@ describe("bon de commande hebdomadaire", () => {
     expect(order.rows.find((row) => row.product.id === 3)).toBeUndefined();
     expect(order.endDate).toBe("2027-01-01");
     expect(order.itemCount).toBe(2);
+  });
+
+  it("garde l'ordre des lignes et des enseignes quand les montants changent", () => {
+    const shopping = state({
+      products: [
+        product({ id: 1, name: "Café" }),
+        product({ id: 2, name: "Lait" }),
+        product({ id: 3, name: "Riz" }),
+      ],
+      lots: [
+        lot({ id: 1, productId: 1, store: "E.Leclerc", unitPrice: 2 }),
+        lot({ id: 2, productId: 2, store: "Carrefour Market", unitPrice: 1 }),
+        lot({ id: 3, productId: 3, store: "Biocoop", unitPrice: 5 }),
+      ],
+      recipes: [recipe(1, 1, 3), recipe(2, 2, 2), recipe(3, 3, 1)],
+      menuSlots: [
+        slot("2026-12-21", 5, 1),
+        slot("2026-12-21", 5, 2, { meal: "dinner" }),
+        slot("2026-12-21", 5, 3, { meal: "breakfast" }),
+      ],
+    });
+    const before = getWeeklyOrder(shopping, "2026-12-26");
+    expect(before.rows.map((row) => row.product.id)).toEqual([1, 2, 3]);
+    expect(before.groups.map((group) => group.store)).toEqual([
+      "E.Leclerc",
+      "Carrefour Market",
+      "Biocoop",
+    ]);
+
+    setOrderOverride(shopping, "2026-12-26", 1, {
+      quantity: 1,
+      unitPrice: 0.5,
+    });
+    const after = getWeeklyOrder(shopping, "2026-12-26");
+    expect(after.rows.map((row) => row.product.id)).toEqual([1, 2, 3]);
+    expect(after.groups.map((group) => group.store)).toEqual([
+      "E.Leclerc",
+      "Carrefour Market",
+      "Biocoop",
+    ]);
   });
 
   it("retient les ingrédients des menus dont la date tombe dans les 7 jours", () => {
@@ -296,6 +340,67 @@ describe("adaptations du bon de commande", () => {
     expect(order.groups.some((group) => group.store === "Biocoop")).toBe(true);
   });
 
+  it("applique, plafonne et efface une remise libre par enseigne", () => {
+    const shopping = orderState();
+    const base = getWeeklyOrder(shopping, "2026-12-26");
+    const store = base.groups.find((group) => group.store === "E.Leclerc");
+    expect(store?.subtotal).toBeCloseTo(6);
+    expect(store?.discount).toBe(0);
+    expect(store?.total).toBeCloseTo(6);
+
+    setOrderDiscountOverride(shopping, "2026-12-26", "E.Leclerc", 2);
+    const discounted = getWeeklyOrder(shopping, "2026-12-26");
+    const group = discounted.groups.find((entry) => entry.store === "E.Leclerc");
+    expect(group?.subtotal).toBeCloseTo(6);
+    expect(group?.discount).toBeCloseTo(2);
+    expect(group?.total).toBeCloseTo(4);
+    expect(discounted.total).toBeCloseTo(4);
+    expect(hasOrderOverrides(shopping, "2026-12-26")).toBe(true);
+
+    setOrderDiscountOverride(shopping, "2026-12-26", "E.Leclerc", 99);
+    const capped = getWeeklyOrder(shopping, "2026-12-26");
+    const cappedStore = capped.groups.find((entry) => entry.store === "E.Leclerc");
+    expect(cappedStore?.discount).toBeCloseTo(6);
+    expect(cappedStore?.total).toBe(0);
+    expect(capped.total).toBe(0);
+
+    setOrderDiscountOverride(shopping, "2026-12-26", "E.Leclerc", 0);
+    expect(shopping.orderDiscounts).toEqual([]);
+    expect(getWeeklyOrder(shopping, "2026-12-26").total).toBeCloseTo(6);
+
+    setOrderDiscountOverride(shopping, "2026-12-26", "E.Leclerc", 1.5);
+    clearOrderOverrides(shopping, "2026-12-26");
+    expect(shopping.orderDiscounts).toEqual([]);
+    expect(hasOrderOverrides(shopping, "2026-12-26")).toBe(false);
+  });
+
+  it("copie et modifie la remise d'un bon enregistré", () => {
+    const shopping = orderState();
+    setOrderDiscountOverride(shopping, "2026-12-26", "E.Leclerc", 1.5);
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    expect(order.discounts).toEqual([{ store: "E.Leclerc", amount: 1.5 }]);
+    expect(shopping.orderDiscounts).toEqual([]);
+
+    const initial = getOrderSummary(shopping, order);
+    const initialStore = initial.groups.find(
+      (group) => group.store === "E.Leclerc"
+    );
+    expect(initialStore?.discount).toBeCloseTo(1.5);
+    expect(initialStore?.total).toBeCloseTo(4.5);
+
+    setOrderDiscount(shopping, order.id, "E.Leclerc", 3);
+    const adapted = getOrderSummary(shopping, order);
+    const adaptedStore = adapted.groups.find(
+      (group) => group.store === "E.Leclerc"
+    );
+    expect(adaptedStore?.discount).toBeCloseTo(3);
+    expect(adapted.total).toBeCloseTo(3);
+
+    setOrderDiscount(shopping, order.id, "E.Leclerc", 0);
+    expect(order.discounts).toEqual([]);
+    expect(getOrderSummary(shopping, order).total).toBeCloseTo(6);
+  });
+
   it("classe une ligne ajoutée sans enseigne ni prix sous l'enseigne à définir", () => {
     const shopping = orderState();
     setOrderOverride(shopping, "2026-12-26", 3, { quantity: 1 });
@@ -438,6 +543,18 @@ describe("adaptations du bon de commande", () => {
     const again = receiveOrder(shopping, order.id, "2026-12-26");
     expect(again.ok).toBe(false);
     expect(shopping.stockEvents).toHaveLength(eventsBefore + 1);
+  });
+
+  it("modifie la date d'un brouillon mais pas celle d'un bon validé", () => {
+    const shopping = orderState();
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    setOrderStartDate(shopping, order.id, "2026-12-28");
+    expect(order.startDate).toBe("2026-12-28");
+    expect(getOrderSummary(shopping, order).endDate).toBe("2027-01-03");
+
+    expect(receiveOrder(shopping, order.id, "2026-12-28").ok).toBe(true);
+    setOrderStartDate(shopping, order.id, "2027-01-02");
+    expect(order.startDate).toBe("2026-12-28");
   });
 
   it("refuse de valider un bon sans ligne chiffrée", () => {

@@ -8337,7 +8337,8 @@ svg {
 }
 
 .shop-order-qty input,
-.shop-order-price input {
+.shop-order-price input,
+.shop-order-discount-input input {
   height: 32px;
   min-width: 0;
   padding: 0 6px;
@@ -8348,6 +8349,26 @@ svg {
   background: var(--surface-raised);
   border: 1px solid var(--line);
   border-radius: 9px;
+}
+
+.shop-order-qty input,
+.shop-order-price input,
+.shop-order-discount-input input,
+.shop-order-add input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.shop-order-qty input::-webkit-inner-spin-button,
+.shop-order-qty input::-webkit-outer-spin-button,
+.shop-order-price input::-webkit-inner-spin-button,
+.shop-order-price input::-webkit-outer-spin-button,
+.shop-order-discount-input input::-webkit-inner-spin-button,
+.shop-order-discount-input input::-webkit-outer-spin-button,
+.shop-order-add input::-webkit-inner-spin-button,
+.shop-order-add input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
 }
 
 .shop-order-qty input {
@@ -8363,6 +8384,49 @@ svg {
   color: var(--muted);
   font-size: 9.5px;
   white-space: nowrap;
+}
+
+.shop-order-store-discount {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 10.5px;
+  border-top: 1px dashed var(--line-soft);
+  flex-wrap: wrap;
+}
+
+.shop-order-discount-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shop-order-discount-field > span:first-child {
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.shop-order-discount-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.shop-order-discount-input input {
+  width: 82px;
+}
+
+.shop-order-discount-input small {
+  color: var(--muted);
+  font-size: 9.5px;
+}
+
+.shop-order-discount-note {
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 760px) {
