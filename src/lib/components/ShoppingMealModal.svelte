@@ -2,7 +2,9 @@
   import { ChefHat, TriangleExclamationPoint, X } from "@lucide/svelte";
   import { formatNumber, parseAmount } from "../domain";
   import {
+    baseUnitOf,
     formatQuantity,
+    lotContent,
     menuSlotFor,
     planMenuConsumption,
     quantityLabel,
@@ -45,8 +47,13 @@
       (parsed === null || parsed <= 0 || parsed > recipe.servings + 1e-9)
   );
 
-  function lineNeed(line: { items: { delta: number }[]; shortage: number }): number {
-    return line.items.reduce((sum, item) => sum - item.delta, 0) + line.shortage;
+  function lineNeed(line: { items: { lotId: number; delta: number }[]; shortage: number }): number {
+    let total = line.shortage;
+    for (const item of line.items) {
+      const lot = shopping.lots.find((entry) => entry.id === item.lotId);
+      if (lot) total += -item.delta * lotContent(lot);
+    }
+    return total;
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -149,17 +156,18 @@
           <span class="eyebrow">Ingrédients à déduire</span>
           <ul>
             {#each plan.lines as line (line.product.id)}
+              {@const baseUnit = baseUnitOf(shopping, line.product.id)}
               <li>
                 <span>
                   <strong>{line.product.name}</strong>
                   <small>
-                    besoin {quantityLabel(line.product, lineNeed(line))} · stock
-                    {quantityLabel(line.product, stockOf(shopping, line.product.id))}
+                    besoin {quantityLabel(baseUnit, lineNeed(line))} · stock
+                    {quantityLabel(baseUnit, stockOf(shopping, line.product.id))}
                   </small>
                 </span>
                 {#if line.shortage > 0}
                   <span class="shop-pill shop-pill--rupture">
-                    manque {quantityLabel(line.product, line.shortage)}
+                    manque {quantityLabel(baseUnit, line.shortage)}
                   </span>
                 {/if}
               </li>

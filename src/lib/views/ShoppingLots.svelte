@@ -16,7 +16,12 @@
     plural,
   } from "../domain";
   import {
+    basePriceLabel,
     formatQuantity,
+    lotBaseUnit,
+    lotContent,
+    lotPackLabel,
+    lotPricePerBase,
     pluralUnit,
     shoppingCategoryColor,
     shoppingCategoryLabel,
@@ -52,7 +57,9 @@
         const matchesQuery =
           !query ||
           normalizeText(product.name).includes(query) ||
+          normalizeText(product.description ?? "").includes(query) ||
           normalizeText(lot.store).includes(query) ||
+          normalizeText(lot.brand ?? "").includes(query) ||
           normalizeText(shoppingCategoryLabel(product.category)).includes(query);
         const matchesStore = storeFilter === "all" || lot.store === storeFilter;
         const matchesEmpty = showEmptyLots || lot.quantity > 0;
@@ -67,7 +74,7 @@
         return (
           (leftProduct?.name ?? "").localeCompare(rightProduct?.name ?? "", "fr") ||
           leftActive - rightActive ||
-          left.unitPrice - right.unitPrice ||
+          lotPricePerBase(left) - lotPricePerBase(right) ||
           left.store.localeCompare(right.store, "fr")
         );
       });
@@ -247,19 +254,21 @@
                       <small>
                         <i class="shop-cat-dot" style={`--cat:${color}`}></i>
                         {shoppingCategoryLabel(product.category)}
+                        {#if lot.brand} · {lot.brand}{/if}
+                        {#if lotPackLabel(lot)} · {lotPackLabel(lot)}{/if}
                       </small>
                     </div>
                   </td>
                   <td class="num">
                     <span class="shop-unit-price">
                       {formatQuantity(lot.quantity)}
-                      <small>{lot.quantity > 0 ? pluralUnit(product, lot.quantity) : "épuisé"}</small>
+                      <small>{lot.quantity > 0 ? pluralUnit(lot.unit, lot.quantity, lot.unitPlural) : "épuisé"}</small>
                     </span>
                   </td>
                   <td class="num">
                     <span class="shop-unit-price">
                       {formatMoney(lot.unitPrice, 2)}
-                      <small>/ {product.unit}</small>
+                      <small>/ {lot.unit} · {basePriceLabel(lotPricePerBase(lot), lotBaseUnit(lot))}</small>
                     </span>
                   </td>
                   <td class="num">
@@ -350,14 +359,14 @@
                 <td>
                   <div class="shop-compare-best">
                     <span class="shop-store" style={`--store:${storeColor(item.best.store)}`}>{item.best.store}</span>
-                    <strong>{formatMoney(item.best.unitPrice, 2)}</strong>
+                    <strong>{basePriceLabel(item.best.unitPrice, item.best.netUnit)}</strong>
                   </div>
                 </td>
                 <td>
                   {#if item.multiple}
                     <div class="shop-compare-best">
                       <span class="shop-store" style={`--store:${storeColor(item.highest.store)}`}>{item.highest.store}</span>
-                      <strong>{formatMoney(item.highest.unitPrice, 2)}</strong>
+                      <strong>{basePriceLabel(item.highest.unitPrice, item.highest.netUnit)}</strong>
                     </div>
                   {:else}
                     <span class="shop-cell-muted">Un seul prix connu</span>
@@ -366,7 +375,7 @@
                 <td class="num">
                   {#if item.spread > 0}
                     <span class="shop-spread">
-                      {formatMoney(item.spread, 2)}
+                      {basePriceLabel(item.spread, item.best.netUnit)}
                       <small>{formatPercent(item.share)} du plus cher</small>
                     </span>
                   {:else}

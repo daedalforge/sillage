@@ -1,7 +1,13 @@
 <script lang="ts">
   import { Package, Plus, Trash, X } from "@lucide/svelte";
   import { formatMoney, formatNumber, parseAmount } from "../domain";
-  import { pluralUnit, purchaseStock, wasteStockLot } from "../shopping";
+  import {
+    baseUnitOf,
+    pluralUnit,
+    pluralizeUnitName,
+    purchaseStock,
+    wasteStockLot,
+  } from "../shopping";
   import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
 
@@ -18,6 +24,10 @@
 
   let productId = $state(defaultProduct);
   let store = $state(lot?.store ?? "");
+  let brand = $state(lot?.brand ?? "");
+  let unit = $state(lot?.unit ?? "");
+  let netQuantity = $state(lot ? formatNumber(lot.netQuantity, 2) : "1");
+  let netUnit = $state(lot?.netUnit ?? "");
   let quantity = $state(lot ? formatNumber(lot.quantity, 2) : "1");
   let unitPrice = $state(lot ? formatNumber(lot.unitPrice, 2) : "");
   let purchaseDate = $state(lot?.purchaseDate ?? data.today);
@@ -27,6 +37,8 @@
   const product = $derived(shopping.products.find((item) => item.id === productId));
   const parsedQuantity = $derived(parseAmount(quantity));
   const parsedPrice = $derived(parseAmount(unitPrice));
+  const parsedNetQuantity = $derived(parseAmount(netQuantity));
+  const unitPlural = $derived(pluralizeUnitName(unit));
   const total = $derived(
     parsedQuantity !== null && parsedPrice !== null ? parsedQuantity * parsedPrice : 0
   );
@@ -34,6 +46,52 @@
     const stores = new Set(["E.Leclerc", "Carrefour Market", "Monoprix", "Biocoop"]);
     for (const item of shopping.lots) stores.add(item.store);
     return [...stores].sort((left, right) => left.localeCompare(right, "fr"));
+  });
+  const unitChoices = $derived.by(() => {
+    const units = new Set<string>([
+      "paquet",
+      "boîte",
+      "sachet",
+      "bouteille",
+      "pot",
+      "flacon",
+      "tube",
+      "pièce",
+      ...data.settings.shoppingUnits,
+    ]);
+    for (const item of shopping.lots) units.add(item.unit);
+    if (unit) units.add(unit);
+    return [...units].filter((entry) => entry.trim().length > 0);
+  });
+  const netUnitChoices = $derived.by(() => {
+    const units = new Set<string>(["g", "ml", "pièce"]);
+    for (const item of shopping.lots) {
+      if (item.productId === productId) units.add(item.netUnit);
+    }
+    if (netUnit) units.add(netUnit);
+    return [...units].filter((entry) => entry.trim().length > 0);
+  });
+
+  function applyProductDefaults(): void {
+    if (editing) return;
+    const existing = shopping.lots.find((item) => item.productId === productId);
+    if (existing) {
+      unit = existing.unit;
+      netQuantity = formatNumber(existing.netQuantity, 2);
+      netUnit = existing.netUnit;
+      return;
+    }
+    const base = baseUnitOf(shopping, productId);
+    unit = base;
+    netQuantity = "1";
+    netUnit = base;
+  }
+
+  $effect(() => {
+    if (editing) return;
+    if (!productId) return;
+    if (unit || netUnit) return;
+    applyProductDefaults();
   });
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -45,6 +103,18 @@
     }
     if (!store.trim()) {
       error = "Indiquez l’enseigne du lot.";
+      return;
+    }
+    if (!unit.trim()) {
+      error = "Indiquez le conditionnement acheté (paquet, boîte…).";
+      return;
+    }
+    if (parsedNetQuantity === null || parsedNetQuantity <= 0) {
+      error = "La contenance d’un conditionnement doit être un nombre positif.";
+      return;
+    }
+    if (!netUnit.trim()) {
+      error = "Indiquez l’unité de la contenance (g, ml, pièce…).";
       return;
     }
     if (!editing && (parsedQuantity === null || parsedQuantity < 0)) {
@@ -69,6 +139,11 @@
         const target = next.lots.find((item) => item.id === lotId);
         if (target) {
           target.store = store.trim();
+          target.brand = brand.trim();
+          target.unit = unit.trim();
+          target.unitPlural = pluralizeUnitName(unit);
+          target.netQuantity = parsedNetQuantity;
+          target.netUnit = netUnit.trim();
           target.unitPrice = parsedPrice;
           target.purchaseDate = purchaseDate;
           target.expiryDate = expiryDate || null;
@@ -85,6 +160,11 @@
       const result = purchaseStock(next, {
         productId: product.id,
         store: store.trim(),
+        brand: brand.trim(),
+        unit: unit.trim(),
+        unitPlural: pluralizeUnitName(unit),
+        netQuantity: parsedNetQuantity,
+        netUnit: netUnit.trim(),
         quantity: parsedQuantity!,
         unitPrice: parsedPrice,
         purchaseDate,
@@ -149,7 +229,7 @@
     {:else}
       <label class="field">
         <span>Produit</span>
-        <select bind:value={productId} disabled={editing}>
+        <select bind:value={productId} disabled={editing} onchange={applyProductDefaults}>
           {#each shopping.products as item (item.id)}
             <option value={item.id}>{item.name}</option>
           {/each}
@@ -173,12 +253,44 @@
           </datalist>
         </label>
         <label class="field">
-          <span>Date d’achat</span>
-          <input type="date" required bind:value={purchaseDate} />
+          <span>Marque <em>facultatif</em></span>
+          <input
+            type="text"
+            maxlength="60"
+            placeholder="Ex. Barilla"
+            bind:value={brand}
+          />
         </label>
       </div>
 
       <div class="form-grid">
+        <label class="field">
+          <span>Date d’achat</span>
+          <input type="date" required bind:value={purchaseDate} />
+        </label>
+        <label class="field">
+          <span>Date de péremption <em>facultatif</em></span>
+          <input type="date" bind:value={expiryDate} />
+        </label>
+      </div>
+
+      <div class="form-grid">
+        <label class="field">
+          <span>Conditionnement</span>
+          <input
+            type="text"
+            required
+            list="shopping-lot-units"
+            placeholder="Ex. paquet, boîte, sachet"
+            aria-label="Conditionnement du lot"
+            bind:value={unit}
+          />
+          <datalist id="shopping-lot-units">
+            {#each unitChoices as item (item)}
+              <option value={item}></option>
+            {/each}
+          </datalist>
+        </label>
         <label class="field">
           <span>Quantité</span>
           <span class="input-suffix">
@@ -190,28 +302,46 @@
               aria-label="Quantité du lot"
               readonly={editing}
             />
-            <span>{product ? pluralUnit(product, parsedQuantity ?? 0) : "unité"}</span>
-          </span>
-        </label>
-        <label class="field">
-          <span>Prix unitaire</span>
-          <span class="input-suffix">
-            <input
-              type="text"
-              inputmode="decimal"
-              required
-              placeholder="0,00"
-              bind:value={unitPrice}
-              aria-label="Prix unitaire du lot"
-            />
-            <span>€</span>
+            <span>{pluralUnit(unit || "unité", parsedQuantity ?? 0, unitPlural)}</span>
           </span>
         </label>
       </div>
 
+      <div class="form-grid">
+        <label class="field">
+          <span>Contenance d’un conditionnement</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            required
+            placeholder="Ex. 500"
+            aria-label="Contenance d’un conditionnement"
+            bind:value={netQuantity}
+          />
+        </label>
+        <label class="field">
+          <span>Unité de contenance</span>
+          <select bind:value={netUnit} aria-label="Unité de contenance du lot">
+            {#each netUnitChoices as choice (choice)}
+              <option value={choice}>{choice}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+
       <label class="field">
-        <span>Date de péremption <em>facultatif</em></span>
-        <input type="date" bind:value={expiryDate} />
+        <span>Prix du conditionnement</span>
+        <span class="input-suffix">
+          <input
+            type="text"
+            inputmode="decimal"
+            required
+            placeholder="0,00"
+            bind:value={unitPrice}
+            aria-label="Prix du conditionnement du lot"
+          />
+          <span>€ / {unit || "unité"}</span>
+        </span>
       </label>
 
       {#if editing}

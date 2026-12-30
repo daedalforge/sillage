@@ -1,6 +1,8 @@
 import { addDaysIso, round2 } from "./domain";
 import {
+  baseUnitOf,
   plannedMenuDemand,
+  pluralizeUnitName,
   receivePurchaseOrder,
   stockOf,
   storePrices,
@@ -23,17 +25,27 @@ export const UNASSIGNED_STORE = "Enseigne à définir";
 
 export interface WeeklyOrderRow {
   product: ShoppingProduct;
+  /** Stock disponible, dans l’unité de base du produit. */
   stock: number;
   /** Ingrédients des repas prévus sur les dates exactes de la période. */
   usage: number;
-  /** Quantité à commander, arrondie au millième supérieur. */
+  /** Besoin restant, dans l’unité de base du produit. */
   need: number;
+  /** Quantité à commander en conditionnements, arrondie au millième supérieur. */
+  quantity: number;
   store: string | null;
+  /** Prix d’un conditionnement. */
   unitPrice: number | null;
   prices: StorePrice[];
   cost: number;
   /** Ligne ajoutée manuellement au bon, sans besoin calculé. */
   added: boolean;
+  baseUnit: string;
+  brand: string;
+  unit: string;
+  unitPlural: string;
+  netQuantity: number;
+  netUnit: string;
 }
 
 export interface WeeklyOrderStoreGroup {
@@ -72,6 +84,12 @@ export function roundQuantity(value: number): number {
 function preciseNeed(raw: number): number {
   if (raw <= 1e-9) return 0;
   return Math.ceil(raw * 1000 - 1e-9) / 1000;
+}
+
+function packagesForNeed(need: number, netQuantity: number): number {
+  if (need <= 0) return 0;
+  const content = netQuantity > 0 ? netQuantity : 1;
+  return Math.ceil((need / content) * 1000 - 1e-9) / 1000;
 }
 
 function normalizedStore(store: string | null | undefined): string | null {
@@ -230,25 +248,6 @@ export function getWeeklyOrder(
     const override = overrides.get(product.id);
     if (override?.included === false) continue;
 
-    let need = autoNeed;
-    let added = false;
-    if (autoNeed > 0) {
-      if (override?.quantity !== null && override?.quantity !== undefined) {
-        need = roundQuantity(override.quantity);
-      }
-    } else {
-      if (
-        override?.quantity === null ||
-        override?.quantity === undefined ||
-        override.quantity <= 0
-      ) {
-        continue;
-      }
-      need = roundQuantity(override.quantity);
-      added = true;
-    }
-    if (need <= 0) continue;
-
     const prices = storePrices(state, product.id);
     const best = prices[0] ?? null;
     const overrideStore = normalizedStore(override?.store);
@@ -256,9 +255,26 @@ export function getWeeklyOrder(
     const selectedPrice = store
       ? prices.find((entry) => entry.store === store)
       : undefined;
-    const rawDefaultPrice =
-      selectedPrice?.unitPrice ??
-      (!overrideStore ? (best?.unitPrice ?? null) : null);
+    const baseUnit = baseUnitOf(state, product.id);
+    const packaging = selectedPrice ?? {
+      brand: "",
+      unit: baseUnit,
+      unitPlural: pluralizeUnitName(baseUnit),
+      netQuantity: 1,
+      netUnit: baseUnit,
+      packPrice: null,
+    };
+    const added = autoNeed <= 0;
+    let quantity: number;
+    if (override?.quantity !== null && override?.quantity !== undefined) {
+      quantity = roundQuantity(override.quantity);
+    } else {
+      if (added) continue;
+      quantity = packagesForNeed(autoNeed, packaging.netQuantity);
+    }
+    if (quantity <= 0) continue;
+
+    const rawDefaultPrice = selectedPrice?.packPrice ?? null;
     const defaultPrice = rawDefaultPrice === null ? null : round2(rawDefaultPrice);
     const unitPrice =
       override?.unitPrice !== null && override?.unitPrice !== undefined
@@ -268,12 +284,19 @@ export function getWeeklyOrder(
       product,
       stock,
       usage,
-      need,
+      need: autoNeed,
+      quantity,
       store,
       unitPrice,
       prices,
-      cost: unitPrice === null ? 0 : round2(need * unitPrice),
+      cost: unitPrice === null ? 0 : round2(quantity * unitPrice),
       added,
+      baseUnit,
+      brand: packaging.brand,
+      unit: packaging.unit,
+      unitPlural: packaging.unitPlural,
+      netQuantity: packaging.netQuantity,
+      netUnit: packaging.netUnit,
     });
   }
 
@@ -305,23 +328,36 @@ export function getOrderSummary(
       (entry) => entry.id === line.productId
     );
     if (!product) continue;
-    const need = roundQuantity(line.quantity);
-    if (need <= 0) continue;
+    const quantity = roundQuantity(line.quantity);
+    if (quantity <= 0) continue;
     const store = normalizedStore(line.store);
     const unitPrice =
       line.unitPrice === null || line.unitPrice === undefined
         ? null
         : round2(line.unitPrice);
+    const usage = menuDemand.get(product.id) ?? 0;
+    const stock = stockOf(state, product.id);
+    const baseUnit = line.netUnit?.trim() || baseUnitOf(state, product.id);
     rows.push({
       product,
-      stock: stockOf(state, product.id),
-      usage: menuDemand.get(product.id) ?? 0,
-      need,
+      stock,
+      usage,
+      need: preciseNeed(usage - stock),
+      quantity,
       store,
       unitPrice,
       prices: storePrices(state, product.id),
-      cost: unitPrice === null ? 0 : round2(need * unitPrice),
+      cost: unitPrice === null ? 0 : round2(quantity * unitPrice),
       added: Boolean(line.added),
+      baseUnit,
+      brand: line.brand ?? "",
+      unit: line.unit?.trim() || baseUnit,
+      unitPlural: line.unitPlural?.trim() || pluralizeUnitName(line.unit?.trim() || baseUnit),
+      netQuantity:
+        Number.isFinite(line.netQuantity) && line.netQuantity > 0
+          ? line.netQuantity
+          : 1,
+      netUnit: line.netUnit?.trim() || baseUnit,
     });
   }
   return summarizeOrder(order.startDate, endDate, rows, discounts);
@@ -347,7 +383,12 @@ export function createOrderFromWeek(
     lines: weekly.rows.map((row) => ({
       productId: row.product.id,
       store: row.store,
-      quantity: roundQuantity(row.need),
+      brand: row.brand,
+      unit: row.unit,
+      unitPlural: row.unitPlural,
+      netQuantity: row.netQuantity,
+      netUnit: row.netUnit,
+      quantity: roundQuantity(row.quantity),
       unitPrice: row.unitPrice === null ? null : round2(row.unitPrice),
       added: row.added,
     })),
@@ -389,12 +430,36 @@ export function addOrderLine(
     quantity: number;
     unitPrice: number | null;
     added?: boolean;
+    brand?: string;
+    unit?: string;
+    unitPlural?: string;
+    netQuantity?: number;
+    netUnit?: string;
   }
 ): void {
   const order = getOrder(state, orderId);
   if (!order) return;
+  const prices = storePrices(state, input.productId);
+  const store = normalizedStore(input.store);
+  const selected = store
+    ? prices.find((price) => price.store === store)
+    : prices[0];
+  const baseUnit = baseUnitOf(state, input.productId);
+  const unit = input.unit?.trim() || selected?.unit || baseUnit;
+  const netUnit = input.netUnit?.trim() || selected?.netUnit || baseUnit;
   const normalized = {
-    store: normalizedStore(input.store),
+    store,
+    brand: input.brand?.trim() ?? selected?.brand ?? "",
+    unit,
+    unitPlural:
+      input.unitPlural?.trim() ||
+      selected?.unitPlural ||
+      pluralizeUnitName(unit),
+    netQuantity:
+      input.netQuantity !== undefined && input.netQuantity !== null
+        ? input.netQuantity
+        : selected?.netQuantity ?? 1,
+    netUnit,
     quantity: roundQuantity(input.quantity),
     unitPrice: input.unitPrice === null ? null : round2(input.unitPrice),
   };
@@ -540,6 +605,11 @@ export function receiveOrder(
     (order.lines ?? []).map((line) => ({
       productId: line.productId,
       store: line.store,
+      brand: line.brand,
+      unit: line.unit,
+      unitPlural: line.unitPlural,
+      netQuantity: line.netQuantity,
+      netUnit: line.netUnit,
       quantity: line.quantity,
       unitPrice: line.unitPrice,
     })),

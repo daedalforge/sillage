@@ -16,6 +16,7 @@
   import { menuDayNutrition } from "../nutrition";
   import {
     MENU_MEALS,
+    baseUnitOf,
     formatQuantity,
     getMenuCoverage,
     getMenuSummary,
@@ -194,7 +195,12 @@
     for (const group of groups) {
       lines.push(`${group.store} — ${formatMoney(group.total, 2)}`);
       for (const item of group.items) {
-        lines.push(`- ${item.product.name} : ${quantityLabel(item.product, item.toBuy)}`);
+        lines.push(
+          `- ${item.product.name} : ${quantityLabel(
+            baseUnitOf(shopping, item.product.id),
+            item.toBuy
+          )}`
+        );
       }
       lines.push("");
     }
@@ -517,11 +523,11 @@
                   <div class="shop-menu-gap-copy">
                     <strong>{item.product.name}</strong>
                     <small>
-                      Besoin {quantityLabel(item.product, item.need)} · stock {quantityLabel(item.product, item.stock)}
+                      Besoin {quantityLabel(baseUnitOf(shopping, item.product.id), item.need)} · stock {quantityLabel(baseUnitOf(shopping, item.product.id), item.stock)}
                     </small>
                   </div>
                   <div class="shop-menu-gap-price">
-                    {quantityLabel(item.product, item.toBuy)}
+                    {quantityLabel(baseUnitOf(shopping, item.product.id), item.toBuy)}
                     <small>{formatMoney(item.cost, 2)}</small>
                   </div>
                 </li>

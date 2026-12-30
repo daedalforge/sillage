@@ -1,10 +1,10 @@
 <script lang="ts">
   import { Search, Trash, X } from "@lucide/svelte";
   import { api } from "../api";
-  import { formatNumber, parseAmount } from "../domain";
-  import { pluralizeUnitName, productHasStockHistory } from "../shopping";
+  import { formatNumber } from "../domain";
+  import { productHasStockHistory } from "../shopping";
   import { app, closeModal, errorMessage, showToast, updateShopping } from "../store.svelte";
-  import type { NutritionBasis, NutritionEntry, ShoppingCategory } from "../types";
+  import type { NutritionEntry, ShoppingCategory } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
   let { productId }: { productId?: number } = $props();
@@ -27,11 +27,9 @@
   );
 
   let name = $state(product?.name ?? "");
+  let description = $state(product?.description ?? "");
   let category = $state<ShoppingCategory>(product?.category ?? "food");
-  let unit = $state(product?.unit ?? data.settings.shoppingUnits[0] ?? "");
   let nutritionId = $state<number | null>(product?.nutritionId ?? null);
-  let netQuantity = $state(product?.netQuantity != null ? String(product.netQuantity) : "");
-  let netUnit = $state<NutritionBasis>(product?.netUnit ?? "g");
   let selectedNutrition = $state<NutritionEntry | undefined>(
     product?.nutritionId != null
       ? data.nutrition.find((entry) => entry.id === product?.nutritionId)
@@ -43,19 +41,12 @@
   let nutritionMessage = $state("");
   let error = $state("");
 
-  const unitPlural = $derived(pluralizeUnitName(unit));
   const selected = $derived(
     selectedNutrition ??
       (nutritionId !== null
         ? data.nutrition.find((entry) => entry.id === nutritionId)
         : undefined)
   );
-  const unitChoices = $derived.by(() => {
-    const choices = [...data.settings.shoppingUnits];
-    if (unit && !choices.includes(unit)) choices.push(unit);
-    return choices;
-  });
-
   function sourceLabel(entry: NutritionEntry): string {
     return entry.source === "ciqual" ? "CIQUAL" : "OpenFoodFacts";
   }
@@ -143,38 +134,19 @@
       error = "Un produit porte déjà ce nom.";
       return;
     }
-    const trimmedUnit = unit.trim();
-    if (!trimmedUnit) {
-      error = "L’unité de stock est obligatoire.";
-      return;
-    }
     if (usedByRecipes.length > 0 && category !== "food") {
       error = "Ce produit est utilisé dans des recettes : il doit rester un produit alimentaire.";
       return;
     }
-    let parsedNetQuantity: number | null = null;
-    if (netQuantity.trim()) {
-      parsedNetQuantity = parseAmount(netQuantity);
-      if (parsedNetQuantity === null || parsedNetQuantity <= 0) {
-        error = "La contenance nette doit être un nombre positif.";
-        return;
-      }
-    }
-    const nutritionValues =
-      category === "food"
-        ? {
-            nutritionId: nutritionId ?? null,
-            netQuantity: parsedNetQuantity,
-            netUnit: parsedNetQuantity === null ? null : netUnit,
-          }
-        : { nutritionId: null, netQuantity: null, netUnit: null };
+    const nutritionValues = {
+      nutritionId: category === "food" ? nutritionId ?? null : null,
+    };
 
     const ok = await updateShopping((next) => {
       const values = {
         name: trimmedName,
+        description: description.trim(),
         category,
-        unit: trimmedUnit,
-        unitPlural: pluralizeUnitName(trimmedUnit),
         ...nutritionValues,
       };
       if (productId) {
@@ -235,7 +207,17 @@
 
     <label class="field">
       <span>Nom du produit</span>
-      <input type="text" required maxlength="90" placeholder="Ex. Café en grains 500 g" bind:value={name} />
+      <input type="text" required maxlength="90" placeholder="Ex. Pâtes blanches" bind:value={name} />
+    </label>
+
+    <label class="field">
+      <span>Description <em>facultatif</em></span>
+      <textarea
+        rows="2"
+        maxlength="240"
+        placeholder="Ex. Pâtes alimentaires de blé dur."
+        bind:value={description}
+      ></textarea>
     </label>
 
     <div class="form-grid">
@@ -248,45 +230,18 @@
           <option value="chat">Chat</option>
         </select>
       </label>
-      <label class="field">
-        <span>Unité</span>
-        <select bind:value={unit} aria-label="Unité du produit">
-          {#each unitChoices as choice (choice)}
-            <option value={choice}>{choice}</option>
-          {/each}
-        </select>
-      </label>
     </div>
-    {#if unit.trim()}
-      <p class="form-help">
-        Pluriel utilisé : « {unitPlural} ». Les unités se gèrent dans Réglage › Unités de courses.
-      </p>
-    {/if}
+    <p class="form-help">
+      Le produit reste volontairement générique : le conditionnement, la contenance et le
+      prix sont portés par chaque lot.
+    </p>
 
     {#if category === "food"}
       <fieldset class="nutrition-section">
         <legend>Nutrition</legend>
-        <div class="form-grid">
-          <label class="field">
-            <span>Contenance nette d’une unité</span>
-            <input
-              type="text"
-              inputmode="decimal"
-              placeholder="Ex. 500"
-              aria-label="Contenance nette d’une unité"
-              bind:value={netQuantity}
-            />
-          </label>
-          <label class="field">
-            <span>Unité de contenance</span>
-            <select bind:value={netUnit} aria-label="Unité de contenance">
-              <option value="g">g</option>
-              <option value="ml">ml</option>
-            </select>
-          </label>
-        </div>
         <p class="form-help">
-          Poids ou volume net d’une unité (1 {unit.trim() || "unité"}). Laissez vide si inconnu.
+          La contenance nette se renseigne sur chaque lot. Les valeurs ci-dessous restent
+          exprimées pour 100 g ou 100 ml.
         </p>
 
         {#if selected}

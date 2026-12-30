@@ -57,6 +57,7 @@ import {
 import type {
   MenuSlot,
   Recipe,
+  RecipeIngredient,
   ShoppingLot,
   ShoppingProduct,
   ShoppingState,
@@ -67,9 +68,8 @@ const WEEK = "2026-12-28";
 function product(overrides: Partial<ShoppingProduct> & { id: number }): ShoppingProduct {
   return {
     name: `Produit ${overrides.id}`,
+    description: "",
     category: "food",
-    unit: "unité",
-    unitPlural: "unités",
     ...overrides,
   };
 }
@@ -77,7 +77,12 @@ function product(overrides: Partial<ShoppingProduct> & { id: number }): Shopping
 function lot(overrides: Partial<ShoppingLot> & { id: number; productId: number }): ShoppingLot {
   return {
     store: "E.Leclerc",
+    brand: "",
+    unit: "unité",
+    unitPlural: "unités",
     quantity: 0,
+    netQuantity: 1,
+    netUnit: "unité",
     unitPrice: 1,
     purchaseDate: "2026-12-01",
     expiryDate: null,
@@ -86,7 +91,10 @@ function lot(overrides: Partial<ShoppingLot> & { id: number; productId: number }
 }
 
 function recipe(
-  overrides: Partial<Recipe> & { id: number; ingredients: Recipe["ingredients"] }
+  overrides: Omit<Partial<Recipe>, "ingredients"> & {
+    id: number;
+    ingredients: Array<Omit<RecipeIngredient, "unit"> & { unit?: string }>;
+  }
 ): Recipe {
   return {
     name: `Recette ${overrides.id}`,
@@ -94,6 +102,10 @@ function recipe(
     servings: 2,
     description: "",
     ...overrides,
+    ingredients: overrides.ingredients.map((ingredient) => ({
+      unit: "unité",
+      ...ingredient,
+    })),
   };
 }
 
@@ -115,40 +127,28 @@ function state(): ShoppingState {
       product({
         id: 1,
         name: "Café en grains 500 g",
-        unit: "paquet",
-        unitPlural: "paquets",
       }),
       product({
         id: 2,
         name: "Lait demi-écrémé 1 L",
-        unit: "brique",
-        unitPlural: "briques",
       }),
       product({
         id: 3,
         name: "Pâtes complètes 500 g",
-        unit: "paquet",
-        unitPlural: "paquets",
       }),
       product({
         id: 4,
         name: "Tomates concassées 400 g",
-        unit: "boîte",
-        unitPlural: "boîtes",
       }),
       product({
         id: 5,
         name: "Shampoing 400 ml",
         category: "hygiene",
-        unit: "flacon",
-        unitPlural: "flacons",
       }),
       product({
         id: 6,
         name: "Lessive 30 lavages",
         category: "home",
-        unit: "bidon",
-        unitPlural: "bidons",
       }),
     ],
     lots: [
@@ -241,12 +241,10 @@ describe("shopping stock and prices", () => {
     const chou = product({
       id: 1,
       name: "Chou vert",
-      unit: "kg",
-      unitPlural: "kg",
     });
     shopping.products[0] = chou;
     shopping.lots[0].quantity = 0.46;
-    shopping.recipes[1].ingredients = [{ productId: 1, quantity: 0.05 }];
+    shopping.recipes[1].ingredients = [{ productId: 1, quantity: 0.05, unit: "unité" }];
     shopping.menuSlots = [
       slot(4, 2, "lunch"),
       slot(4, 2, "dinner"),
@@ -302,7 +300,7 @@ describe("shopping stock and prices", () => {
 
   it("utilise le lot épuisé comme prix connu et trie les enseignes", () => {
     const shopping = state();
-    expect(storePrices(shopping, 1)).toEqual([
+    expect(storePrices(shopping, 1)).toMatchObject([
       { store: "Carrefour Market", unitPrice: 6.7 },
       { store: "E.Leclerc", unitPrice: 6.9 },
     ]);
@@ -747,7 +745,7 @@ describe("recipes and weekly menus", () => {
     expect(gaps).toHaveLength(2);
     expect(gaps[0].product.id).toBe(1);
     expect(gaps[0].toBuy).toBe(2);
-    expect(gaps[0].best).toEqual({ store: "Carrefour Market", unitPrice: 6.7 });
+    expect(gaps[0].best).toMatchObject({ store: "Carrefour Market", unitPrice: 6.7 });
     expect(gaps[0].cost).toBeCloseTo(13.4);
     expect(gaps[1].product.id).toBe(2);
     expect(gaps[1].toBuy).toBe(5);
@@ -829,16 +827,16 @@ describe("shopping calendar and helpers", () => {
     expect(formatQuantity(0.123)).toBe("0,123");
     expect(formatNeed(1.2)).toBe("1,2");
     expect(formatNeed(2)).toBe("2,0");
-    expect(pluralUnit(cafe, 1)).toBe("paquet");
-    expect(pluralUnit(cafe, 2)).toBe("paquets");
-    expect(pluralUnit(cafe, 0.5)).toBe("paquet");
+    expect(pluralUnit("paquet", 1)).toBe("paquet");
+    expect(pluralUnit("paquet", 2)).toBe("paquets");
+    expect(pluralUnit("paquet", 0.5)).toBe("paquet");
     expect(pluralizeUnitName("boîte")).toBe("boîtes");
     expect(pluralizeUnitName("poids")).toBe("poids");
     expect(pluralizeUnitName("kg")).toBe("kg");
     expect(pluralizeUnitName("L")).toBe("L");
     expect(pluralizeUnitName("pièce")).toBe("pièces");
-    expect(quantityLabel(cafe, 2)).toBe("2 paquets");
-    expect(quantityLabel(cafe, 0.5)).toBe("0,5 paquet");
+    expect(quantityLabel("paquet", 2)).toBe("2 paquets");
+    expect(quantityLabel("paquet", 0.5)).toBe("0,5 paquet");
     expect(shoppingCategoryLabel("food")).toBe("Alimentation");
     expect(shoppingCategoryLabel("hygiene")).toBe("Hygiène");
     expect(shoppingCategoryLabel("home")).toBe("Maison");

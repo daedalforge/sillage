@@ -48,9 +48,8 @@ function entry(overrides: Partial<NutritionEntry> & { id: number }): NutritionEn
 function product(overrides: Partial<ShoppingProduct> & { id: number }): ShoppingProduct {
   return {
     name: `Produit ${overrides.id}`,
+    description: "",
     category: "food",
-    unit: "paquet",
-    unitPlural: "paquets",
     ...overrides,
   };
 }
@@ -68,9 +67,8 @@ function recipe(
 }
 
 describe("valeurs nutritionnelles", () => {
-  it("convertit une fraction d’emballage en macros", () => {
-    const pasta = product({ id: 1, netQuantity: 500, netUnit: "g", nutritionId: 1 });
-    const result = productMacros(pasta, entry({ id: 1 }), 0.5);
+  it("calcule les macros d’une quantité exprimée en grammes", () => {
+    const result = productMacros(entry({ id: 1 }), 250, "g");
     expect(result?.macros).toEqual({
       energyKcal: 250,
       proteinG: 25,
@@ -83,8 +81,8 @@ describe("valeurs nutritionnelles", () => {
   it("calcule des macros par portion avec plusieurs ingrédients", () => {
     const state = {
       products: [
-        product({ id: 1, name: "Pâtes", netQuantity: 500, netUnit: "g", nutritionId: 1 }),
-        product({ id: 2, name: "Tomates", netQuantity: 400, netUnit: "g", nutritionId: 2 }),
+        product({ id: 1, name: "Pâtes", nutritionId: 1 }),
+        product({ id: 2, name: "Tomates", nutritionId: 2 }),
       ],
       entries: [
         entry({ id: 1, energyKcal: 350, proteinG: 12, carbohydrateG: 72, fatG: 1.5 }),
@@ -95,8 +93,8 @@ describe("valeurs nutritionnelles", () => {
       recipe({
         id: 1,
         ingredients: [
-          { productId: 1, quantity: 0.5 },
-          { productId: 2, quantity: 1 },
+          { productId: 1, quantity: 250, unit: "g" },
+          { productId: 2, quantity: 400, unit: "g" },
         ],
       }),
       state.products,
@@ -113,13 +111,13 @@ describe("valeurs nutritionnelles", () => {
       recipe({
         id: 1,
         ingredients: [
-          { productId: 1, quantity: 1 },
-          { productId: 2, quantity: 1 },
+          { productId: 1, quantity: 100, unit: "g" },
+          { productId: 2, quantity: 100, unit: "g" },
         ],
       }),
       [
-        product({ id: 1, name: "Sans contenance", nutritionId: 1 }),
-        product({ id: 2, name: "Sans référence", netQuantity: 100, netUnit: "g" }),
+        product({ id: 1, name: "Sans contenance" }),
+        product({ id: 2, name: "Sans référence", nutritionId: 2 }),
       ],
       [entry({ id: 1 })]
     );
@@ -128,8 +126,7 @@ describe("valeurs nutritionnelles", () => {
   });
 
   it("approximative la conversion entre grammes et millilitres", () => {
-    const oil = product({ id: 1, netQuantity: 750, netUnit: "ml", nutritionId: 1 });
-    const result = productMacros(oil, entry({ id: 1, basis: "g" }), 0.05);
+    const result = productMacros(entry({ id: 1, basis: "g" }), 37.5, "ml");
     expect(result?.approximate).toBe(true);
     expect(result?.macros.energyKcal).toBeCloseTo(37.5, 5);
   });
@@ -175,22 +172,22 @@ function slot(
 describe("nutrition des journées de menu", () => {
   it("additionne les repas prévus et faits sans compter les repas sautés", () => {
     const state = shoppingState({
-      products: [product({ id: 1, netQuantity: 100, netUnit: "g", nutritionId: 1 })],
+      products: [product({ id: 1, nutritionId: 1 })],
       recipes: [
         recipe({
           id: 1,
           servings: 2,
-          ingredients: [{ productId: 1, quantity: 2 }],
+          ingredients: [{ productId: 1, quantity: 200, unit: "g" }],
         }),
         recipe({
           id: 2,
           servings: 4,
-          ingredients: [{ productId: 1, quantity: 4 }],
+          ingredients: [{ productId: 1, quantity: 400, unit: "g" }],
         }),
         recipe({
           id: 3,
           servings: 1,
-          ingredients: [{ productId: 1, quantity: 10 }],
+          ingredients: [{ productId: 1, quantity: 1000, unit: "g" }],
         }),
       ],
       menuSlots: [
@@ -231,12 +228,12 @@ describe("nutrition des journées de menu", () => {
   it("ignore les autres jours et signale les données manquantes", () => {
     const state = shoppingState({
       products: [
-        product({ id: 1, name: "Sans contenance", nutritionId: 1 }),
-        product({ id: 2, netQuantity: 100, netUnit: "g", nutritionId: 1 }),
+        product({ id: 1, name: "Sans contenance" }),
+        product({ id: 2, nutritionId: 1 }),
       ],
       recipes: [
-        recipe({ id: 1, ingredients: [{ productId: 2, quantity: 1 }] }),
-        recipe({ id: 2, ingredients: [{ productId: 1, quantity: 1 }] }),
+        recipe({ id: 1, ingredients: [{ productId: 2, quantity: 100, unit: "g" }] }),
+        recipe({ id: 2, ingredients: [{ productId: 1, quantity: 100, unit: "g" }] }),
       ],
       menuSlots: [
         slot({ weekStart: "2026-01-05", dayIndex: 0, meal: "breakfast", recipeId: 1 }),
@@ -261,7 +258,9 @@ describe("nutrition des journées de menu", () => {
   it("renvoie un total nul quand aucun repas n’est chiffrable", () => {
     const state = shoppingState({
       products: [product({ id: 1, name: "Inconnu" })],
-      recipes: [recipe({ id: 1, ingredients: [{ productId: 1, quantity: 1 }] })],
+      recipes: [
+        recipe({ id: 1, ingredients: [{ productId: 1, quantity: 100, unit: "g" }] }),
+      ],
       menuSlots: [
         slot({ weekStart: "2026-01-05", dayIndex: 0, meal: "breakfast", recipeId: 1 }),
       ],

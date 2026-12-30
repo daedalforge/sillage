@@ -1,5 +1,5 @@
 import { formatMoney, plural } from "./domain";
-import { quantityLabel, storeColor } from "./shopping";
+import { packQuantityLabel, storeColor } from "./shopping";
 import type { WeeklyOrderSummary } from "./shoppingOrder";
 
 const WIDTH = 820;
@@ -198,7 +198,13 @@ export function layoutOrderPng(
         const labelWidth = fullWidth - 30 - priceColumn;
         const nameLines = wrapText(item.product.name, 19, 600, labelWidth, measure);
         const quantityLines = wrapText(
-          `À acheter : ${quantityLabel(item.product, item.need)}`,
+          `À acheter : ${packQuantityLabel(
+            item.quantity,
+            item.unit,
+            item.unitPlural,
+            item.netQuantity,
+            item.netUnit
+          )}`,
           14,
           400,
           labelWidth,
@@ -236,7 +242,7 @@ export function layoutOrderPng(
         const priceLabel =
           item.unitPrice === null
             ? "prix inconnu"
-            : `${formatMoney(item.unitPrice, 2)} / ${item.product.unit}`;
+            : `${formatMoney(item.unitPrice, 2)} / ${item.unit}`;
         text(cost, right, nameBaseline, 18, 600, INK, "right");
         text(priceLabel, right, nameBaseline + 21, 12, 400, MUTED, "right");
 

@@ -1,10 +1,7 @@
 <script lang="ts">
   import { ChefHat, Copy, Plus, Trash, X } from "@lucide/svelte";
   import { formatMoney, parseAmount } from "../domain";
-  import {
-    pluralUnit,
-    recommendation,
-  } from "../shopping";
+  import { recommendation } from "../shopping";
   import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
   import type { RecipeKind } from "../types";
   import BaseModal from "./BaseModal.svelte";
@@ -13,6 +10,7 @@
     key: number;
     productId: number;
     quantity: string;
+    unit: string;
   }
 
   let { recipeId }: { recipeId?: number } = $props();
@@ -31,9 +29,39 @@
 
   let keySeed = 0;
 
-  function newIngredient(productId = 0, quantity = "1"): IngredientDraft {
+  function defaultUnit(productId: number, current = ""): string {
+    const lot = shopping.lots.find((item) => item.productId === productId);
+    if (lot) return lot.netUnit;
+    for (const other of shopping.recipes) {
+      const saved = other.ingredients.find((item) => item.productId === productId);
+      if (saved) return saved.unit;
+    }
+    if (current.trim()) return current.trim();
+    const product = ingredientProduct(productId);
+    return product?.category === "food" ? "g" : "pièce";
+  }
+
+  function unitChoices(productId: number, current: string): string[] {
+    const units = new Set<string>(["g", "ml", "pièce", ...data.settings.shoppingUnits]);
+    for (const lot of shopping.lots) {
+      if (lot.productId === productId) units.add(lot.netUnit);
+    }
+    if (current.trim()) units.add(current.trim());
+    return [...units].filter((entry) => entry.trim().length > 0);
+  }
+
+  function newIngredient(
+    productId = 0,
+    quantity = "1",
+    unit = ""
+  ): IngredientDraft {
     keySeed += 1;
-    return { key: keySeed, productId, quantity };
+    return {
+      key: keySeed,
+      productId,
+      quantity,
+      unit: unit || (productId ? defaultUnit(productId) : ""),
+    };
   }
 
   let name = $state(recipe?.name ?? "");
@@ -42,7 +70,13 @@
   let description = $state(recipe?.description ?? "");
   let ingredients = $state<IngredientDraft[]>(
     recipe && recipe.ingredients.length
-      ? recipe.ingredients.map((ingredient) => newIngredient(ingredient.productId, String(ingredient.quantity)))
+      ? recipe.ingredients.map((ingredient) =>
+          newIngredient(
+            ingredient.productId,
+            String(ingredient.quantity),
+            ingredient.unit
+          )
+        )
       : [newIngredient()]
   );
   let error = $state("");
@@ -53,6 +87,8 @@
       const quantity = parseAmount(ingredient.quantity);
       const price = recommendation(shopping, ingredient.productId);
       if (quantity === null || quantity <= 0 || !price) return total;
+      const unit = ingredient.unit.trim() || defaultUnit(ingredient.productId);
+      if (unit.toLowerCase() !== price.netUnit.toLowerCase()) return total;
       return total + quantity * price.unitPrice;
     }, 0)
   );
@@ -65,6 +101,10 @@
     const used = new Set(ingredients.map((ingredient) => ingredient.productId));
     const candidate = foodProducts.find((item) => !used.has(item.id));
     ingredients.push(newIngredient(candidate?.id ?? 0));
+  }
+
+  function syncUnit(ingredient: IngredientDraft): void {
+    ingredient.unit = defaultUnit(ingredient.productId, ingredient.unit);
   }
 
   function removeIngredient(key: number): void {
@@ -85,7 +125,11 @@
     description = recipe.description;
     ingredients = recipe.ingredients.length
       ? recipe.ingredients.map((ingredient) =>
-          newIngredient(ingredient.productId, String(ingredient.quantity))
+          newIngredient(
+            ingredient.productId,
+            String(ingredient.quantity),
+            ingredient.unit
+          )
         )
       : [newIngredient()];
     copying = true;
@@ -114,7 +158,7 @@
       return;
     }
 
-    const merged = new Map<number, number>();
+    const merged = new Map<number, { quantity: number; unit: string }>();
     for (const ingredient of ingredients) {
       const product = ingredientProduct(ingredient.productId);
       if (!product) {
@@ -130,13 +174,34 @@
         error = "Chaque ingrédient doit avoir une quantité positive.";
         return;
       }
-      merged.set(product.id, (merged.get(product.id) ?? 0) + quantity);
+      const unit = ingredient.unit.trim() || defaultUnit(product.id);
+      if (!unit) {
+        error = `Indiquez l’unité de ${product.name}.`;
+        return;
+      }
+      const lot = shopping.lots.find((item) => item.productId === product.id);
+      if (lot && lot.netUnit.toLowerCase() !== unit.toLowerCase()) {
+        error = `L’unité de ${product.name} doit être « ${lot.netUnit} ».`;
+        return;
+      }
+      const current = merged.get(product.id);
+      if (current && current.unit.toLowerCase() !== unit.toLowerCase()) {
+        error = `Un même ingrédient doit utiliser une seule unité.`;
+        return;
+      }
+      merged.set(product.id, {
+        quantity: (current?.quantity ?? 0) + quantity,
+        unit,
+      });
     }
 
-    const nextIngredients = [...merged.entries()].map(([productId, quantity]) => ({
-      productId,
-      quantity,
-    }));
+    const nextIngredients = [...merged.entries()].map(
+      ([productId, value]) => ({
+        productId,
+        quantity: value.quantity,
+        unit: value.unit,
+      })
+    );
     const ok = await updateShopping((next) => {
       const values = {
         name: trimmedName,
@@ -232,12 +297,15 @@
           <span>Quantité</span>
           <span></span>
         </div>
-        {#each ingredients as ingredient (ingredient.key)}
-          {@const product = ingredientProduct(ingredient.productId)}
+        {#each ingredients as ingredient, index (ingredient.key)}
           <div class="shop-ingredient-row">
             <label class="field">
               <span class="sr-only">Ingrédient</span>
-              <select bind:value={ingredient.productId} aria-label="Ingrédient">
+              <select
+                bind:value={ingredient.productId}
+                aria-label="Ingrédient"
+                onchange={() => syncUnit(ingredient)}
+              >
                 <option value={0} disabled>Choisir un ingrédient</option>
                 {#each foodProducts as item (item.id)}
                   <option value={item.id}>{item.name}</option>
@@ -253,7 +321,14 @@
                   bind:value={ingredient.quantity}
                   aria-label="Quantité de l’ingrédient"
                 />
-                <span>{product ? pluralUnit(product, parseAmount(ingredient.quantity) ?? 1) : "unité"}</span>
+                <select
+                  bind:value={ingredient.unit}
+                  aria-label={`Unité de l’ingrédient ${index + 1}`}
+                >
+                  {#each unitChoices(ingredient.productId, ingredient.unit) as choice (choice)}
+                    <option value={choice}>{choice}</option>
+                  {/each}
+                </select>
               </span>
             </label>
             <button

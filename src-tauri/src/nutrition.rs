@@ -296,32 +296,6 @@ pub fn query_referenced_entries(
 
 pub fn validate_product_links(conn: &Connection, shopping: &ShoppingState) -> Result<()> {
     for product in &shopping.products {
-        match (&product.net_unit, product.net_quantity) {
-            (None, None) => {}
-            (Some(unit), Some(quantity)) => {
-                if !matches!(unit.as_str(), "g" | "ml") {
-                    bail!(
-                        "L’unité de contenance de « {} » doit être g ou ml.",
-                        product.name
-                    );
-                }
-                if !quantity.is_finite() || quantity <= 0.0 {
-                    bail!(
-                        "La contenance nette de « {} » doit être un nombre positif.",
-                        product.name
-                    );
-                }
-            }
-            (Some(_), None) => bail!(
-                "La contenance nette de « {} » doit être renseignée quand son unité l’est.",
-                product.name
-            ),
-            (None, Some(_)) => bail!(
-                "L’unité de contenance de « {} » doit être renseignée quand sa contenance l’est.",
-                product.name
-            ),
-        }
-
         if let Some(nutrition_id) = product.nutrition_id {
             if product.category != "food" {
                 bail!(
@@ -346,17 +320,21 @@ pub fn validate_product_links(conn: &Connection, shopping: &ShoppingState) -> Re
 }
 
 pub fn apply_demo_nutrition(conn: &Connection, shopping: &mut ShoppingState) -> Result<()> {
-    for (name, code, quantity, unit) in DEMO_NUTRITION {
-        let Some(product) = shopping
+    for (name, code, net_content, net_unit) in DEMO_NUTRITION {
+        let product_id = shopping
             .products
-            .iter_mut()
+            .iter()
             .find(|product| product.name == *name)
-        else {
+            .map(|product| product.id);
+        let Some(product_id) = product_id else {
             continue;
         };
-        if product.nutrition_id.is_some()
-            || product.net_quantity.is_some()
-            || product.net_unit.is_some()
+        if shopping
+            .products
+            .iter()
+            .find(|product| product.id == product_id)
+            .and_then(|product| product.nutrition_id)
+            .is_some()
         {
             continue;
         }
@@ -369,9 +347,31 @@ pub fn apply_demo_nutrition(conn: &Connection, shopping: &mut ShoppingState) -> 
             )
             .optional()?;
         if let Some(entry_id) = entry_id {
-            product.nutrition_id = Some(entry_id);
-            product.net_quantity = Some(*quantity);
-            product.net_unit = Some((*unit).to_string());
+            if let Some(product) = shopping
+                .products
+                .iter_mut()
+                .find(|product| product.id == product_id)
+            {
+                product.nutrition_id = Some(entry_id);
+            }
+            for lot in shopping
+                .lots
+                .iter_mut()
+                .filter(|lot| lot.product_id == product_id)
+            {
+                lot.net_quantity = *net_content;
+                lot.net_unit = (*net_unit).to_string();
+            }
+            for recipe in shopping.recipes.iter_mut() {
+                for ingredient in recipe
+                    .ingredients
+                    .iter_mut()
+                    .filter(|ingredient| ingredient.product_id == product_id)
+                {
+                    ingredient.quantity *= *net_content;
+                    ingredient.unit = (*net_unit).to_string();
+                }
+            }
         }
     }
     Ok(())
@@ -933,11 +933,8 @@ mod tests {
                 id: 1,
                 name: "Savon".to_string(),
                 category: "hygiene".to_string(),
-                unit: "pièce".to_string(),
-                unit_plural: "pièces".to_string(),
+                description: String::new(),
                 nutrition_id: Some(1),
-                net_quantity: Some(100.0),
-                net_unit: Some("g".to_string()),
             }],
             ..ShoppingState::default()
         };
@@ -952,11 +949,8 @@ mod tests {
                 id: 1,
                 name: "Pâtes".to_string(),
                 category: "food".to_string(),
-                unit: "paquet".to_string(),
-                unit_plural: "paquets".to_string(),
+                description: String::new(),
                 nutrition_id: Some(999),
-                net_quantity: Some(500.0),
-                net_unit: Some("g".to_string()),
             }],
             ..ShoppingState::default()
         };

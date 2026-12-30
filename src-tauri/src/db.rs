@@ -1658,6 +1658,257 @@ fn normalize_shopping_units(units: Vec<String>) -> Result<Vec<String>> {
     Ok(normalized)
 }
 
+struct LegacyShoppingProduct {
+    unit: String,
+    unit_plural: String,
+    net_quantity: Option<f64>,
+    net_unit: Option<String>,
+}
+
+fn value_string(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> String {
+    map.get(key)
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn set_json_string(
+    map: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    fallback: String,
+) {
+    let missing = map
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .map(|value| value.trim().is_empty())
+        .unwrap_or(true);
+    if missing {
+        map.insert(key.to_string(), serde_json::Value::String(fallback));
+    }
+}
+
+fn set_json_net_quantity(
+    map: &mut serde_json::Map<String, serde_json::Value>,
+    fallback: Option<f64>,
+) {
+    let valid = map
+        .get("netQuantity")
+        .and_then(serde_json::Value::as_f64)
+        .map(|value| value.is_finite() && value > 0.0)
+        .unwrap_or(false);
+    if !valid {
+        let value = fallback
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .unwrap_or(1.0);
+        map.insert("netQuantity".to_string(), serde_json::Value::from(value));
+    }
+}
+
+fn legacy_net_unit(info: &LegacyShoppingProduct) -> String {
+    info.net_unit
+        .clone()
+        .filter(|unit| !unit.trim().is_empty())
+        .unwrap_or_else(|| info.unit.clone())
+}
+
+fn migrate_shopping_payload(payload: &str) -> Result<ShoppingState> {
+    let mut value: serde_json::Value =
+        serde_json::from_str(payload).context("lecture des données Shopping impossible")?;
+    let mut legacy: BTreeMap<i64, LegacyShoppingProduct> = BTreeMap::new();
+
+    if let Some(products) = value
+        .get_mut("products")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for product in products.iter_mut() {
+            let Some(map) = product.as_object_mut() else {
+                continue;
+            };
+            let id = map
+                .get("id")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            if id > 0 && map.contains_key("unit") {
+                legacy.insert(
+                    id,
+                    LegacyShoppingProduct {
+                        unit: value_string(map, "unit"),
+                        unit_plural: value_string(map, "unitPlural"),
+                        net_quantity: map.get("netQuantity").and_then(serde_json::Value::as_f64),
+                        net_unit: map
+                            .get("netUnit")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_string),
+                    },
+                );
+            }
+            if !map.contains_key("description") {
+                map.insert(
+                    "description".to_string(),
+                    serde_json::Value::String(String::new()),
+                );
+            }
+            map.remove("unit");
+            map.remove("unitPlural");
+            map.remove("netQuantity");
+            map.remove("netUnit");
+        }
+    }
+
+    if let Some(lots) = value
+        .get_mut("lots")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for lot in lots.iter_mut() {
+            let Some(map) = lot.as_object_mut() else {
+                continue;
+            };
+            let product_id = map
+                .get("productId")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            let info = legacy.get(&product_id);
+            if !map.contains_key("brand") {
+                map.insert(
+                    "brand".to_string(),
+                    serde_json::Value::String(String::new()),
+                );
+            }
+            let unit = info.map(|entry| entry.unit.clone()).unwrap_or_default();
+            set_json_string(map, "unit", unit.clone());
+            let plural = info
+                .map(|entry| entry.unit_plural.clone())
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| unit.clone());
+            set_json_string(map, "unitPlural", plural);
+            set_json_net_quantity(map, info.and_then(|entry| entry.net_quantity));
+            let net_unit = info.map(legacy_net_unit).unwrap_or_default();
+            set_json_string(map, "netUnit", net_unit);
+        }
+    }
+
+    if let Some(recipes) = value
+        .get_mut("recipes")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for recipe in recipes.iter_mut() {
+            let Some(ingredients) = recipe
+                .get_mut("ingredients")
+                .and_then(serde_json::Value::as_array_mut)
+            else {
+                continue;
+            };
+            for ingredient in ingredients.iter_mut() {
+                let Some(map) = ingredient.as_object_mut() else {
+                    continue;
+                };
+                let product_id = map
+                    .get("productId")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(0);
+                let info = legacy.get(&product_id);
+                let unit = info.map(|entry| entry.unit.clone()).unwrap_or_default();
+                set_json_string(map, "unit", unit.clone());
+                let Some(info) = info else {
+                    continue;
+                };
+                let net_quantity = info
+                    .net_quantity
+                    .filter(|value| value.is_finite() && *value > 0.0);
+                let net_unit = legacy_net_unit(info);
+                if let Some(net_quantity) = net_quantity {
+                    if !net_unit.trim().is_empty() {
+                        let quantity = map
+                            .get("quantity")
+                            .and_then(serde_json::Value::as_f64)
+                            .unwrap_or(0.0);
+                        map.insert(
+                            "quantity".to_string(),
+                            serde_json::Value::from(quantity * net_quantity),
+                        );
+                        map.insert("unit".to_string(), serde_json::Value::String(net_unit));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(orders) = value
+        .get_mut("orders")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for order in orders.iter_mut() {
+            let Some(lines) = order
+                .get_mut("lines")
+                .and_then(serde_json::Value::as_array_mut)
+            else {
+                continue;
+            };
+            for line in lines.iter_mut() {
+                let Some(map) = line.as_object_mut() else {
+                    continue;
+                };
+                let product_id = map
+                    .get("productId")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(0);
+                let info = legacy.get(&product_id);
+                if !map.contains_key("brand") {
+                    map.insert(
+                        "brand".to_string(),
+                        serde_json::Value::String(String::new()),
+                    );
+                }
+                let unit = info.map(|entry| entry.unit.clone()).unwrap_or_default();
+                set_json_string(map, "unit", unit.clone());
+                let plural = info
+                    .map(|entry| entry.unit_plural.clone())
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or_else(|| unit.clone());
+                set_json_string(map, "unitPlural", plural);
+                set_json_net_quantity(map, info.and_then(|entry| entry.net_quantity));
+                let net_unit = info.map(legacy_net_unit).unwrap_or_default();
+                set_json_string(map, "netUnit", net_unit);
+            }
+        }
+    }
+
+    if let Some(overrides) = value
+        .get_mut("planOverrides")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for plan_override in overrides.iter_mut() {
+            let Some(map) = plan_override.as_object_mut() else {
+                continue;
+            };
+            let product_id = map
+                .get("productId")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            let Some(info) = legacy.get(&product_id) else {
+                continue;
+            };
+            let Some(net_quantity) = info
+                .net_quantity
+                .filter(|value| value.is_finite() && *value > 0.0)
+            else {
+                continue;
+            };
+            if legacy_net_unit(info).trim().is_empty() {
+                continue;
+            }
+            if let Some(quantity) = map.get("quantity").and_then(serde_json::Value::as_f64) {
+                map.insert(
+                    "quantity".to_string(),
+                    serde_json::Value::from(quantity * net_quantity),
+                );
+            }
+        }
+    }
+
+    serde_json::from_value(value).context("lecture des données Shopping impossible")
+}
+
 fn query_shopping(conn: &Connection) -> Result<ShoppingState> {
     let payload: Option<String> = conn
         .query_row(
@@ -1667,9 +1918,7 @@ fn query_shopping(conn: &Connection) -> Result<ShoppingState> {
         )
         .optional()?;
     match payload {
-        Some(payload) => {
-            serde_json::from_str(&payload).context("lecture des données Shopping impossible")
-        }
+        Some(payload) => migrate_shopping_payload(&payload),
         None => Ok(ShoppingState::default()),
     }
 }
@@ -1694,9 +1943,6 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         ) {
             bail!("Catégorie de produit inconnue.");
         }
-        if product.unit.trim().is_empty() || product.unit_plural.trim().is_empty() {
-            bail!("L’unité d’un produit est obligatoire.");
-        }
     }
 
     let product_by_id: BTreeMap<i64, &ShoppingProduct> = shopping
@@ -1705,6 +1951,7 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         .map(|product| (product.id, product))
         .collect();
     let mut lot_ids = HashSet::new();
+    let mut lot_units: BTreeMap<i64, String> = BTreeMap::new();
     for lot in &shopping.lots {
         if lot.id <= 0 || !lot_ids.insert(lot.id) {
             bail!("Un identifiant de lot est invalide ou en double.");
@@ -1714,6 +1961,23 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         }
         if lot.store.trim().is_empty() {
             bail!("L’enseigne d’un lot est obligatoire.");
+        }
+        if lot.unit.trim().is_empty() || lot.unit_plural.trim().is_empty() {
+            bail!("Le conditionnement d’un lot est obligatoire.");
+        }
+        if !lot.net_quantity.is_finite() || lot.net_quantity <= 0.0 {
+            bail!("La contenance d’un conditionnement doit être positive.");
+        }
+        if lot.net_unit.trim().is_empty() {
+            bail!("L’unité de contenance d’un lot est obligatoire.");
+        }
+        let net_unit = lot.net_unit.trim().to_lowercase();
+        if let Some(existing) = lot_units.get(&lot.product_id) {
+            if *existing != net_unit {
+                bail!("Les lots d’un même produit doivent partager la même unité de base.");
+            }
+        } else {
+            lot_units.insert(lot.product_id, net_unit);
         }
         validate_finite_non_negative(lot.quantity, "La quantité d’un lot")?;
         validate_finite_non_negative(lot.unit_price, "Le prix unitaire d’un lot")?;
@@ -1727,6 +1991,7 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
 
     let mut recipe_ids = HashSet::new();
     let mut recipe_names = HashSet::new();
+    let mut recipe_units: BTreeMap<i64, String> = BTreeMap::new();
     for recipe in &shopping.recipes {
         if recipe.id <= 0 || !recipe_ids.insert(recipe.id) {
             bail!("Un identifiant de recette est invalide ou en double.");
@@ -1760,6 +2025,26 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             }
             if !ingredient.quantity.is_finite() || ingredient.quantity <= 0.0 {
                 bail!("La quantité d’un ingrédient doit être positive.");
+            }
+            let unit = ingredient.unit.trim().to_lowercase();
+            if unit.is_empty() {
+                bail!("L’unité d’un ingrédient est obligatoire.");
+            }
+            if let Some(existing) = recipe_units.get(&ingredient.product_id) {
+                if *existing != unit {
+                    bail!("Un même ingrédient doit utiliser une seule unité.");
+                }
+            } else {
+                recipe_units.insert(ingredient.product_id, unit);
+            }
+        }
+    }
+    for (product_id, unit) in &recipe_units {
+        if let Some(lot_unit) = lot_units.get(product_id) {
+            if lot_unit != unit {
+                bail!(
+                    "L’unité d’un ingrédient doit correspondre à l’unité de base des lots du produit."
+                );
             }
         }
     }
@@ -1893,6 +2178,25 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         for line in &order.lines {
             if !product_by_id.contains_key(&line.product_id) {
                 bail!("Un bon de commande référence un produit inconnu.");
+            }
+            if line.unit.trim().is_empty() || line.unit_plural.trim().is_empty() {
+                bail!("Le conditionnement d’une ligne de bon de commande est obligatoire.");
+            }
+            if !line.net_quantity.is_finite() || line.net_quantity <= 0.0 {
+                bail!("La contenance d’une ligne de bon de commande doit être positive.");
+            }
+            if line.net_unit.trim().is_empty() {
+                bail!("L’unité de contenance d’une ligne de bon de commande est obligatoire.");
+            }
+            if let Some(expected) = lot_units
+                .get(&line.product_id)
+                .or_else(|| recipe_units.get(&line.product_id))
+            {
+                if expected != &line.net_unit.trim().to_lowercase() {
+                    bail!(
+                        "L’unité de contenance d’une ligne de bon de commande doit correspondre au produit."
+                    );
+                }
             }
             if !line_product_ids.insert(line.product_id) {
                 bail!("Un produit figure deux fois dans le même bon de commande.");
@@ -2098,6 +2402,23 @@ fn current_week_start() -> String {
         .to_string()
 }
 
+fn demo_product_unit(product_id: i64) -> (&'static str, &'static str) {
+    match product_id {
+        1 | 3 | 4 | 11 | 16 => ("paquet", "paquets"),
+        2 => ("brique", "briques"),
+        5 => ("bouteille", "bouteilles"),
+        6 | 8 | 10 => ("boîte", "boîtes"),
+        7 => ("plaquette", "plaquettes"),
+        9 => ("pot", "pots"),
+        12 => ("tube", "tubes"),
+        13 | 18 => ("flacon", "flacons"),
+        14 => ("savon", "savons"),
+        15 => ("bidon", "bidons"),
+        17 => ("rouleau", "rouleaux"),
+        _ => ("unité", "unités"),
+    }
+}
+
 fn demo_shopping_state() -> ShoppingState {
     let week_start = current_week_start();
     let products = vec![
@@ -2105,144 +2426,108 @@ fn demo_shopping_state() -> ShoppingState {
             id: 1,
             name: "Café en grains 500 g".to_string(),
             category: "food".to_string(),
-            unit: "paquet".to_string(),
-            unit_plural: "paquets".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 2,
             name: "Lait demi-écrémé 1 L".to_string(),
             category: "food".to_string(),
-            unit: "brique".to_string(),
-            unit_plural: "briques".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 3,
             name: "Pâtes complètes 500 g".to_string(),
             category: "food".to_string(),
-            unit: "paquet".to_string(),
-            unit_plural: "paquets".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 4,
             name: "Riz basmati 1 kg".to_string(),
             category: "food".to_string(),
-            unit: "paquet".to_string(),
-            unit_plural: "paquets".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 5,
             name: "Huile d’olive vierge 75 cl".to_string(),
             category: "food".to_string(),
-            unit: "bouteille".to_string(),
-            unit_plural: "bouteilles".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 6,
             name: "Tomates concassées 400 g".to_string(),
             category: "food".to_string(),
-            unit: "boîte".to_string(),
-            unit_plural: "boîtes".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 7,
             name: "Beurre doux 250 g".to_string(),
             category: "food".to_string(),
-            unit: "plaquette".to_string(),
-            unit_plural: "plaquettes".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 8,
             name: "Œufs plein air × 6".to_string(),
             category: "food".to_string(),
-            unit: "boîte".to_string(),
-            unit_plural: "boîtes".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 9,
             name: "Yaourts nature 125 g".to_string(),
             category: "food".to_string(),
-            unit: "pot".to_string(),
-            unit_plural: "pots".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 10,
             name: "Thé vert 20 sachets".to_string(),
             category: "food".to_string(),
-            unit: "boîte".to_string(),
-            unit_plural: "boîtes".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 11,
             name: "Papier toilette 12 rouleaux".to_string(),
             category: "hygiene".to_string(),
-            unit: "paquet".to_string(),
-            unit_plural: "paquets".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 12,
             name: "Dentifrice 75 ml".to_string(),
             category: "hygiene".to_string(),
-            unit: "tube".to_string(),
-            unit_plural: "tubes".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 13,
             name: "Shampoing 400 ml".to_string(),
             category: "hygiene".to_string(),
-            unit: "flacon".to_string(),
-            unit_plural: "flacons".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 14,
             name: "Savon de Marseille 100 g".to_string(),
             category: "hygiene".to_string(),
-            unit: "savon".to_string(),
-            unit_plural: "savons".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 15,
             name: "Lessive 30 lavages".to_string(),
             category: "home".to_string(),
-            unit: "bidon".to_string(),
-            unit_plural: "bidons".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 16,
             name: "Éponges × 3".to_string(),
             category: "home".to_string(),
-            unit: "paquet".to_string(),
-            unit_plural: "paquets".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 17,
             name: "Sacs-poubelle 20 L".to_string(),
             category: "home".to_string(),
-            unit: "rouleau".to_string(),
-            unit_plural: "rouleaux".to_string(),
             ..ShoppingProduct::default()
         },
         ShoppingProduct {
             id: 18,
             name: "Gel douche 250 ml".to_string(),
             category: "hygiene".to_string(),
-            unit: "flacon".to_string(),
-            unit_plural: "flacons".to_string(),
             ..ShoppingProduct::default()
         },
     ];
@@ -2511,14 +2796,22 @@ fn demo_shopping_state() -> ShoppingState {
     ]
     .into_iter()
     .map(
-        |(id, product_id, store, quantity, unit_price, purchase_date, expiry_date)| ShoppingLot {
-            id,
-            product_id,
-            store: store.to_string(),
-            quantity,
-            unit_price,
-            purchase_date: purchase_date.to_string(),
-            expiry_date: expiry_date.map(str::to_string),
+        |(id, product_id, store, quantity, unit_price, purchase_date, expiry_date)| {
+            let (unit, unit_plural) = demo_product_unit(product_id);
+            ShoppingLot {
+                id,
+                product_id,
+                store: store.to_string(),
+                brand: String::new(),
+                unit: unit.to_string(),
+                unit_plural: unit_plural.to_string(),
+                quantity,
+                net_quantity: 1.0,
+                net_unit: unit.to_string(),
+                unit_price,
+                purchase_date: purchase_date.to_string(),
+                expiry_date: expiry_date.map(str::to_string),
+            }
         },
     )
     .collect();
@@ -2530,9 +2823,9 @@ fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Un plat de semaine simple, avec des tomates concassées et un filet d’huile d’olive.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 3, quantity: 0.5 },
-                RecipeIngredient { product_id: 6, quantity: 1.0 },
-                RecipeIngredient { product_id: 5, quantity: 0.05 },
+                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string() },
+                RecipeIngredient { product_id: 6, quantity: 1.0, unit: demo_product_unit(6).0.to_string() },
+                RecipeIngredient { product_id: 5, quantity: 0.05, unit: demo_product_unit(5).0.to_string() },
             ],
         },
         Recipe {
@@ -2542,9 +2835,9 @@ fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Un riz crémeux cuit directement avec les tomates et un peu d’huile.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 4, quantity: 0.5 },
-                RecipeIngredient { product_id: 6, quantity: 0.75 },
-                RecipeIngredient { product_id: 5, quantity: 0.05 },
+                RecipeIngredient { product_id: 4, quantity: 0.5, unit: demo_product_unit(4).0.to_string() },
+                RecipeIngredient { product_id: 6, quantity: 0.75, unit: demo_product_unit(6).0.to_string() },
+                RecipeIngredient { product_id: 5, quantity: 0.05, unit: demo_product_unit(5).0.to_string() },
             ],
         },
         Recipe {
@@ -2554,8 +2847,8 @@ fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Trois œufs et une noix de beurre, prêts en quelques minutes.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 8, quantity: 0.5 },
-                RecipeIngredient { product_id: 7, quantity: 0.3 },
+                RecipeIngredient { product_id: 8, quantity: 0.5, unit: demo_product_unit(8).0.to_string() },
+                RecipeIngredient { product_id: 7, quantity: 0.3, unit: demo_product_unit(7).0.to_string() },
             ],
         },
         Recipe {
@@ -2565,10 +2858,10 @@ fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Des pâtes fondantes au lait, avec tomates et beurre pour un dîner réconfortant.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 3, quantity: 0.5 },
-                RecipeIngredient { product_id: 2, quantity: 1.0 },
-                RecipeIngredient { product_id: 7, quantity: 0.3 },
-                RecipeIngredient { product_id: 6, quantity: 0.5 },
+                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string() },
+                RecipeIngredient { product_id: 2, quantity: 1.0, unit: demo_product_unit(2).0.to_string() },
+                RecipeIngredient { product_id: 7, quantity: 0.3, unit: demo_product_unit(7).0.to_string() },
+                RecipeIngredient { product_id: 6, quantity: 0.5, unit: demo_product_unit(6).0.to_string() },
             ],
         },
         Recipe {
@@ -2578,8 +2871,8 @@ fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Le classique du placard, sans viande et sans détour.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 3, quantity: 0.5 },
-                RecipeIngredient { product_id: 7, quantity: 0.4 },
+                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string() },
+                RecipeIngredient { product_id: 7, quantity: 0.4, unit: demo_product_unit(7).0.to_string() },
             ],
         },
         Recipe {
@@ -2589,9 +2882,9 @@ fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Un dessert doux à base de riz, de lait et d’une noix de beurre.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 4, quantity: 0.25 },
-                RecipeIngredient { product_id: 2, quantity: 2.0 },
-                RecipeIngredient { product_id: 7, quantity: 0.2 },
+                RecipeIngredient { product_id: 4, quantity: 0.25, unit: demo_product_unit(4).0.to_string() },
+                RecipeIngredient { product_id: 2, quantity: 2.0, unit: demo_product_unit(2).0.to_string() },
+                RecipeIngredient { product_id: 7, quantity: 0.2, unit: demo_product_unit(7).0.to_string() },
             ],
         },
     ];
@@ -4679,8 +4972,13 @@ mod tests {
             .find(|product| product.name == "Pâtes complètes 500 g")
             .unwrap();
         assert!(pasta.nutrition_id.is_some());
-        assert_eq!(pasta.net_quantity, Some(500.0));
-        assert_eq!(pasta.net_unit.as_deref(), Some("g"));
+        let pasta_lot = shopping
+            .lots
+            .iter()
+            .find(|lot| lot.product_id == pasta.id)
+            .unwrap();
+        assert_eq!(pasta_lot.net_quantity, 500.0);
+        assert_eq!(pasta_lot.net_unit, "g");
 
         let stock_value: f64 = shopping
             .lots
@@ -4833,6 +5131,11 @@ mod tests {
             lines: vec![ShoppingOrderLine {
                 product_id: 1,
                 store: Some("Carrefour Market".to_string()),
+                brand: String::new(),
+                unit: "paquet".to_string(),
+                unit_plural: "paquets".to_string(),
+                net_quantity: 500.0,
+                net_unit: "g".to_string(),
                 quantity: 0.125,
                 unit_price: Some(3.4),
                 added: false,
@@ -4893,6 +5196,11 @@ mod tests {
         duplicate_line.orders[0].lines.push(ShoppingOrderLine {
             product_id: 1,
             store: None,
+            brand: String::new(),
+            unit: "paquet".to_string(),
+            unit_plural: "paquets".to_string(),
+            net_quantity: 500.0,
+            net_unit: "g".to_string(),
             quantity: 1.0,
             unit_price: None,
             added: true,
@@ -4996,7 +5304,12 @@ mod tests {
             id: next_lot_id,
             product_id,
             store: "Test".to_string(),
+            brand: String::new(),
+            unit: "paquet".to_string(),
+            unit_plural: "paquets".to_string(),
             quantity: 1.0,
+            net_quantity: 500.0,
+            net_unit: "g".to_string(),
             unit_price: 2.0,
             purchase_date: "2026-12-28".to_string(),
             expiry_date: None,
@@ -6732,5 +7045,93 @@ mod tests {
 
         set_default_account(&mut conn, None).unwrap();
         assert_eq!(state_of(&conn).settings.default_account_id, None);
+    }
+
+    #[test]
+    fn legacy_shopping_payload_is_migrated_to_packaging_on_lots() {
+        let legacy = r#"{
+          "products": [{
+            "id": 1,
+            "name": "Pâtes",
+            "category": "food",
+            "unit": "paquet",
+            "unitPlural": "paquets",
+            "nutritionId": null,
+            "netQuantity": 500.0,
+            "netUnit": "g"
+          }],
+          "lots": [{
+            "id": 1,
+            "productId": 1,
+            "store": "E.Leclerc",
+            "quantity": 2.0,
+            "unitPrice": 1.5,
+            "purchaseDate": "2026-01-01",
+            "expiryDate": null
+          }],
+          "recipes": [{
+            "id": 1,
+            "name": "Recette",
+            "kind": "plat",
+            "servings": 2.0,
+            "description": "",
+            "ingredients": [{ "productId": 1, "quantity": 0.5 }]
+          }],
+          "menuSlots": [],
+          "monthlyBudget": 0.0,
+          "planOverrides": [{
+            "month": "2026-01",
+            "productId": 1,
+            "quantity": 4.0,
+            "store": null,
+            "included": true
+          }],
+          "orderOverrides": [],
+          "orderDiscounts": [],
+          "orders": [{
+            "id": 1,
+            "startDate": "2026-01-01",
+            "createdAt": "2026-01-01",
+            "validatedAt": null,
+            "lines": [{
+              "productId": 1,
+              "store": "E.Leclerc",
+              "quantity": 1.0,
+              "unitPrice": 1.5,
+              "added": false
+            }],
+            "discounts": []
+          }],
+          "stockEvents": [{
+            "id": 1,
+            "date": "2026-01-01",
+            "kind": "purchase",
+            "label": "Achat",
+            "productId": 1,
+            "items": [{ "lotId": 1, "delta": 2.0 }],
+            "menu": null,
+            "orderId": null,
+            "reversed": false,
+            "reversesEventId": null
+          }]
+        }"#;
+        let state = migrate_shopping_payload(legacy).unwrap();
+        let product = state.products.first().unwrap();
+        assert_eq!(product.description, "");
+        let lot = state.lots.first().unwrap();
+        assert_eq!(lot.unit, "paquet");
+        assert_eq!(lot.unit_plural, "paquets");
+        assert_eq!(lot.net_quantity, 500.0);
+        assert_eq!(lot.net_unit, "g");
+        let ingredient = state.recipes[0].ingredients.first().unwrap();
+        assert_eq!(ingredient.unit, "g");
+        assert_eq!(ingredient.quantity, 250.0);
+        assert_eq!(state.plan_overrides[0].quantity, Some(2000.0));
+        let line = state.orders[0].lines.first().unwrap();
+        assert_eq!(line.unit, "paquet");
+        assert_eq!(line.net_unit, "g");
+        assert_eq!(line.net_quantity, 500.0);
+        assert_eq!(line.quantity, 1.0);
+        validate_shopping(&state).unwrap();
     }
 }

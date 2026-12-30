@@ -1,4 +1,4 @@
-import { addDaysIso, daysInMonth, parseDate, round2 } from "./domain";
+import { addDaysIso, daysInMonth, formatMoney, parseDate, round2 } from "./domain";
 import type {
   MenuMeal,
   MenuSlot,
@@ -17,7 +17,16 @@ import type {
 
 export interface StorePrice {
   store: string;
+  /** Prix rapporté à l’unité de base du stock (g, ml, pièce…). */
   unitPrice: number;
+  /** Prix d’un conditionnement, tel qu’affiché en rayon. */
+  packPrice: number;
+  brand: string;
+  unit: string;
+  unitPlural: string;
+  netQuantity: number;
+  netUnit: string;
+  lotId: number;
 }
 
 export interface ShoppingStatus {
@@ -31,6 +40,7 @@ export interface ShoppingPlanRow {
   quantity: number;
   store: string | null;
   unitPrice: number | null;
+  unit: string;
   included: boolean;
   prices: StorePrice[];
   cost: number;
@@ -142,6 +152,11 @@ export interface MenuReopenResult {
 export interface PurchaseInput {
   productId: number;
   store: string;
+  brand?: string;
+  unit?: string;
+  unitPlural?: string;
+  netQuantity?: number;
+  netUnit?: string;
   quantity: number;
   unitPrice: number;
   purchaseDate: string;
@@ -153,6 +168,11 @@ export interface PurchaseInput {
 export interface PurchaseOrderReceiptRow {
   productId: number;
   store: string | null;
+  brand?: string;
+  unit?: string;
+  unitPlural?: string;
+  netQuantity?: number;
+  netUnit?: string;
   quantity: number;
   unitPrice: number | null;
 }
@@ -257,6 +277,44 @@ export function nextId(items: Array<{ id: number }>): number {
 
 export function productById(state: ShoppingState, id: number): ShoppingProduct | undefined {
   return state.products.find((product) => product.id === id);
+}
+
+/** Contenance nette d’un conditionnement, avec repli sûr pour les anciens lots. */
+export function lotContent(lot: ShoppingLot): number {
+  return Number.isFinite(lot.netQuantity) && lot.netQuantity > 0 ? lot.netQuantity : 1;
+}
+
+/** Quantité de stock exprimée dans l’unité de base du produit. */
+export function lotBaseQuantity(lot: ShoppingLot): number {
+  return lot.quantity * lotContent(lot);
+}
+
+export function lotBaseUnit(lot: ShoppingLot): string {
+  return lot.netUnit?.trim() || lot.unit?.trim() || "unité";
+}
+
+/**
+ * Unité de base d’un produit : celle de ses lots, à défaut celle de ses
+ * ingrédients de recette. Le produit lui-même ne porte plus d’unité.
+ */
+export function baseUnitOf(state: ShoppingState, productId: number): string {
+  const lot = state.lots.find(
+    (entry) => entry.productId === productId && entry.netUnit.trim().length > 0
+  );
+  if (lot) return lot.netUnit.trim();
+  for (const recipe of state.recipes) {
+    for (const ingredient of recipe.ingredients) {
+      if (ingredient.productId === productId && ingredient.unit.trim().length > 0) {
+        return ingredient.unit.trim();
+      }
+    }
+  }
+  return "unité";
+}
+
+/** Prix au conditionnement rapporté à l’unité de base (€/g, €/pc…). */
+export function lotPricePerBase(lot: ShoppingLot): number {
+  return lot.unitPrice / lotContent(lot);
 }
 
 export function lotById(state: ShoppingState, id: number): ShoppingLot | undefined {
@@ -371,7 +429,7 @@ function pushStockEvent(
 export function stockOf(state: ShoppingState, productId: number): number {
   return state.lots
     .filter((lot) => lot.productId === productId)
-    .reduce((total, lot) => total + lot.quantity, 0);
+    .reduce((total, lot) => total + lotBaseQuantity(lot), 0);
 }
 
 export function stockValueOf(state: ShoppingState, productId: number): number {
@@ -473,16 +531,26 @@ export function statusOf(
 }
 
 export function storePrices(state: ShoppingState, productId: number): StorePrice[] {
-  const prices = new Map<string, number>();
+  const prices = new Map<string, StorePrice>();
   for (const lot of state.lots) {
     if (lot.productId !== productId) continue;
+    const unitPrice = lotPricePerBase(lot);
     const current = prices.get(lot.store);
-    if (current === undefined || lot.unitPrice < current) {
-      prices.set(lot.store, lot.unitPrice);
+    if (current === undefined || unitPrice < current.unitPrice) {
+      prices.set(lot.store, {
+        store: lot.store,
+        unitPrice,
+        packPrice: lot.unitPrice,
+        brand: lot.brand ?? "",
+        unit: lot.unit,
+        unitPlural: lot.unitPlural,
+        netQuantity: lotContent(lot),
+        netUnit: lotBaseUnit(lot),
+        lotId: lot.id,
+      });
     }
   }
-  return [...prices.entries()]
-    .map(([store, unitPrice]) => ({ store, unitPrice }))
+  return [...prices.values()]
     .sort(
       (left, right) =>
         left.unitPrice - right.unitPrice || left.store.localeCompare(right.store, "fr")
@@ -509,9 +577,11 @@ export function planStockConsumption(
     const items: StockEventItem[] = [];
     for (const lot of fefoLots(state, productId)) {
       if (remaining <= STOCK_EPSILON) break;
-      const take = Math.min(remaining, lot.quantity);
+      const content = lotContent(lot);
+      const available = lot.quantity * content;
+      const take = Math.min(remaining, available);
       if (take <= STOCK_EPSILON) continue;
-      items.push({ lotId: lot.id, delta: -cleanQuantity(take) });
+      items.push({ lotId: lot.id, delta: -cleanQuantity(take / content) });
       remaining = cleanQuantity(remaining - take);
     }
     const shortage = remaining > STOCK_EPSILON ? cleanQuantity(remaining) : 0;
@@ -531,10 +601,6 @@ export function formatNeed(value: number): string {
   return needFormatter.format(Number(value) || 0);
 }
 
-export function pluralUnit(product: ShoppingProduct, quantity: number): string {
-  return quantity > 1 ? product.unitPlural : product.unit;
-}
-
 export function pluralizeUnitName(unit: string): string {
   const clean = unit.trim();
   if (!clean) return "";
@@ -543,8 +609,72 @@ export function pluralizeUnitName(unit: string): string {
   return `${clean}s`;
 }
 
-export function quantityLabel(product: ShoppingProduct, quantity: number): string {
-  return `${formatQuantity(quantity)} ${pluralUnit(product, quantity)}`;
+export function pluralUnit(unit: string, quantity: number, unitPlural?: string): string {
+  const clean = unit.trim() || "unité";
+  const plural = (unitPlural ?? "").trim() || pluralizeUnitName(clean);
+  return quantity > 1 ? plural : clean;
+}
+
+export function quantityLabel(
+  unit: string,
+  quantity: number,
+  unitPlural?: string
+): string {
+  return `${formatQuantity(quantity)} ${pluralUnit(unit, quantity, unitPlural)}`;
+}
+
+/** Contenu d’un conditionnement, omis quand il recopie l’unité historique. */
+export function packagingContentLabel(
+  netQuantity: number,
+  netUnit: string,
+  unit?: string
+): string {
+  const cleanUnit = (unit ?? "").trim().toLowerCase();
+  const cleanNetUnit = netUnit.trim();
+  if (
+    cleanUnit &&
+    cleanUnit === cleanNetUnit.toLowerCase() &&
+    Math.abs(netQuantity - 1) <= STOCK_EPSILON
+  ) {
+    return "";
+  }
+  return `${formatQuantity(netQuantity)} ${cleanNetUnit}`.trim();
+}
+
+export function lotPackLabel(lot: ShoppingLot): string {
+  const content = packagingContentLabel(lotContent(lot), lotBaseUnit(lot), lot.unit);
+  return content ? `${lot.unit} de ${content}` : lot.unit;
+}
+
+export function packQuantityLabel(
+  quantity: number,
+  unit: string,
+  unitPlural: string,
+  netQuantity: number,
+  netUnit: string
+): string {
+  const base = quantityLabel(unit, quantity, unitPlural);
+  const content = packagingContentLabel(netQuantity, netUnit, unit);
+  return content ? `${base} de ${content}` : base;
+}
+
+const priceScales: Record<string, { factor: number; label: string }> = {
+  g: { factor: 1000, label: "kg" },
+  kg: { factor: 1, label: "kg" },
+  ml: { factor: 1000, label: "L" },
+  cl: { factor: 100, label: "L" },
+  l: { factor: 1, label: "L" },
+  pièce: { factor: 1, label: "pièce" },
+  piece: { factor: 1, label: "pièce" },
+};
+
+/** Affiche un prix normalisé dans une unité lisible (€/kg, €/L, €/pièce). */
+export function basePriceLabel(pricePerBase: number, baseUnit: string): string {
+  const scale = priceScales[baseUnit.trim().toLowerCase()] ?? {
+    factor: 1,
+    label: baseUnit.trim() || "unité",
+  };
+  return `${formatMoney(pricePerBase * scale.factor, 2)} / ${scale.label}`;
 }
 
 export function coverageLabel(
@@ -600,6 +730,7 @@ export function getPlanRows(state: ShoppingState, month: string): ShoppingPlanRo
       quantity,
       store,
       unitPrice,
+      unit: baseUnitOf(state, product.id),
       included,
       prices,
       cost: included && unitPrice !== null ? round2(quantity * unitPrice) : 0,
@@ -806,7 +937,7 @@ export function getMenuSummary(state: ShoppingState, weekStart: string): MenuSum
   };
 }
 
-function shortageDetail(shortages: StockShortage[]): string {
+function shortageDetail(state: ShoppingState, shortages: StockShortage[]): string {
   const totals = new Map<number, StockShortage>();
   for (const shortage of shortages) {
     const current = totals.get(shortage.product.id);
@@ -814,7 +945,10 @@ function shortageDetail(shortages: StockShortage[]): string {
     else totals.set(shortage.product.id, { ...shortage });
   }
   return [...totals.values()]
-    .map((shortage) => `${quantityLabel(shortage.product, shortage.missing)} de ${shortage.product.name}`)
+    .map(
+      (shortage) =>
+        `${quantityLabel(baseUnitOf(state, shortage.product.id), shortage.missing)} de ${shortage.product.name}`
+    )
     .join(", ");
 }
 
@@ -883,7 +1017,7 @@ export function validateMenuSlot(
   if (plan.shortages.length > 0 && !options.allowMissing) {
     return {
       ok: false,
-      error: `Stock insuffisant : ${shortageDetail(plan.shortages)}.`,
+      error: `Stock insuffisant : ${shortageDetail(state, plan.shortages)}.`,
       recipe,
       portions: wanted,
       events: [],
@@ -929,7 +1063,7 @@ export function validateMenuDay(
   if (combined.shortages.length > 0 && !options.allowMissing) {
     return {
       ok: false,
-      error: `Stock insuffisant : ${shortageDetail(combined.shortages)}.`,
+      error: `Stock insuffisant : ${shortageDetail(state, combined.shortages)}.`,
       validated: 0,
       events: [],
       shortages: combined.shortages,
@@ -1168,13 +1302,27 @@ export function purchaseStock(state: ShoppingState, input: PurchaseInput): Stock
     return { ok: false, error: "Le prix unitaire doit être positif." };
   }
   if (!input.purchaseDate) return { ok: false, error: "La date d’achat est obligatoire." };
+  const unit = input.unit?.trim() || baseUnitOf(state, product.id);
+  const netUnit = input.netUnit?.trim() || unit;
+  const netQuantity =
+    input.netQuantity !== undefined && input.netQuantity !== null
+      ? input.netQuantity
+      : 1;
+  if (!Number.isFinite(netQuantity) || netQuantity <= 0) {
+    return { ok: false, error: "La contenance d’un conditionnement doit être positive." };
+  }
   const lotId = nextId(state.lots);
   const quantity = cleanQuantity(input.quantity);
   const lot: ShoppingLot = {
     id: lotId,
     productId: product.id,
     store: input.store.trim(),
+    brand: input.brand?.trim() || "",
+    unit,
+    unitPlural: input.unitPlural?.trim() || pluralizeUnitName(unit),
     quantity,
+    netQuantity,
+    netUnit,
     unitPrice: input.unitPrice,
     purchaseDate: input.purchaseDate,
     expiryDate: input.expiryDate || null,
@@ -1228,6 +1376,11 @@ export function receivePurchaseOrder(
     const result = purchaseStock(state, {
       productId: row.productId,
       store: row.store!.trim(),
+      brand: row.brand,
+      unit: row.unit,
+      unitPlural: row.unitPlural,
+      netQuantity: row.netQuantity,
+      netUnit: row.netUnit,
       quantity: row.quantity,
       unitPrice: row.unitPrice!,
       purchaseDate: options.date,
@@ -1265,7 +1418,7 @@ export function consumeStock(
   if (plan.shortages.length > 0) {
     return {
       ok: false,
-      error: `Stock insuffisant : ${shortageDetail(plan.shortages)}.`,
+      error: `Stock insuffisant : ${shortageDetail(state, plan.shortages)}.`,
     };
   }
   const line = plan.lines[0];
@@ -1383,7 +1536,12 @@ export function recordInventory(
       error: "Aucun lot n’existe pour ce produit : ajoutez d’abord un achat.",
     };
   }
-  const items = [{ lotId: targetLot.id, delta: cleanQuantity(wanted - current) }];
+  const items = [
+    {
+      lotId: targetLot.id,
+      delta: cleanQuantity((wanted - current) / lotContent(targetLot)),
+    },
+  ];
   applyEventItems(state, items);
   const event = pushStockEvent(state, {
     date: options.date,

@@ -122,7 +122,7 @@
     const selected = store
       ? prices.find((price) => price.store === store)
       : prices[0];
-    return selected?.unitPrice ?? null;
+    return selected?.packPrice ?? null;
   });
 
   $effect(() => {
@@ -208,7 +208,7 @@
     const parsed = parseAmount(input.value);
     const value = parsed === null ? null : roundQuantity(parsed);
     if (value === null || value <= 0) {
-      input.value = String(row.need);
+      input.value = String(row.quantity);
       showToast("La quantité doit être un nombre positif.");
       return;
     }
@@ -982,22 +982,22 @@
                         </div>
                       </td>
                       <td class="num">
-                        {formatQuantity(item.stock)} {pluralUnit(item.product, item.stock)}
+                        {formatQuantity(item.stock)} {pluralUnit(item.baseUnit, item.stock)}
                       </td>
                       <td class="num">
-                        {formatQuantity(item.usage)} {pluralUnit(item.product, item.usage)}
+                        {formatQuantity(item.usage)} {pluralUnit(item.baseUnit, item.usage)}
                       </td>
                       <td class="num">
                         <span class="shop-order-qty">
                           <input
                             type="text"
                             inputmode="decimal"
-                            value={item.need}
+                            value={item.quantity}
                             aria-label={`Quantité à commander pour ${item.product.name} chez ${group.store}`}
                             disabled={!orderEditable || app.saving || validating}
                             onchange={(event) => updateQuantity(item, event.currentTarget)}
                           />
-                          <small>{pluralUnit(item.product, item.need)}</small>
+                          <small>{pluralUnit(item.unit, item.quantity, item.unitPlural)}</small>
                         </span>
                       </td>
                       <td class="num">
@@ -1011,7 +1011,7 @@
                             disabled={!orderEditable || app.saving || validating}
                             onchange={(event) => updateUnitPrice(item, event.currentTarget)}
                           />
-                          <small>/ {item.product.unit}</small>
+                          <small>/ {item.unit}</small>
                         </span>
                       </td>
                       <td class="num">

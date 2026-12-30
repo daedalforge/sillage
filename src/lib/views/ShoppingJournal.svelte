@@ -2,8 +2,11 @@
   import { Package, Undo2 } from "@lucide/svelte";
   import { formatDateShort, formatMoney, plural } from "../domain";
   import {
+    baseUnitOf,
     formatQuantity,
-    pluralUnit,
+    lotBaseUnit,
+    lotContent,
+    quantityLabel,
     stockEventKindLabel,
     undoStockEvent,
   } from "../shopping";
@@ -44,9 +47,13 @@
     const product = productOf(event);
     const lot = shopping.lots.find((entry) => entry.id === item.lotId);
     const sign = item.delta > 0 ? "+" : "−";
-    const quantity = Math.abs(item.delta);
-    const unit = product ? pluralUnit(product, quantity) : "";
-    const parts = [`${sign}${formatQuantity(quantity)} ${unit}`];
+    const quantity = Math.abs(item.delta) * (lot ? lotContent(lot) : 1);
+    const unit = lot
+      ? lotBaseUnit(lot)
+      : product
+        ? baseUnitOf(shopping, product.id)
+        : "unité";
+    const parts = [`${sign}${quantityLabel(unit, quantity)}`];
     if (lot) parts.push(lot.store);
     if (lot?.expiryDate) parts.push(`DLC ${formatDateShort(lot.expiryDate)}`);
     return parts.join(" · ");

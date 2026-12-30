@@ -12,6 +12,8 @@
   import { normalizeText, formatMoney, plural } from "../domain";
   import {
     averageUnitPrice,
+    basePriceLabel,
+    baseUnitOf,
     coverageLabel,
     formatNeed,
     formatQuantity,
@@ -42,6 +44,7 @@
       const matchesQuery =
         !query ||
         normalizeText(product.name).includes(query) ||
+        normalizeText(product.description ?? "").includes(query) ||
         normalizeText(shoppingCategoryLabel(product.category)).includes(query);
       const matchesCategory = categoryFilter === "all" || product.category === categoryFilter;
       const matchesStatus =
@@ -171,6 +174,7 @@
             {#each filtered as product (product.id)}
               {@const stock = stockOf(shopping, product.id)}
               {@const average = averageUnitPrice(shopping, product.id)}
+              {@const baseUnit = baseUnitOf(shopping, product.id)}
               {@const status = statusOf(shopping, product, month)}
               {@const need = needOf(shopping, product, month)}
               {@const lots = shopping.lots.filter((lot) => lot.productId === product.id).length}
@@ -205,7 +209,7 @@
                 <td class="num">
                   <div class="shop-stock">
                     <strong>{formatQuantity(stock)}</strong>
-                    <span>{pluralUnit(product, stock)}</span>
+                    <span>{pluralUnit(baseUnit, stock)}</span>
                   </div>
                 </td>
                 <td class="num">
@@ -216,8 +220,7 @@
                     <span class="shop-cell-muted">—</span>
                   {:else}
                     <span class="shop-unit-price">
-                      {formatMoney(average, 2)}
-                      <small>par {product.unit}</small>
+                      {basePriceLabel(average, baseUnit)}
                     </span>
                   {/if}
                 </td>
@@ -231,7 +234,7 @@
                 <td class="num">
                   <div class="shop-stock">
                     <strong>{need > 0 ? formatNeed(need) : "—"}</strong>
-                    <span>{need > 0 ? pluralUnit(product, need) : ""}</span>
+                    <span>{need > 0 ? pluralUnit(baseUnit, need) : ""}</span>
                   </div>
                 </td>
                 <td>

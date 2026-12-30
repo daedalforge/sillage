@@ -1,5 +1,5 @@
 import { formatMoney, plural } from "./domain";
-import { quantityLabel } from "./shopping";
+import { packQuantityLabel } from "./shopping";
 import type { WeeklyOrderSummary, WeeklyOrderStoreGroup } from "./shoppingOrder";
 import { renderOrderPng } from "./orderExportImage";
 
@@ -74,11 +74,17 @@ export function buildOrderText(
     for (const group of order.groups) {
       lines.push(`${group.store} — ${groupSummaryLabel(group)}`);
       for (const item of group.items) {
-        const price = itemPriceLabel(item.unitPrice, item.product.unit);
+        const price = itemPriceLabel(item.unitPrice, item.unit);
         const cost =
           item.unitPrice === null ? "" : ` — ${formatMoney(item.cost, 2)}`;
         lines.push(
-          `[ ] ${item.product.name} : ${quantityLabel(item.product, item.need)} (${price}${cost})`
+          `[ ] ${item.product.name} : ${packQuantityLabel(
+            item.quantity,
+            item.unit,
+            item.unitPlural,
+            item.netQuantity,
+            item.netUnit
+          )} (${price}${cost})`
         );
       }
       if (group.discount > 0) {
@@ -337,9 +343,15 @@ class PdfBuilder {
 
   private drawItem(group: WeeklyOrderStoreGroup, index: number): void {
     const item = group.items[index];
-    const label = `${item.product.name} : ${quantityLabel(item.product, item.need)}`;
+    const label = `${item.product.name} : ${packQuantityLabel(
+      item.quantity,
+      item.unit,
+      item.unitPlural,
+      item.netQuantity,
+      item.netUnit
+    )}`;
     const lines = wrapPdfText(label, BODY_SIZE, TEXT_WIDTH);
-    const price = itemPriceLabel(item.unitPrice, item.product.unit);
+    const price = itemPriceLabel(item.unitPrice, item.unit);
     const cost =
       item.unitPrice === null ? "—" : formatMoney(item.cost, 2);
 
@@ -421,7 +433,13 @@ class PdfBuilder {
       for (const group of order.groups) {
         const firstItem = group.items[0];
         const firstLabel = firstItem
-          ? `${firstItem.product.name} : ${quantityLabel(firstItem.product, firstItem.need)}`
+          ? `${firstItem.product.name} : ${packQuantityLabel(
+              firstItem.quantity,
+              firstItem.unit,
+              firstItem.unitPlural,
+              firstItem.netQuantity,
+              firstItem.netUnit
+            )}`
           : "";
         const firstLines = firstLabel
           ? wrapPdfText(firstLabel, BODY_SIZE, TEXT_WIDTH).length

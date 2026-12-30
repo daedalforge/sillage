@@ -2,6 +2,7 @@
   import { PackageMinus, SlidersHorizontal, X } from "@lucide/svelte";
   import { formatNumber, parseAmount } from "../domain";
   import {
+    baseUnitOf,
     consumeStock,
     formatQuantity,
     pluralUnit,
@@ -20,6 +21,7 @@
   const data = $derived(app.data!);
   const shopping = $derived(data.shopping);
   const product = $derived(shopping.products.find((item) => item.id === productId));
+  const baseUnit = $derived(product ? baseUnitOf(shopping, product.id) : "unité");
   const stock = $derived(product ? stockOf(shopping, product.id) : 0);
   const hasLots = $derived(shopping.lots.some((lot) => lot.productId === productId));
   const isConsume = $derived(mode === "consume");
@@ -55,7 +57,7 @@
         return;
       }
       if (parsed > stock + 1e-9) {
-        error = `Stock insuffisant : ${quantityLabel(product, stock)} disponible.`;
+        error = `Stock insuffisant : ${quantityLabel(baseUnit, stock)} disponible.`;
         return;
       }
     } else if (parsed < 0) {
@@ -108,7 +110,7 @@
     {:else}
       <div class="shop-lot-total">
         <span>{product.name} · stock actuel</span>
-        <strong>{quantityLabel(product, stock)}</strong>
+        <strong>{quantityLabel(baseUnit, stock)}</strong>
       </div>
 
       <div class="form-grid">
@@ -122,7 +124,7 @@
               bind:value={value}
               aria-label={isConsume ? "Quantité consommée" : "Stock après inventaire"}
             />
-            <span>{product ? pluralUnit(product, parsed ?? 0) : "unité"}</span>
+            <span>{pluralUnit(baseUnit, parsed ?? 0)}</span>
           </span>
         </label>
         <label class="field">

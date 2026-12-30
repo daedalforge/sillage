@@ -35,6 +35,7 @@
         return {
           product,
           quantity: ingredient.quantity,
+          unit: ingredient.unit,
           stock: stockOf(shopping, product.id),
           inStock: stockOf(shopping, product.id) >= ingredient.quantity - 1e-9,
           cost: (() => {
@@ -164,14 +165,14 @@
                     >{ingredient.product.name.charAt(0).toUpperCase()}</span>
                     <div class="shop-product-copy">
                       <strong>{ingredient.product.name}</strong>
-                      <small>{quantityLabel(ingredient.product, ingredient.quantity)}</small>
+                      <small>{quantityLabel(ingredient.unit, ingredient.quantity)}</small>
                     </div>
                   </div>
                 </div>
                 <div class="shop-detail-lot-side">
                   <strong>{ingredient.cost === null ? "—" : formatMoney(ingredient.cost, 2)}</strong>
                   <small class={ingredient.inStock ? "shop-recipe-ingredient-status" : "shop-recipe-ingredient-status is-missing"}>
-                    {ingredient.inStock ? "En stock" : `Manque ${quantityLabel(ingredient.product, Math.max(0, ingredient.quantity - ingredient.stock))}`}
+                    {ingredient.inStock ? "En stock" : `Manque ${quantityLabel(ingredient.unit, Math.max(0, ingredient.quantity - ingredient.stock))}`}
                   </small>
                 </div>
               </div>

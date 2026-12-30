@@ -8,6 +8,7 @@
     plural,
   } from "../domain";
   import {
+    basePriceLabel,
     formatNeed,
     formatQuantity,
     getPlanSummary,
@@ -82,7 +83,7 @@
     for (const group of groups) {
       lines.push(`${group.store} — ${formatMoney(group.total, 2)}`);
       for (const row of group.items) {
-        lines.push(`- ${row.product.name} : ${quantityLabel(row.product, row.quantity)}`);
+        lines.push(`- ${row.product.name} : ${quantityLabel(row.unit, row.quantity)}`);
       }
       lines.push("");
     }
@@ -261,13 +262,13 @@
                   <td class="num">
                     <div class="shop-stock">
                       <strong>{formatQuantity(stock)}</strong>
-                      <span>{pluralUnit(row.product, stock)}</span>
+                      <span>{pluralUnit(row.unit, stock)}</span>
                     </div>
                   </td>
                   <td class="num">
                     <div class="shop-stock">
                       <strong>{formatNeed(row.need)}</strong>
-                      <span>{pluralUnit(row.product, row.need)}</span>
+                      <span>{pluralUnit(row.unit, row.need)}</span>
                     </div>
                   </td>
                   <td class="num">
@@ -281,7 +282,7 @@
                         disabled={app.saving}
                         onchange={(event) => updateQuantity(row.product.id, event.currentTarget.value)}
                       />
-                      <span>{pluralUnit(row.product, row.quantity)}</span>
+                      <span>{pluralUnit(row.unit, row.quantity)}</span>
                     </span>
                   </td>
                   <td>
@@ -307,8 +308,7 @@
                       <span class="shop-cell-muted">—</span>
                     {:else}
                       <span class="shop-unit-price">
-                        {formatMoney(row.unitPrice, 2)}
-                        <small>/ {row.product.unit}</small>
+                        {basePriceLabel(row.unitPrice, row.unit)}
                       </span>
                     {/if}
                   </td>
@@ -367,7 +367,7 @@
               {#each group.items as item (item.product.id)}
                 <li class="shop-cart-item">
                   <span>{item.product.name}</span>
-                  <span>{quantityLabel(item.product, item.quantity)}</span>
+                  <span>{quantityLabel(item.unit, item.quantity)}</span>
                 </li>
               {/each}
             </ul>

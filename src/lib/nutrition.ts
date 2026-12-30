@@ -54,25 +54,35 @@ export function nutritionEntry(
   return entries.find((entry) => entry.id === id);
 }
 
+function quantityInBasis(
+  quantity: number,
+  unit: string,
+  basis: NutritionEntry["basis"]
+): { value: number; approximate: boolean } | null {
+  const clean = unit.trim().toLowerCase();
+  if (clean === basis) return { value: quantity, approximate: false };
+  if (basis === "g" && clean === "kg") return { value: quantity * 1000, approximate: false };
+  if (basis === "ml" && clean === "l") return { value: quantity * 1000, approximate: false };
+  if (basis === "g" && clean === "l") return { value: quantity * 1000, approximate: true };
+  if (basis === "ml" && clean === "kg") return { value: quantity * 1000, approximate: true };
+  if ((basis === "g" && clean === "ml") || (basis === "ml" && clean === "g")) {
+    return { value: quantity, approximate: true };
+  }
+  return null;
+}
+
+/** Calcule les macros d’une quantité exprimée dans son unité (g, ml, kg, L…). */
 export function productMacros(
-  product: ShoppingProduct,
   entry: NutritionEntry | undefined,
-  quantity = 1
+  quantity: number,
+  unit: string
 ): { macros: MacroValues; approximate: boolean } | null {
   if (!entry || !hasCompleteMacros(entry)) return null;
-  const netQuantity = product.netQuantity;
-  if (
-    netQuantity === null ||
-    netQuantity === undefined ||
-    !Number.isFinite(netQuantity) ||
-    netQuantity <= 0
-  ) {
-    return null;
-  }
-  if (!product.netUnit) return null;
   if (!Number.isFinite(quantity) || quantity <= 0) return null;
+  const converted = quantityInBasis(quantity, unit, entry.basis);
+  if (!converted) return null;
 
-  const factor = (quantity * netQuantity) / 100;
+  const factor = converted.value / 100;
   return {
     macros: {
       energyKcal: entry.energyKcal * factor,
@@ -80,7 +90,7 @@ export function productMacros(
       carbohydrateG: entry.carbohydrateG * factor,
       fatG: entry.fatG * factor,
     },
-    approximate: product.netUnit !== entry.basis,
+    approximate: converted.approximate,
   };
 }
 
@@ -106,7 +116,7 @@ export function recipeNutrition(
       product.nutritionId !== null && product.nutritionId !== undefined
         ? entryById.get(product.nutritionId)
         : undefined;
-    const result = productMacros(product, entry, ingredient.quantity);
+    const result = productMacros(entry, ingredient.quantity, ingredient.unit);
     if (!result) {
       missing.add(product.name);
       continue;

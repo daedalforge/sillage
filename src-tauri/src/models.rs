@@ -173,14 +173,10 @@ pub struct ShoppingProduct {
     pub id: i64,
     pub name: String,
     pub category: String,
-    pub unit: String,
-    pub unit_plural: String,
+    #[serde(default)]
+    pub description: String,
     #[serde(default)]
     pub nutrition_id: Option<i64>,
-    #[serde(default)]
-    pub net_quantity: Option<f64>,
-    #[serde(default)]
-    pub net_unit: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -220,7 +216,17 @@ pub struct ShoppingLot {
     pub id: i64,
     pub product_id: i64,
     pub store: String,
+    #[serde(default)]
+    pub brand: String,
+    #[serde(default)]
+    pub unit: String,
+    #[serde(default)]
+    pub unit_plural: String,
     pub quantity: f64,
+    #[serde(default = "default_net_quantity")]
+    pub net_quantity: f64,
+    #[serde(default)]
+    pub net_unit: String,
     pub unit_price: f64,
     pub purchase_date: String,
     #[serde(default)]
@@ -232,6 +238,8 @@ pub struct ShoppingLot {
 pub struct RecipeIngredient {
     pub product_id: i64,
     pub quantity: f64,
+    #[serde(default)]
+    pub unit: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -264,6 +272,10 @@ pub struct MenuSlot {
 
 fn default_menu_status() -> String {
     "planned".to_string()
+}
+
+fn default_net_quantity() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -335,6 +347,16 @@ pub struct ShoppingOrderLine {
     pub product_id: i64,
     #[serde(default)]
     pub store: Option<String>,
+    #[serde(default)]
+    pub brand: String,
+    #[serde(default)]
+    pub unit: String,
+    #[serde(default)]
+    pub unit_plural: String,
+    #[serde(default = "default_net_quantity")]
+    pub net_quantity: f64,
+    #[serde(default)]
+    pub net_unit: String,
     pub quantity: f64,
     #[serde(default)]
     pub unit_price: Option<f64>,

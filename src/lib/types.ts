@@ -155,12 +155,9 @@ export interface Settings {
 export interface ShoppingProduct {
   id: number;
   name: string;
+  description: string;
   category: ShoppingCategory;
-  unit: string;
-  unitPlural: string;
   nutritionId?: number | null;
-  netQuantity?: number | null;
-  netUnit?: NutritionBasis | null;
 }
 
 export interface NutritionEntry {
@@ -196,7 +193,16 @@ export interface ShoppingLot {
   id: number;
   productId: number;
   store: string;
+  brand: string;
+  /** Conditionnement acheté, par exemple « paquet » ou « boîte ». */
+  unit: string;
+  unitPlural: string;
+  /** Nombre de conditionnements. */
   quantity: number;
+  /** Contenance nette d’un conditionnement, dans `netUnit`. */
+  netQuantity: number;
+  /** Unité de base du stock : g, ml, pièce, ou une unité historique. */
+  netUnit: string;
   unitPrice: number;
   purchaseDate: string;
   expiryDate: string | null;
@@ -205,6 +211,7 @@ export interface ShoppingLot {
 export interface RecipeIngredient {
   productId: number;
   quantity: number;
+  unit: string;
 }
 
 export interface Recipe {
@@ -271,6 +278,11 @@ export interface ShoppingOrderOverride {
 export interface ShoppingOrderLine {
   productId: number;
   store: string | null;
+  brand: string;
+  unit: string;
+  unitPlural: string;
+  netQuantity: number;
+  netUnit: string;
   /** Quantité commandée, précision au millième. */
   quantity: number;
   /** Prix unitaire, limité à deux décimales. */

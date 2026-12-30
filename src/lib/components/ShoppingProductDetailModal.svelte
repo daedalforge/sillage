@@ -5,8 +5,12 @@
   import type { NutritionEntry } from "../types";
   import {
     averageUnitPrice,
+    basePriceLabel,
+    baseUnitOf,
     coverageLabel,
     formatQuantity,
+    lotContent,
+    lotPackLabel,
     monthMenuDemand,
     needOf,
     quantityLabel,
@@ -31,9 +35,15 @@
       ? shopping.lots
           .filter((lot) => lot.productId === product.id)
           .slice()
-          .sort((left, right) => left.unitPrice - right.unitPrice || left.store.localeCompare(right.store, "fr"))
+          .sort(
+            (left, right) =>
+              left.unitPrice / lotContent(left) - right.unitPrice / lotContent(right) ||
+              left.store.localeCompare(right.store, "fr")
+          )
       : []
   );
+  const baseUnit = $derived(product ? baseUnitOf(shopping, product.id) : "unité");
+  const referenceLot = $derived(lots[0]);
   const stock = $derived(product ? stockOf(shopping, product.id) : 0);
   const month = $derived(app.month);
   const need = $derived(product ? needOf(shopping, product, month) : 0);
@@ -46,7 +56,11 @@
   const nutrition = $derived(
     product ? nutritionEntry(data.nutrition, product.nutritionId) : undefined
   );
-  const perUnit = $derived(product ? productMacros(product, nutrition, 1) : null);
+  const perUnit = $derived(
+    nutrition && referenceLot
+      ? productMacros(nutrition, referenceLot.netQuantity, referenceLot.netUnit)
+      : null
+  );
   const nutritionRows = $derived(nutrition ? nutritionDetailRows(nutrition) : []);
   const categoryLabel = $derived(product ? shoppingCategoryLabel(product.category) : "");
   const storeCount = $derived(new Set(lots.map((lot) => lot.store)).size);
@@ -122,6 +136,9 @@
         <div>
           <p class="eyebrow">Produit · {categoryLabel}</p>
           <h2 id="shopping-product-detail-title">{product.name}</h2>
+          {#if product.description}
+            <p class="shop-panel-sub">{product.description}</p>
+          {/if}
         </div>
         <div class="shop-drawer-head-actions">
           <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
@@ -133,12 +150,12 @@
       <div class="shop-facts">
         <div class="shop-fact">
           <span>Stock actuel</span>
-          <strong>{quantityLabel(product, stock)}</strong>
+          <strong>{quantityLabel(baseUnit, stock)}</strong>
           <small>{status?.label}</small>
         </div>
         <div class="shop-fact">
           <span>Besoin prévisionnel</span>
-          <strong>{monthlyDemand > 0 ? quantityLabel(product, monthlyDemand) : "—"}</strong>
+          <strong>{monthlyDemand > 0 ? quantityLabel(baseUnit, monthlyDemand) : "—"}</strong>
           <small>{coverageLabel(shopping, product, month)} de couverture</small>
         </div>
         <div class="shop-fact">
@@ -148,15 +165,15 @@
         </div>
         <div class="shop-fact">
           <span>Prix moyen</span>
-          <strong>{average === null ? "—" : formatMoney(average, 2)}</strong>
-          <small>{stock > 0 ? `par ${product.unit}` : "aucun stock"}</small>
+          <strong>{average === null ? "—" : basePriceLabel(average, baseUnit)}</strong>
+          <small>{stock > 0 ? "prix rapporté à l’unité de base" : "aucun stock"}</small>
         </div>
       </div>
 
       <div class="shop-drawer-need">
         <div>
           <p class="eyebrow">Besoin du mois</p>
-          <strong>{need > 0 ? quantityLabel(product, need) : "Stock suffisant"}</strong>
+          <strong>{need > 0 ? quantityLabel(baseUnit, need) : "Stock suffisant"}</strong>
           <p>
             {formatQuantity(monthlyDemand)} d’ingrédients prévus − {formatQuantity(stock)} en stock
             {#if need === 0} · aucun achat nécessaire{/if}
@@ -185,28 +202,28 @@
                 <div class="shop-fact">
                   <span>Énergie</span>
                   <strong>{formatNumber(perUnit.macros.energyKcal, 0)} kcal</strong>
-                  <small>par {product.unit}</small>
+                  <small>par {referenceLot ? lotPackLabel(referenceLot) : baseUnit}</small>
                 </div>
                 <div class="shop-fact">
                   <span>Protéines</span>
                   <strong>{formatNumber(perUnit.macros.proteinG, 1)} g</strong>
-                  <small>par {product.unit}</small>
+                  <small>par {referenceLot ? lotPackLabel(referenceLot) : baseUnit}</small>
                 </div>
                 <div class="shop-fact">
                   <span>Glucides</span>
                   <strong>{formatNumber(perUnit.macros.carbohydrateG, 1)} g</strong>
-                  <small>par {product.unit}</small>
+                  <small>par {referenceLot ? lotPackLabel(referenceLot) : baseUnit}</small>
                 </div>
                 <div class="shop-fact">
                   <span>Lipides</span>
                   <strong>{formatNumber(perUnit.macros.fatG, 1)} g</strong>
-                  <small>par {product.unit}</small>
+                  <small>par {referenceLot ? lotPackLabel(referenceLot) : baseUnit}</small>
                 </div>
               </div>
             {:else}
               <p class="shop-panel-sub">
-                Renseignez la contenance nette d’une unité dans « Modifier » pour calculer
-                les valeurs nutritionnelles par unité.
+                Ajoutez un lot avec sa contenance nette pour calculer les valeurs
+                nutritionnelles par conditionnement.
               </p>
             {/if}
             <div class="shop-nutrition-details">
@@ -255,19 +272,20 @@
                 <div class="shop-detail-lot-main">
                   <span class="shop-store" style={`--store:${storeColor(lot.store)}`}>{lot.store}</span>
                   <strong>
-                    {quantityLabel(product, lot.quantity)}
+                    {quantityLabel(lot.unit, lot.quantity, lot.unitPlural)}
                     {#if lot.quantity <= 0}
                       <span class="shop-pill shop-pill--muted">Épuisé</span>
                     {/if}
                   </strong>
                   <small>
+                    {#if lot.brand}{lot.brand} · {/if}{lotPackLabel(lot)} ·
                     Acheté le {formatDateLong(lot.purchaseDate)}
                     {#if lot.expiryDate} · DLC {formatDateLong(lot.expiryDate)}{/if}
                   </small>
                 </div>
                 <div class="shop-detail-lot-side">
                   <strong>{formatMoney(lot.quantity * lot.unitPrice, 2)}</strong>
-                  <small>{formatMoney(lot.unitPrice, 2)} / {product.unit}</small>
+                  <small>{formatMoney(lot.unitPrice, 2)} / {lot.unit}</small>
                   {#if lot.quantity > 0}
                     <span class="shop-detail-lot-actions">
                       <button

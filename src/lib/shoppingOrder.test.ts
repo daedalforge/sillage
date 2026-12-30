@@ -30,9 +30,8 @@ import type {
 function product(overrides: Partial<ShoppingProduct> & { id: number }): ShoppingProduct {
   return {
     name: `Produit ${overrides.id}`,
+    description: "",
     category: "food",
-    unit: "unité",
-    unitPlural: "unités",
     ...overrides,
   };
 }
@@ -40,7 +39,12 @@ function product(overrides: Partial<ShoppingProduct> & { id: number }): Shopping
 function lot(overrides: Partial<ShoppingLot> & { id: number; productId: number }): ShoppingLot {
   return {
     store: "E.Leclerc",
+    brand: "",
+    unit: "unité",
+    unitPlural: "unités",
     quantity: 0,
+    netQuantity: 1,
+    netUnit: "unité",
     unitPrice: 1,
     purchaseDate: "2026-12-01",
     expiryDate: null,
@@ -55,7 +59,7 @@ function recipe(id: number, productId: number, quantity: number): Recipe {
     kind: "plat",
     servings: 2,
     description: "",
-    ingredients: [{ productId, quantity }],
+    ingredients: [{ productId, quantity, unit: "unité" }],
   };
 }
 
@@ -288,7 +292,7 @@ describe("adaptations du bon de commande", () => {
     });
     const adapted = getWeeklyOrder(shopping, "2026-12-26");
     const adaptedCafe = adapted.rows.find((row) => row.product.id === 1);
-    expect(adaptedCafe?.need).toBe(5);
+    expect(adaptedCafe?.quantity).toBe(5);
     expect(adaptedCafe?.unitPrice).toBe(1.5);
     expect(adaptedCafe?.cost).toBeCloseTo(7.5);
     expect(adapted.total).toBeCloseTo(7.5);
@@ -331,7 +335,7 @@ describe("adaptations du bon de commande", () => {
     const riz = order.rows.find((row) => row.product.id === 3);
     expect(riz).toBeDefined();
     expect(riz?.added).toBe(true);
-    expect(riz?.need).toBe(2);
+    expect(riz?.quantity).toBe(2);
     expect(riz?.store).toBe("Biocoop");
     expect(riz?.unitPrice).toBe(4);
     expect(riz?.cost).toBeCloseTo(8);
@@ -444,7 +448,7 @@ describe("adaptations du bon de commande", () => {
     expect(shopping.orderOverrides[0].unitPrice).toBe(1.24);
     const order = getWeeklyOrder(shopping, "2026-12-26");
     const cafe = order.rows.find((row) => row.product.id === 1);
-    expect(cafe?.need).toBe(0.123);
+    expect(cafe?.quantity).toBe(0.123);
     expect(cafe?.unitPrice).toBe(1.24);
   });
 

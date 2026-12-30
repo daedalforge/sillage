@@ -206,7 +206,7 @@
                   {#if row.unitPrice === null}
                     Prix à renseigner
                   {:else}
-                    {quantityLabel(row.product, row.quantity)} · {row.store}
+                    {quantityLabel(row.unit, row.quantity)} · {row.store}
                   {/if}
                 </span>
               </div>
