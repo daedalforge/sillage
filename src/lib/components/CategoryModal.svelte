@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import { app, closeModal, handleMutation, showToast } from "../store.svelte";
@@ -23,10 +24,19 @@
       ? data.categories.filter((option) => option.id !== category.id && option.kind === category.kind)
       : []
   );
-  let name = $state(category?.name ?? "");
-  let kind = $state<CategoryKind>(category?.kind ?? presetKind ?? "expense");
-  let color = $state(category?.color ?? (kind === "expense" ? "#5f8c53" : "#27745a"));
-  let withholding = $state(category?.withholding ?? false);
+  const initial = untrack(() => {
+    const initialKind = (category?.kind ?? presetKind ?? "expense") as CategoryKind;
+    return {
+      name: category?.name ?? "",
+      kind: initialKind,
+      color: category?.color ?? (initialKind === "expense" ? "#5f8c53" : "#27745a"),
+      withholding: category?.withholding ?? false,
+    };
+  });
+  let name = $state(initial.name);
+  let kind = $state<CategoryKind>(initial.kind);
+  let color = $state(initial.color);
+  let withholding = $state(initial.withholding);
   let reassignTo = $state("");
   let error = $state("");
 

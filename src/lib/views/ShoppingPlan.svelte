@@ -236,9 +236,9 @@
             </thead>
             <tbody>
               {#each summary.rows as row (row.product.id)}
-                {@const color = shoppingCategoryColor(shopping, row.product.category)}
-                {@const stock = stockOf(shopping, row.product.id)}
-                <tr class:is-excluded={!row.included}>
+                {const color = $derived(shoppingCategoryColor(shopping, row.product.category))}
+                {const stock = $derived(stockOf(shopping, row.product.id))}
+                <tr class={!row.included ? "is-excluded" : undefined}>
                   <td>
                     <input
                       type="checkbox"

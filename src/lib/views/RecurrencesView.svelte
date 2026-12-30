@@ -107,8 +107,8 @@
             </thead>
             <tbody>
               {#each pending as item (item.recurrence.id)}
-                {@const recurrence = item.recurrence}
-                {@const category = recurrenceCategory(data, recurrence)}
+                {const recurrence = $derived(item.recurrence)}
+                {const category = $derived(recurrenceCategory(data, recurrence))}
                 <tr>
                   <td class="op-date">{formatDateShort(item.dates[0])}</td>
                   <td>
@@ -205,15 +205,14 @@
             </thead>
             <tbody>
               {#each recurrences as recurrence (recurrence.id)}
-                {@const category = recurrenceCategory(data, recurrence)}
-                {@const status = recurrenceStatus(recurrence)}
+                {const category = $derived(recurrenceCategory(data, recurrence))}
+                {const status = $derived(recurrenceStatus(recurrence))}
                 <tr>
                   <td>
                     <span class="op-label">{recurrence.label}</span>
                     {#if recurrence.kind === "expense"}
                       <span
-                        class="recurrence-nature"
-                        class:recurrence-nature--variable={!recurrence.fixed && recurrence.creditId == null}
+                        class={["recurrence-nature", !recurrence.fixed && recurrence.creditId == null && "recurrence-nature--variable"]}
                       >
                         {recurrence.fixed || recurrence.creditId != null ? "Charge fixe" : "Dépense variable"}
                       </span>

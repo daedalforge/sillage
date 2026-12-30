@@ -67,7 +67,7 @@
         <div class="portfolio-figure">{formatMoney(totalValue)}</div>
         <p class="section-sub">
           {#if envelopes.length > 0}
-            <span class:text-danger={totalGain < 0}>{formatSignedMoney(totalGain, 0)} de plus-value</span>,
+            <span class={totalGain < 0 ? "text-danger" : undefined}>{formatSignedMoney(totalGain, 0)} de plus-value</span>,
             soit {formatPercent(totalPerformance, 1)} depuis les versements.
           {:else}
             Ajoutez une enveloppe pour suivre vos placements.
@@ -85,7 +85,7 @@
     </div>
     <div class="portfolio-facts">
       <div><span>Versements cumulés</span><strong>{formatMoney(totalContributions)}</strong></div>
-      <div><span>Plus-value</span><strong class:text-danger={totalGain < 0}>{formatMoney(totalGain)}</strong></div>
+      <div><span>Plus-value</span><strong class={totalGain < 0 ? "text-danger" : undefined}>{formatMoney(totalGain)}</strong></div>
       <div><span>Performance</span><strong class={totalGain >= 0 ? "is-positive" : "is-negative"}>{formatPercent(totalPerformance, 1)}</strong></div>
       <div><span>Supports suivis</span><strong>{supportCount}</strong></div>
     </div>
@@ -115,11 +115,11 @@
   {:else}
     <div class="envelopes-grid">
       {#each envelopes as envelope (envelope.id)}
-        {@const Icon = envelopeIcons[envelope.kind]}
-        {@const value = envelopeValue(envelope)}
-        {@const performance = envelopePerformance(envelope)}
-        {@const gain = envelopeGain(envelope)}
-        {@const lastContribution = lastContributionTo(data, envelope.id)}
+        {const Icon = $derived(envelopeIcons[envelope.kind])}
+        {const value = $derived(envelopeValue(envelope))}
+        {const performance = $derived(envelopePerformance(envelope))}
+        {const gain = $derived(envelopeGain(envelope))}
+        {const lastContribution = $derived(lastContributionTo(data, envelope.id))}
         <article class="panel envelope-card">
           <header class="envelope-head">
             <div class="envelope-identity">
@@ -137,7 +137,7 @@
           </div>
           <div class="envelope-facts">
             <div><span>Versements</span><strong>{formatMoney(envelope.contributions)}</strong></div>
-            <div><span>Plus-value</span><strong class:text-danger={gain < 0}>{formatMoney(gain)}</strong></div>
+            <div><span>Plus-value</span><strong class={gain < 0 ? "text-danger" : undefined}>{formatMoney(gain)}</strong></div>
             <div>
               <span>Dernier versement</span>
               <strong>

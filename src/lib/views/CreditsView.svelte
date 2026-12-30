@@ -160,9 +160,9 @@
   {:else}
     <div class="credit-grid">
       {#each data.credits as credit (credit.id)}
-        {@const Icon = creditIcon(credit.icon)}
-        {@const paid = creditPaidPercent(credit)}
-        {@const nextPayment = nextCreditPaymentDate(credit, data.today)}
+        {const Icon = $derived(creditIcon(credit.icon))}
+        {const paid = $derived(creditPaidPercent(credit))}
+        {const nextPayment = $derived(nextCreditPaymentDate(credit, data.today))}
         <article class="panel credit-card">
           <header class="credit-card-head">
             <div class="credit-identity">

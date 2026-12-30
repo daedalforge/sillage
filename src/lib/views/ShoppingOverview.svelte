@@ -92,8 +92,7 @@
         {/if}
       </p>
       <div
-        class="shop-hero-meter"
-        class:is-over={overBudget}
+        class={["shop-hero-meter", overBudget && "is-over"]}
         role="progressbar"
         aria-label="Budget courses consommé"
         aria-valuemin="0"
@@ -198,8 +197,8 @@
       {#if priority.length > 0}
         <ul class="shop-priority-list">
           {#each priority as row (row.product.id)}
-            {@const status = statusOf(shopping, row.product, month)}
-            {@const color = shoppingCategoryColor(shopping, row.product.category)}
+            {const status = $derived(statusOf(shopping, row.product, month))}
+            {const color = $derived(shoppingCategoryColor(shopping, row.product.category))}
             <li class="shop-priority-item">
               <span class="shop-product-mark" style={`color:${color};background:${color}1f`} aria-hidden="true">
                 {row.product.name.charAt(0).toUpperCase()}

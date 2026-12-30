@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { ChefHat, Copy, Plus, Trash, X } from "@lucide/svelte";
   import { formatMoney, parseAmount } from "../domain";
   import { isRecipeCategory, recipeProducts, recommendation } from "../shopping";
@@ -64,21 +65,28 @@
     };
   }
 
-  let name = $state(recipe?.name ?? "");
-  let kind = $state<RecipeKind>(recipe?.kind ?? "plat");
-  let servings = $state(recipe ? String(recipe.servings) : "2");
-  let description = $state(recipe?.description ?? "");
-  let ingredients = $state<IngredientDraft[]>(
-    recipe && recipe.ingredients.length
-      ? recipe.ingredients.map((ingredient) =>
-          newIngredient(
-            ingredient.productId,
-            String(ingredient.quantity),
-            ingredient.unit
+  const initial = untrack(() => ({
+    name: recipe?.name ?? "",
+    kind: (recipe?.kind ?? "plat") as RecipeKind,
+    servings: recipe ? String(recipe.servings) : "2",
+    description: recipe?.description ?? "",
+    ingredients:
+      recipe && recipe.ingredients.length
+        ? recipe.ingredients.map((ingredient) =>
+            newIngredient(
+              ingredient.productId,
+              String(ingredient.quantity),
+              ingredient.unit
+            )
           )
-        )
-      : [newIngredient()]
-  );
+        : [newIngredient()],
+  }));
+
+  let name = $state(initial.name);
+  let kind = $state<RecipeKind>(initial.kind);
+  let servings = $state(initial.servings);
+  let description = $state(initial.description);
+  let ingredients = $state<IngredientDraft[]>(initial.ingredients);
   let error = $state("");
 
   const estimatedCost = $derived(

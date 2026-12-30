@@ -192,8 +192,8 @@
         </div>
         <div class="debt-list">
           {#each data.credits as credit (credit.id)}
-            {@const Icon = creditIcon(credit.icon)}
-            {@const percent = creditPaidPercent(credit)}
+            {const Icon = $derived(creditIcon(credit.icon))}
+            {const percent = $derived(creditPaidPercent(credit))}
             <div class="debt-item">
               <div class="debt-item-top">
                 <span class={`mini-badge ${creditBadgeColor(credit.icon)}`}><Icon size={15} strokeWidth={1.75} aria-hidden="true" /></span>

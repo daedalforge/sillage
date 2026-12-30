@@ -162,8 +162,8 @@
           </thead>
           <tbody>
             {#each sorted as event (event.id)}
-              {@const product = productOf(event)}
-              <tr class:is-reversed={event.reversed || event.kind === "reversal"}>
+              {const product = $derived(productOf(event))}
+              <tr class={event.reversed || event.kind === "reversal" ? "is-reversed" : undefined}>
                 <td>
                   <span class="shop-date">{formatDateShort(event.date)}</span>
                 </td>

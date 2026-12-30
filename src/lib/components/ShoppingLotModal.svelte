@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Package, Plus, Trash, X } from "@lucide/svelte";
   import { formatAmountInput, formatMoney, formatNumber, parseAmount } from "../domain";
   import {
@@ -22,16 +23,29 @@
   const editing = $derived(Boolean(lot));
   const defaultProduct = $derived(lot?.productId ?? presetProductId ?? shopping.products[0]?.id ?? 0);
 
-  let productId = $state(defaultProduct);
-  let store = $state(lot?.store ?? "");
-  let brand = $state(lot?.brand ?? "");
-  let unit = $state(lot?.unit ?? "");
-  let netQuantity = $state(lot ? formatNumber(lot.netQuantity, 2) : "1");
-  let netUnit = $state(lot?.netUnit ?? "");
-  let quantity = $state(lot ? formatNumber(lot.quantity, 2) : "1");
-  let unitPrice = $state(lot ? formatAmountInput(lot.unitPrice) : "");
-  let purchaseDate = $state(lot?.purchaseDate ?? data.today);
-  let expiryDate = $state(lot?.expiryDate ?? "");
+  const initial = untrack(() => ({
+    productId: defaultProduct,
+    store: lot?.store ?? "",
+    brand: lot?.brand ?? "",
+    unit: lot?.unit ?? "",
+    netQuantity: lot ? formatNumber(lot.netQuantity, 2) : "1",
+    netUnit: lot?.netUnit ?? "",
+    quantity: lot ? formatNumber(lot.quantity, 2) : "1",
+    unitPrice: lot ? formatAmountInput(lot.unitPrice) : "",
+    purchaseDate: lot?.purchaseDate ?? data.today,
+    expiryDate: lot?.expiryDate ?? "",
+  }));
+
+  let productId = $state(initial.productId);
+  let store = $state(initial.store);
+  let brand = $state(initial.brand);
+  let unit = $state(initial.unit);
+  let netQuantity = $state(initial.netQuantity);
+  let netUnit = $state(initial.netUnit);
+  let quantity = $state(initial.quantity);
+  let unitPrice = $state(initial.unitPrice);
+  let purchaseDate = $state(initial.purchaseDate);
+  let expiryDate = $state(initial.expiryDate);
   let error = $state("");
 
   const product = $derived(shopping.products.find((item) => item.id === productId));

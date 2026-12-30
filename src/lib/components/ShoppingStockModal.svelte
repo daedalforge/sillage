@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { PackageMinus, SlidersHorizontal, X } from "@lucide/svelte";
   import { formatNumber, parseAmount } from "../domain";
   import {
@@ -26,8 +27,13 @@
   const hasLots = $derived(shopping.lots.some((lot) => lot.productId === productId));
   const isConsume = $derived(mode === "consume");
 
-  let value = $state(mode === "inventory" ? formatNumber(stock, 2) : "1");
-  let date = $state(data.today);
+  const initial = untrack(() => ({
+    value: mode === "inventory" ? formatNumber(stock, 2) : "1",
+    date: data.today,
+  }));
+
+  let value = $state(initial.value);
+  let date = $state(initial.date);
   let label = $state("");
   let error = $state("");
 

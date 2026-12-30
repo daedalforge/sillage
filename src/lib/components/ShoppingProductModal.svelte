@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Search, Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import { formatNumber } from "../domain";
@@ -26,18 +27,24 @@
     product ? productHasStockHistory(shopping, product.id) : false
   );
 
-  let name = $state(product?.name ?? "");
-  let description = $state(product?.description ?? "");
-  let category = $state<ShoppingCategory>(
-    product?.category ?? shopping.categoryConfigs[0]?.id ?? "food"
-  );
-  let nutritionId = $state<number | null>(product?.nutritionId ?? null);
-  let selectedNutrition = $state<NutritionEntry | undefined>(
-    product?.nutritionId != null
-      ? data.nutrition.find((entry) => entry.id === product?.nutritionId)
-      : undefined
-  );
-  let searchQuery = $state(product?.name ?? "");
+  const initial = untrack(() => ({
+    name: product?.name ?? "",
+    description: product?.description ?? "",
+    category: (product?.category ?? shopping.categoryConfigs[0]?.id ?? "food") as ShoppingCategory,
+    nutritionId: product?.nutritionId ?? null,
+    selectedNutrition:
+      product?.nutritionId != null
+        ? data.nutrition.find((entry) => entry.id === product.nutritionId)
+        : undefined,
+    searchQuery: product?.name ?? "",
+  }));
+
+  let name = $state(initial.name);
+  let description = $state(initial.description);
+  let category = $state<ShoppingCategory>(initial.category);
+  let nutritionId = $state<number | null>(initial.nutritionId);
+  let selectedNutrition = $state<NutritionEntry | undefined>(initial.selectedNutrition);
+  let searchQuery = $state(initial.searchQuery);
   let nutritionResults = $state<NutritionEntry[]>([]);
   let nutritionSearching = $state<"local" | "off" | null>(null);
   let nutritionMessage = $state("");

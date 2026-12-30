@@ -223,7 +223,7 @@
                 <strong>{formatPercent(summary.percent, 0)}</strong>
               </div>
               <div class="meter meter--lg" aria-hidden="true">
-                <span class:is-over={summary.remaining < 0} style={`width: ${Math.min(100, summary.percent)}%`}></span>
+                <span class={summary.remaining < 0 ? "is-over" : undefined} style={`width: ${Math.min(100, summary.percent)}%`}></span>
               </div>
               <div class="meter-legend">
                 <span><i class="legend-dot legend-dot--forest"></i>Dépensé</span>
@@ -244,7 +244,7 @@
             <span class="equation-op" aria-hidden="true">=</span>
             <div class="equation-term">
               <span>Marge non affectée</span>
-              <strong class:text-danger={summary.margin < 0}>
+              <strong class={summary.margin < 0 ? "text-danger" : undefined}>
                 {formatMoney(summary.margin)}
               </strong>
             </div>
@@ -376,7 +376,7 @@
             </div>
             <div class="budget-waterfall-row budget-waterfall-row--total">
               <span>Reste à vivre</span>
-              <strong class:text-danger={summary.disposable < 0}>
+              <strong class={summary.disposable < 0 ? "text-danger" : undefined}>
                 {formatMoney(summary.disposable)}
               </strong>
             </div>
@@ -477,7 +477,7 @@
               <p class="empty-inline">Aucune catégorie budgétée pour ce mois.</p>
             {:else}
               {#each trackedRows as row (row.category.id)}
-                <div class="budget-item" class:is-over={row.over}>
+                <div class={["budget-item", row.over && "is-over"]}>
                   <div class="budget-item-main">
                     <span class="category-inline"><i class="cat-dot" style={`--cat:${row.category.color}`}></i>{row.category.name}</span>
                   </div>
@@ -491,7 +491,7 @@
                   </div>
                   <div class="budget-item-bar">
                     <div class="meter meter--thin" aria-hidden="true">
-                      <span class:is-over={row.over} style={`width: ${Math.min(100, row.percent)}%`}></span>
+                      <span class={row.over ? "is-over" : undefined} style={`width: ${Math.min(100, row.percent)}%`}></span>
                     </div>
                   </div>
                 </div>

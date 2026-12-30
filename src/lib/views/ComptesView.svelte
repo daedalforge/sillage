@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Component } from "svelte";
+  import { untrack, type Component } from "svelte";
   import {
     ArrowDown,
     Banknote,
@@ -109,10 +109,14 @@
     return `${parts.join(", ")}${parts.length > 0 ? " et " : ""}${last}, avec leur dernière valeur.`;
   });
 
-  let sourceId = $state<number | null>(defaultCashAccount(data)?.id ?? null);
+  const initialTransfer = untrack(() => ({
+    sourceId: defaultCashAccount(data)?.id ?? null,
+    transferDate: data.today,
+  }));
+  let sourceId = $state<number | null>(initialTransfer.sourceId);
   let destinationValue = $state("");
   let transferAmount = $state("300,00");
-  let transferDate = $state(data.today);
+  let transferDate = $state(initialTransfer.transferDate);
 
   const source = $derived(
     sourceAccounts.find((account) => account.id === sourceId) ||
@@ -299,7 +303,7 @@
         <div class="account-group">
           <div class="account-group-head"><span>Trésorerie · comptes bancaires</span><strong>{formatMoney(totalChecking)}</strong></div>
           {#each checkingAccounts as account (account.id)}
-            {@const Icon = accountIcons[account.kind]}
+            {const Icon = $derived(accountIcons[account.kind])}
             <div class="account-row account-row--cash">
               <span class={`account-badge ${accountBadgeClasses[account.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main">
@@ -345,7 +349,7 @@
         <div class="account-group">
           <div class="account-group-head"><span>Trésorerie · épargne</span><strong>{formatMoney(totalSavings)}</strong></div>
           {#each savingsAccounts as account (account.id)}
-            {@const Icon = accountIcons[account.kind]}
+            {const Icon = $derived(accountIcons[account.kind])}
             <div class="account-row account-row--cash">
               <span class={`account-badge ${accountBadgeClasses[account.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main">
@@ -391,7 +395,7 @@
         <div class="account-group">
           <div class="account-group-head"><span>Trésorerie · espèces</span><strong>{formatMoney(totalCash)}</strong></div>
           {#each cashOnlyAccounts as account (account.id)}
-            {@const Icon = accountIcons[account.kind]}
+            {const Icon = $derived(accountIcons[account.kind])}
             <div class="account-row account-row--cash">
               <span class={`account-badge ${accountBadgeClasses[account.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main">
@@ -437,7 +441,7 @@
         <div class="account-group">
           <div class="account-group-head"><span>Trésorerie · provisions et acomptes</span><strong>{formatMoney(totalProvisions)}</strong></div>
           {#each provisions as envelope (envelope.id)}
-            {@const Icon = envelopeIcons[envelope.kind]}
+            {const Icon = $derived(envelopeIcons[envelope.kind])}
             <div class="account-row">
               <span class={`account-badge ${envelopeBadgeClasses[envelope.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main"><strong>{envelope.name}</strong><span>{provisionSubtitle(envelope)}</span></div>
@@ -460,7 +464,7 @@
         <div class="account-group">
           <div class="account-group-head"><span>Patrimoine · placements</span><strong>{formatMoney(totalInvestments)}</strong></div>
           {#each investments as envelope (envelope.id)}
-            {@const Icon = envelopeIcons[envelope.kind]}
+            {const Icon = $derived(envelopeIcons[envelope.kind])}
             <div class="account-row">
               <span class={`account-badge ${envelopeBadgeClasses[envelope.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main"><strong>{envelope.name}</strong><span>{envelopeSubtitle(envelope)}</span></div>
@@ -480,7 +484,7 @@
         <div class="account-group">
           <div class="account-group-head"><span>Patrimoine · biens</span><strong>{formatMoney(totalPhysical)}</strong></div>
           {#each physicalAccounts as account (account.id)}
-            {@const Icon = accountIcons[account.kind]}
+            {const Icon = $derived(accountIcons[account.kind])}
             <div class="account-row">
               <span class={`account-badge ${accountBadgeClasses[account.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
               <div class="account-main"><strong>{account.name}</strong><span>{accountSubtitle(account)}</span></div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { ChefHat, TriangleExclamationPoint, X } from "@lucide/svelte";
   import { formatNumber, parseAmount } from "../domain";
   import {
@@ -31,8 +32,13 @@
     meal === "breakfast" ? "Matin" : meal === "lunch" ? "Midi" : "Soir"
   );
 
-  let portions = $state(recipe ? formatNumber(recipe.servings, 2) : "1");
-  let date = $state(data.today);
+  const initial = untrack(() => ({
+    portions: recipe ? formatNumber(recipe.servings, 2) : "1",
+    date: data.today,
+  }));
+
+  let portions = $state(initial.portions);
+  let date = $state(initial.date);
   let allowMissing = $state(false);
   let error = $state("");
 
@@ -156,7 +162,7 @@
           <span class="eyebrow">Ingrédients à déduire</span>
           <ul>
             {#each plan.lines as line (line.product.id)}
-              {@const baseUnit = baseUnitOf(shopping, line.product.id)}
+              {const baseUnit = $derived(baseUnitOf(shopping, line.product.id))}
               <li>
                 <span>
                   <strong>{line.product.name}</strong>

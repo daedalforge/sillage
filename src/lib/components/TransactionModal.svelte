@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
@@ -34,22 +35,27 @@
   const data = $derived(app.data!);
   const editing = $derived(Boolean(transaction));
   const sourceAccounts = $derived(cashAccounts(data));
-  const initialKind = transaction?.kind ?? preset?.kind ?? "expense";
-  const initialDate =
-    transaction?.date ??
-    preset?.date ??
-    (app.month === data.currentMonth ? data.today : `${app.month}-01`);
-
-  let kind = $state<TransactionKind>(initialKind);
-  let date = $state(initialDate);
-  let label = $state(transaction?.label ?? preset?.label ?? "");
-  let amount = $state(transaction ? formatNumber(transaction.amount, 2) : preset?.amount ? formatNumber(preset.amount, 2) : "");
-  let accountId = $state(
-    String(transaction?.accountId ?? preset?.accountId ?? defaultCashAccount(data)?.id ?? "")
-  );
-  let categoryId = $state(transaction?.categoryId ? String(transaction.categoryId) : preset?.categoryId ? String(preset.categoryId) : "");
-  let destination = $state(
-    transaction?.toAccountId
+  const initial = untrack(() => ({
+    kind: (transaction?.kind ?? preset?.kind ?? "expense") as TransactionKind,
+    date:
+      transaction?.date ??
+      preset?.date ??
+      (app.month === data.currentMonth ? data.today : `${app.month}-01`),
+    label: transaction?.label ?? preset?.label ?? "",
+    amount: transaction
+      ? formatNumber(transaction.amount, 2)
+      : preset?.amount
+        ? formatNumber(preset.amount, 2)
+        : "",
+    accountId: String(
+      transaction?.accountId ?? preset?.accountId ?? defaultCashAccount(data)?.id ?? ""
+    ),
+    categoryId: transaction?.categoryId
+      ? String(transaction.categoryId)
+      : preset?.categoryId
+        ? String(preset.categoryId)
+        : "",
+    destination: transaction?.toAccountId
       ? `account:${transaction.toAccountId}`
       : transaction?.toEnvelopeId
         ? `envelope:${transaction.toEnvelopeId}`
@@ -57,10 +63,24 @@
           ? `account:${preset.toAccountId}`
           : preset?.toEnvelopeId
             ? `envelope:${preset.toEnvelopeId}`
-            : ""
-  );
-  let creditId = $state(transaction?.creditId ? String(transaction.creditId) : preset?.creditId ? String(preset.creditId) : "");
-  let note = $state(transaction?.note ?? "");
+            : "",
+    creditId: transaction?.creditId
+      ? String(transaction.creditId)
+      : preset?.creditId
+        ? String(preset.creditId)
+        : "",
+    note: transaction?.note ?? "",
+  }));
+
+  let kind = $state<TransactionKind>(initial.kind);
+  let date = $state(initial.date);
+  let label = $state(initial.label);
+  let amount = $state(initial.amount);
+  let accountId = $state(initial.accountId);
+  let categoryId = $state(initial.categoryId);
+  let destination = $state(initial.destination);
+  let creditId = $state(initial.creditId);
+  let note = $state(initial.note);
   let error = $state("");
   let labelMatchesOpen = $state(false);
   let activeSuggestion = $state(-1);

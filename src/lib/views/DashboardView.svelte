@@ -173,20 +173,20 @@
           variable. Reste à vivre : {formatMoney(budget.disposable)}. {periodNote}
         </p>
         <div class="meter meter--budget" role="progressbar" aria-label="Budget consommé" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, Math.round(budget.percent))}>
-          <span class:is-over={budget.remaining < 0} style={`width: ${Math.min(100, budget.percent)}%`}></span>
+          <span class={budget.remaining < 0 ? "is-over" : undefined} style={`width: ${Math.min(100, budget.percent)}%`}></span>
         </div>
         <div class="glance-list">
           {#if glanceRows.length === 0}
             <p class="empty-inline">Aucune dépense variable enregistrée sur ce mois.</p>
           {:else}
             {#each glanceRows as row (row.category.id)}
-              <div class="glance-row" class:is-over={row.over}>
+              <div class={["glance-row", row.over && "is-over"]}>
                 <div class="glance-row-head">
                   <span class="category-inline"><i class="cat-dot" style={`--cat:${row.category.color}`}></i>{row.category.name}</span>
                   <span class="glance-value">{formatMoney(row.spent)} / {formatMoney(row.budget)}</span>
                 </div>
                 <div class="meter meter--thin">
-                  <span class:is-over={row.over} style={`width: ${Math.min(100, row.percent)}%`}></span>
+                  <span class={row.over ? "is-over" : undefined} style={`width: ${Math.min(100, row.percent)}%`}></span>
                 </div>
               </div>
             {/each}
@@ -265,7 +265,7 @@
               <tr class="empty-row"><td colspan="4">Aucune opération sur ce mois.</td></tr>
             {:else}
               {#each recentOperations as transaction (transaction.id)}
-                {@const category = transactionCategory(data, transaction)}
+                {const category = $derived(transactionCategory(data, transaction))}
                 <tr>
                   <td class="op-date">{formatDateChip(transaction.date).day} {formatDateChip(transaction.date).month}</td>
                   <td>
@@ -316,7 +316,7 @@
       {:else}
         <div class="upcoming-list">
           {#each upcoming as item (item.recurrence.id)}
-            {@const chip = formatDateChip(item.date)}
+            {const chip = $derived(formatDateChip(item.date))}
             <div class="upcoming-item">
               <div class="date-chip"><strong>{chip.day}</strong><span>{chip.month}</span></div>
               <div class="upcoming-copy"><strong>{item.label}</strong><span>{item.category}</span></div>

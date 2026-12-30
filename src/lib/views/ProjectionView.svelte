@@ -112,7 +112,7 @@
           </li>
           <li>
             <span class="breakdown-label"><i class="legend-dot legend-dot--gold"></i>Rendement des placements</span>
-            <strong class:text-danger={active.investmentGain < 0}>{formatMoney(active.investmentGain)}</strong>
+            <strong class={active.investmentGain < 0 ? "text-danger" : undefined}>{formatMoney(active.investmentGain)}</strong>
           </li>
         </ul>
       </div>

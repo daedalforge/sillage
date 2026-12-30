@@ -97,8 +97,7 @@
       <div class="shop-slot-options">
         {#each recipes as recipe (recipe.id)}
           <button
-            class="shop-recipe-option"
-            class:is-current={current?.recipeId === recipe.id}
+            class={["shop-recipe-option", current?.recipeId === recipe.id && "is-current"]}
             type="button"
             disabled={app.saving}
             onclick={() => void assign(recipe.id)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import { addMonthsIso, formatNumber, parseAmount } from "../domain";
@@ -13,15 +14,26 @@
   const usedCount = $derived(
     credit ? data.transactions.filter((transaction) => transaction.creditId === credit.id).length : 0
   );
-  let name = $state(credit?.name ?? "");
-  let lender = $state(credit?.lender ?? "");
-  let initialAmount = $state(credit ? formatNumber(credit.initialAmount, 2) : "");
-  let remaining = $state(credit ? formatNumber(credit.remaining, 2) : "");
-  let rate = $state(credit ? formatNumber(credit.rate, 2) : "0,00");
-  let monthlyPayment = $state(credit ? formatNumber(credit.monthlyPayment, 2) : "");
-  let startDate = $state(credit?.startDate ?? data.today);
-  let endDate = $state(credit?.endDate ?? addMonthsIso(data.today, 12));
-  let icon = $state(credit?.icon ?? "credit-card");
+  const initial = untrack(() => ({
+    name: credit?.name ?? "",
+    lender: credit?.lender ?? "",
+    initialAmount: credit ? formatNumber(credit.initialAmount, 2) : "",
+    remaining: credit ? formatNumber(credit.remaining, 2) : "",
+    rate: credit ? formatNumber(credit.rate, 2) : "0,00",
+    monthlyPayment: credit ? formatNumber(credit.monthlyPayment, 2) : "",
+    startDate: credit?.startDate ?? data.today,
+    endDate: credit?.endDate ?? addMonthsIso(data.today, 12),
+    icon: credit?.icon ?? "credit-card",
+  }));
+  let name = $state(initial.name);
+  let lender = $state(initial.lender);
+  let initialAmount = $state(initial.initialAmount);
+  let remaining = $state(initial.remaining);
+  let rate = $state(initial.rate);
+  let monthlyPayment = $state(initial.monthlyPayment);
+  let startDate = $state(initial.startDate);
+  let endDate = $state(initial.endDate);
+  let icon = $state(initial.icon);
   let error = $state("");
 
   const iconOptions = [

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Plus, RotateCcw, Trash } from "@lucide/svelte";
   import { cashAccounts } from "../domain";
   import { app, updateShopping } from "../store.svelte";
@@ -9,7 +10,7 @@
   const accounts = $derived(cashAccounts(data));
 
   let draft = $state<ShoppingCategoryConfig[]>(
-    shopping.categoryConfigs.map((category) => ({ ...category }))
+    untrack(() => shopping.categoryConfigs.map((category) => ({ ...category })))
   );
   let error = $state("");
 

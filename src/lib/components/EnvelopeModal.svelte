@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Lock, Plus, Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
@@ -37,8 +38,21 @@
       : 0
   );
   const palette = ["#5f8771", "#6b7e9c", "#c49a4a", "#a25e85", "#4b7c9b", "#7f6b9e"];
-  let name = $state(envelope?.name ?? "");
-  let kind = $state<EnvelopeKind>(envelope?.kind ?? presetKind ?? "pea");
+  const initial = untrack(() => ({
+    name: envelope?.name ?? "",
+    kind: (envelope?.kind ?? presetKind ?? "pea") as EnvelopeKind,
+    provider: envelope?.provider ?? "",
+    contributions: envelope ? formatNumber(envelope.contributions, 2) : "0,00",
+    supports: (envelope?.supports ?? []).map((support) => ({
+      key: `support-${support.id}`,
+      name: support.name,
+      value: formatNumber(support.value, 2),
+      color: support.color,
+      isCash: support.isCash,
+    })),
+  }));
+  let name = $state(initial.name);
+  let kind = $state<EnvelopeKind>(initial.kind);
   const isProvision = $derived(kind === "provision");
   const kindOptions = $derived.by(() => {
     let options = envelopeKindOptions();
@@ -50,17 +64,9 @@
     }
     return options;
   });
-  let provider = $state(envelope?.provider ?? "");
-  let contributions = $state(envelope ? formatNumber(envelope.contributions, 2) : "0,00");
-  let supports = $state<SupportDraft[]>(
-    (envelope?.supports ?? []).map((support) => ({
-      key: `support-${support.id}`,
-      name: support.name,
-      value: formatNumber(support.value, 2),
-      color: support.color,
-      isCash: support.isCash,
-    }))
-  );
+  let provider = $state(initial.provider);
+  let contributions = $state(initial.contributions);
+  let supports = $state<SupportDraft[]>(initial.supports);
   let error = $state("");
 
   const supportTotal = $derived(

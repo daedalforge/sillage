@@ -242,9 +242,9 @@
           </thead>
           <tbody>
             {#each filtered as lot (lot.id)}
-              {@const product = lotProduct(lot)}
+              {const product = $derived(lotProduct(lot))}
               {#if product}
-                {@const color = shoppingCategoryColor(shopping, product.category)}
+                {const color = $derived(shoppingCategoryColor(shopping, product.category))}
                 <tr>
                   <td>
                     <span class="shop-store" style={`--store:${storeColor(lot.store)}`}>{lot.store}</span>
@@ -341,7 +341,7 @@
           </thead>
           <tbody>
             {#each comparisons as item (item.product.id)}
-              {@const color = shoppingCategoryColor(shopping, item.product.category)}
+              {const color = $derived(shoppingCategoryColor(shopping, item.product.category))}
               <tr>
                 <td>
                   <div class="shop-product">

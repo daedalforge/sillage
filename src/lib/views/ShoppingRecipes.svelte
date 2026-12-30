@@ -68,7 +68,7 @@
     {:else}
       <div class="shop-recipes-grid">
         {#each shopping.recipes as recipe (recipe.id)}
-          {@const usage = recipeUsageCount(shopping, recipe.id, weekStart)}
+          {const usage = $derived(recipeUsageCount(shopping, recipe.id, weekStart))}
           <article class="shop-recipe-card" aria-label={`Recette ${recipe.name}`}>
             <div class="shop-recipe-head">
               <span class="shop-recipe-icon">

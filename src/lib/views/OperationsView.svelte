@@ -110,7 +110,7 @@
     </div>
     <div class="stat">
       <span>Solde du mois</span>
-      <strong class:is-positive={summary.balance >= 0}>{formatMoney(summary.balance)}</strong>
+      <strong class={summary.balance >= 0 ? "is-positive" : undefined}>{formatMoney(summary.balance)}</strong>
       <small>revenus − dépenses</small>
     </div>
     {#if filtersActive}
@@ -235,7 +235,7 @@
           </thead>
           <tbody>
             {#each visible as transaction (transaction.id)}
-              {@const category = transactionCategory(data, transaction)}
+              {const category = $derived(transactionCategory(data, transaction))}
               <tr>
                 <td class="op-date">{formatDateShort(transaction.date)}</td>
                 <td>

@@ -32,8 +32,7 @@
 
 <dialog
   bind:this={dialog}
-  class="dialog"
-  class:dialog--wide={wide}
+  class={["dialog", wide && "dialog--wide"]}
   aria-labelledby={labelId}
   onclose={closeModal}
   onclick={handleBackdrop}

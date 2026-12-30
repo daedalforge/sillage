@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     CalendarDays,
     ChevronLeft,
@@ -73,7 +74,7 @@
   let { shopping, today }: { shopping: ShoppingState; today: string } = $props();
   const data = $derived(app.data!);
 
-  let previewStart = $state(today);
+  let previewStart = $state(untrack(() => today));
   let selectedOrderId = $state<number | null>(null);
   let selectionInitialized = false;
   let validating = $state(false);
@@ -645,8 +646,7 @@
     <nav class="shop-order-list" aria-label="Liste des bons de commande">
       <div class="shop-order-list-row">
         <button
-          class="shop-order-list-item"
-          class:is-active={selectedOrderId === null}
+          class={["shop-order-list-item", selectedOrderId === null && "is-active"]}
           type="button"
           aria-current={selectedOrderId === null ? "true" : undefined}
           onclick={selectPreview}
@@ -662,8 +662,7 @@
       {#each orders as entry (entry.id)}
         <div class="shop-order-list-row">
           <button
-            class="shop-order-list-item"
-            class:is-active={selectedOrderId === entry.id}
+            class={["shop-order-list-item", selectedOrderId === entry.id && "is-active"]}
             type="button"
             aria-current={selectedOrderId === entry.id ? "true" : undefined}
             onclick={() => selectOrder(entry.id)}
@@ -814,7 +813,7 @@
             <strong>{rangeLabel}</strong>
             <span>{firstDay.label} → {lastDay.label} · 7 jours</span>
           </div>
-          <span class:status--good={selectedOrder.validatedAt !== null} class="status">
+          <span class={["status", selectedOrder.validatedAt !== null && "status--good"]}>
             {selectedOrder.validatedAt
               ? `Validé le ${formatDateShort(selectedOrder.validatedAt)}`
               : "Brouillon"}
@@ -983,7 +982,7 @@
               </p>
             {/if}
           </div>
-          <span class:status--good={selectedOrder?.validatedAt != null} class="status">
+          <span class={["status", selectedOrder?.validatedAt != null && "status--good"]}>
             <ClipboardList size={13} strokeWidth={1.8} aria-hidden="true" />
             {#if selectedOrder?.validatedAt}
               Validé
@@ -997,8 +996,7 @@
 
         {#each order.groups as group (group.store)}
           <section
-            class="shop-order-store"
-            class:is-drop-target={dropTargetStore === group.store}
+            class={["shop-order-store", dropTargetStore === group.store && "is-drop-target"]}
             aria-label={`Commandes pour ${group.store}`}
             ondragover={(event) => handleStoreDragOver(event, group.store)}
             ondragleave={(event) => handleStoreDragLeave(event, group.store)}
@@ -1048,7 +1046,7 @@
                 </thead>
                 <tbody>
                   {#each group.items as item (item.product.id)}
-                    <tr class:is-dragging={dragProductId === item.product.id}>
+                    <tr class={dragProductId === item.product.id ? "is-dragging" : undefined}>
                       <td class="shop-order-drag-cell">
                         {#if orderEditable && order.groups.length > 1}
                           <button

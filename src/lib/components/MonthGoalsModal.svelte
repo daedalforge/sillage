@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Sparkles, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
@@ -15,21 +16,29 @@
 
   let { month }: { month: string } = $props();
 
-  const initialData = app.data!;
-  const initialSummary = budgetSummary(initialData, month);
-  const initialGoal = initialData.monthGoals.find((goal) => goal.month === month);
+  const initial = untrack(() => {
+    const initialData = app.data!;
+    const initialSummary = budgetSummary(initialData, month);
+    const initialGoal = initialData.monthGoals.find((goal) => goal.month === month);
+    return {
+      savingsInput: formatNumber(
+        initialGoal?.savings ?? initialSummary.goals.savingsMonthlyGoal,
+        2
+      ),
+      investmentInput: formatNumber(
+        initialGoal?.investment ?? initialSummary.goals.investmentRecommended,
+        2
+      ),
+    };
+  });
   const data = $derived(app.data!);
   const summary = $derived(budgetSummary(data, month));
   const monthName = $derived(formatMonthLong(month));
   const recommendedSavings = $derived(summary.goals.savingsMonthlyGoal);
   const recommendedInvestment = $derived(summary.goals.investmentRecommended);
 
-  let savingsInput = $state(
-    formatNumber(initialGoal?.savings ?? initialSummary.goals.savingsMonthlyGoal, 2)
-  );
-  let investmentInput = $state(
-    formatNumber(initialGoal?.investment ?? initialSummary.goals.investmentRecommended, 2)
-  );
+  let savingsInput = $state(initial.savingsInput);
+  let investmentInput = $state(initial.investmentInput);
   let error = $state("");
 
   const parsedSavings = $derived(parseAmount(savingsInput || "0"));
@@ -170,7 +179,7 @@
         </div>
         <div>
           <span>Reste à vivre</span>
-          <strong class:text-danger={previewGoals.disposable < 0}>
+          <strong class={previewGoals.disposable < 0 ? "text-danger" : undefined}>
             {formatMoney(previewGoals.disposable)}
           </strong>
         </div>
@@ -180,7 +189,7 @@
         </div>
         <div>
           <span>Marge non affectée</span>
-          <strong class:text-danger={previewMargin < 0}>{formatMoney(previewMargin)}</strong>
+          <strong class={previewMargin < 0 ? "text-danger" : undefined}>{formatMoney(previewMargin)}</strong>
         </div>
       </div>
       {#if previewGoals.savingsOverridden && previewGoals.savingsReserved < previewGoals.savingsTarget}

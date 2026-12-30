@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Download, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from "@lucide/svelte";
   import { api } from "../api";
   import {
@@ -19,10 +20,16 @@
   } from "../store.svelte";
 
   const data = $derived(app.data!);
-  let profileName = $state(data.settings.profileName);
-  let emergencyMonths = $state(formatNumber(data.settings.emergencySavingsMonths, 0));
-  let savingsRate = $state(formatNumber(data.settings.emergencySavingsRate, 2));
-  let investmentRate = $state(formatNumber(data.settings.investmentRate, 2));
+  const initialSettings = untrack(() => ({
+    profileName: data.settings.profileName,
+    emergencyMonths: formatNumber(data.settings.emergencySavingsMonths, 0),
+    savingsRate: formatNumber(data.settings.emergencySavingsRate, 2),
+    investmentRate: formatNumber(data.settings.investmentRate, 2),
+  }));
+  let profileName = $state(initialSettings.profileName);
+  let emergencyMonths = $state(initialSettings.emergencyMonths);
+  let savingsRate = $state(initialSettings.savingsRate);
+  let investmentRate = $state(initialSettings.investmentRate);
   let goalsError = $state("");
   let lastBackup = $state("");
   const updatePercent = $derived(

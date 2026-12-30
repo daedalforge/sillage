@@ -140,7 +140,7 @@
       <fieldset class="order-export-formats" disabled={exporting}>
         <legend>Format du fichier</legend>
         {#each FORMAT_OPTIONS as option (option.id)}
-          <label class="order-export-option" class:is-selected={format === option.id}>
+          <label class={["order-export-option", format === option.id && "is-selected"]}>
             <input
               type="radio"
               name="order-export-format"

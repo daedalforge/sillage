@@ -69,7 +69,7 @@
       </header>
       <div class="category-list">
         {#each expenseCategories as category (category.id)}
-          {@const count = expenseCount(category.id)}
+          {const count = $derived(expenseCount(category.id))}
           <div class="category-row">
             <i class="cat-dot" style={`--cat:${category.color}`}></i>
             <div class="category-main"><strong>{category.name}</strong><span>{countLabel(count)}</span></div>
@@ -104,7 +104,7 @@
         </header>
         <div class="category-list">
           {#each incomeCategories as category (category.id)}
-            {@const count = incomeCount(category.id)}
+            {const count = $derived(incomeCount(category.id))}
             <div class="category-row">
               <i class="cat-dot" style={`--cat:${category.color}`}></i>
               <div class="category-main"><strong>{category.name}</strong><span>{countLabel(count)}</span></div>

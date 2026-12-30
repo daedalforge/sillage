@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
@@ -32,11 +33,19 @@
   const cashKinds: AccountKind[] = ["checking", "savings", "cash"];
   const assetKinds: AccountKind[] = ["vehicle", "property", "other_asset"];
 
-  let name = $state(account?.name ?? "");
-  let kind = $state<AccountKind>(account?.kind ?? presetKind ?? "checking");
-  let provider = $state(account?.provider ?? "");
-  let initialBalance = $state(account ? formatNumber(account.initialBalance, 2) : "0,00");
-  let note = $state(account?.note ?? "");
+  const initial = untrack(() => ({
+    name: account?.name ?? "",
+    kind: (account?.kind ?? presetKind ?? "checking") as AccountKind,
+    provider: account?.provider ?? "",
+    initialBalance: account ? formatNumber(account.initialBalance, 2) : "0,00",
+    note: account?.note ?? "",
+  }));
+
+  let name = $state(initial.name);
+  let kind = $state<AccountKind>(initial.kind);
+  let provider = $state(initial.provider);
+  let initialBalance = $state(initial.initialBalance);
+  let note = $state(initial.note);
   let error = $state("");
 
   const isCashKind = $derived(cashKinds.includes(kind));

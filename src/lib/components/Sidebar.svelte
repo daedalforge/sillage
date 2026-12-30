@@ -80,10 +80,9 @@
       <div class="nav-group">
         <p class="nav-group-label">{group.label}</p>
         {#each group.items as item}
-          {@const Icon = navIcons[item]}
+          {const Icon = $derived(navIcons[item])}
           <button
-            class="nav-item"
-            class:is-active={app.view === item}
+            class={["nav-item", app.view === item && "is-active"]}
             type="button"
             aria-current={app.view === item ? "page" : undefined}
             onclick={() => navigate(item)}

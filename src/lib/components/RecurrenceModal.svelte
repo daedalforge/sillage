@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import {
@@ -36,59 +37,66 @@
       ? data.transactions.find((transaction) => transaction.id === preset.sourceTransactionId)
       : undefined
   );
-  const initialKind = recurrence?.kind ?? preset?.kind ?? "expense";
+  const initial = untrack(() => {
+    const initialKind = (recurrence?.kind ?? preset?.kind ?? "expense") as TransactionKind;
+    const initialFrequency = (recurrence?.frequency ?? preset?.frequency ?? "monthly") as RecurrenceFrequency;
+    const initialNextDate = recurrence?.nextDate
+      ? recurrence.nextDate
+      : preset?.nextDate
+        ? preset.nextDate
+        : sourceTransaction
+          ? advanceRecurrenceDate(sourceTransaction.date, initialFrequency)
+          : data.today;
+    return {
+      kind: initialKind,
+      label: recurrence?.label ?? preset?.label ?? "",
+      amount: recurrence
+        ? formatNumber(recurrence.amount, 2)
+        : preset?.amount != null
+          ? formatNumber(preset.amount, 2)
+          : "",
+      accountId: String(recurrence?.accountId ?? preset?.accountId ?? defaultCashAccount(data)?.id ?? ""),
+      categoryId: recurrence?.categoryId
+        ? String(recurrence.categoryId)
+        : preset?.categoryId != null
+          ? String(preset.categoryId)
+          : "",
+      destination: recurrence?.toAccountId
+        ? `account:${recurrence.toAccountId}`
+        : recurrence?.toEnvelopeId
+          ? `envelope:${recurrence.toEnvelopeId}`
+          : preset?.toAccountId
+            ? `account:${preset.toAccountId}`
+            : preset?.toEnvelopeId
+              ? `envelope:${preset.toEnvelopeId}`
+              : "",
+      creditId: recurrence?.creditId
+        ? String(recurrence.creditId)
+        : preset?.creditId
+          ? String(preset.creditId)
+          : "",
+      note: recurrence?.note ?? preset?.note ?? "",
+      frequency: initialFrequency,
+      nextDate: initialNextDate,
+      nextDateAuto: !recurrence && preset?.sourceTransactionId != null,
+      endDate: recurrence?.endDate ?? preset?.endDate ?? "",
+      fixed: recurrence?.fixed ?? preset?.fixed ?? true,
+    };
+  });
 
-  let kind = $state<TransactionKind>(initialKind);
-  let label = $state(recurrence?.label ?? preset?.label ?? "");
-  let amount = $state(
-    recurrence
-      ? formatNumber(recurrence.amount, 2)
-      : preset?.amount != null
-        ? formatNumber(preset.amount, 2)
-        : ""
-  );
-  let accountId = $state(
-    String(recurrence?.accountId ?? preset?.accountId ?? defaultCashAccount(data)?.id ?? "")
-  );
-  let categoryId = $state(
-    recurrence?.categoryId
-      ? String(recurrence.categoryId)
-      : preset?.categoryId != null
-        ? String(preset.categoryId)
-        : ""
-  );
-  let destination = $state(
-    recurrence?.toAccountId
-      ? `account:${recurrence.toAccountId}`
-      : recurrence?.toEnvelopeId
-        ? `envelope:${recurrence.toEnvelopeId}`
-        : preset?.toAccountId
-          ? `account:${preset.toAccountId}`
-          : preset?.toEnvelopeId
-            ? `envelope:${preset.toEnvelopeId}`
-            : ""
-  );
-  let creditId = $state(
-    recurrence?.creditId
-      ? String(recurrence.creditId)
-      : preset?.creditId
-        ? String(preset.creditId)
-        : ""
-  );
-  let note = $state(recurrence?.note ?? preset?.note ?? "");
-  let frequency = $state<RecurrenceFrequency>(
-    recurrence?.frequency ?? preset?.frequency ?? "monthly"
-  );
-  const initialNextDate = (() => {
-    if (recurrence?.nextDate) return recurrence.nextDate;
-    if (preset?.nextDate) return preset.nextDate;
-    if (sourceTransaction) return advanceRecurrenceDate(sourceTransaction.date, frequency);
-    return data.today;
-  })();
-  let nextDate = $state(initialNextDate);
-  let nextDateAuto = $state(!recurrence && preset?.sourceTransactionId != null);
-  let endDate = $state(recurrence?.endDate ?? preset?.endDate ?? "");
-  let fixed = $state(recurrence?.fixed ?? preset?.fixed ?? true);
+  let kind = $state<TransactionKind>(initial.kind);
+  let label = $state(initial.label);
+  let amount = $state(initial.amount);
+  let accountId = $state(initial.accountId);
+  let categoryId = $state(initial.categoryId);
+  let destination = $state(initial.destination);
+  let creditId = $state(initial.creditId);
+  let note = $state(initial.note);
+  let frequency = $state<RecurrenceFrequency>(initial.frequency);
+  let nextDate = $state(initial.nextDate);
+  let nextDateAuto = $state(initial.nextDateAuto);
+  let endDate = $state(initial.endDate);
+  let fixed = $state(initial.fixed);
   let error = $state("");
 
   const categories = $derived(

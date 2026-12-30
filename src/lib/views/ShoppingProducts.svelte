@@ -171,13 +171,13 @@
           </thead>
           <tbody>
             {#each filtered as product (product.id)}
-              {@const stock = stockOf(shopping, product.id)}
-              {@const average = averageUnitPrice(shopping, product.id)}
-              {@const baseUnit = baseUnitOf(shopping, product.id)}
-              {@const status = statusOf(shopping, product, month)}
-              {@const need = needOf(shopping, product, month)}
-              {@const lots = shopping.lots.filter((lot) => lot.productId === product.id).length}
-              {@const color = shoppingCategoryColor(shopping, product.category)}
+              {const stock = $derived(stockOf(shopping, product.id))}
+              {const average = $derived(averageUnitPrice(shopping, product.id))}
+              {const baseUnit = $derived(baseUnitOf(shopping, product.id))}
+              {const status = $derived(statusOf(shopping, product, month))}
+              {const need = $derived(needOf(shopping, product, month))}
+              {const lots = $derived(shopping.lots.filter((lot) => lot.productId === product.id).length)}
+              {const color = $derived(shoppingCategoryColor(shopping, product.category))}
               <tr>
                 <td>
                   <div class="shop-product">

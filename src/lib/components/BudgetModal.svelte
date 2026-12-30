@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { X } from "@lucide/svelte";
   import { api } from "../api";
   import {
@@ -26,25 +27,27 @@
   const summary = $derived(budgetSummary(data, month));
   const monthGoal = $derived(data.monthGoals.find((goal) => goal.month === month));
   const monthName = $derived(formatMonthLong(month));
-  let expectedIncome = $state(
-    formatNumber(summary.monthPlanExists ? summary.expectedIncome : summary.referenceIncome, 2)
-  );
-  let rows = $state<BudgetDraft[]>(
-    summary.rows.map((row) => ({
+  const initial = untrack(() => ({
+    expectedIncome: formatNumber(
+      summary.monthPlanExists ? summary.expectedIncome : summary.referenceIncome,
+      2
+    ),
+    rows: summary.rows.map((row) => ({
       categoryId: row.category.id,
       name: row.category.name,
       color: row.category.color,
       amount: formatNumber(row.budget, 2),
-    }))
-  );
-  const withholdingRows = $state<BudgetDraft[]>(
-    summary.withholdingRows.map((row) => ({
+    })),
+    withholdingRows: summary.withholdingRows.map((row) => ({
       categoryId: row.category.id,
       name: row.category.name,
       color: row.category.color,
       amount: formatNumber(row.amount, 2),
-    }))
-  );
+    })),
+  }));
+  let expectedIncome = $state(initial.expectedIncome);
+  let rows = $state<BudgetDraft[]>(initial.rows);
+  const withholdingRows = $state<BudgetDraft[]>(initial.withholdingRows);
   let error = $state("");
 
   const plannedTotal = $derived(rows.reduce((total, row) => total + (parseAmount(row.amount) ?? 0), 0));
@@ -216,8 +219,7 @@
     </section>
 
     <div
-      class="envelope-form-summary budget-form-summary"
-      class:is-negative={localMargin < 0}
+      class={["envelope-form-summary budget-form-summary", localMargin < 0 && "is-negative"]}
     >
       <span>Budget variable total et marge non affectée</span>
       <strong>{formatMoney(plannedTotal)} · {formatMoney(localMargin)}</strong>

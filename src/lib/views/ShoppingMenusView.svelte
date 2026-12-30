@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { app } from "../store.svelte";
   import { emptyShoppingState, weekStartOf } from "../shopping";
   import ShoppingMenus from "./ShoppingMenus.svelte";
@@ -16,7 +17,7 @@
   const month = $derived(app.month);
 
   let tab = $state<ShoppingTab>("menus");
-  let weekStart = $state(weekStartOf(data.today));
+  let weekStart = $state(untrack(() => weekStartOf(data.today)));
 
   function moveTab(event: KeyboardEvent, current: ShoppingTab): void {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

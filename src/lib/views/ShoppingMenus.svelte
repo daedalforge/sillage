@@ -322,13 +322,13 @@
           </thead>
           <tbody>
             {#each days as day (day.iso)}
-              {@const breakfastSlot = menuSlotFor(shopping, weekStart, day.index, "breakfast")}
-              {@const lunchSlot = menuSlotFor(shopping, weekStart, day.index, "lunch")}
-              {@const dinnerSlot = menuSlotFor(shopping, weekStart, day.index, "dinner")}
-              {@const breakfastRecipe = breakfastSlot ? shopping.recipes.find((item) => item.id === breakfastSlot.recipeId) : undefined}
-              {@const lunchRecipe = lunchSlot ? shopping.recipes.find((item) => item.id === lunchSlot.recipeId) : undefined}
-              {@const dinnerRecipe = dinnerSlot ? shopping.recipes.find((item) => item.id === dinnerSlot.recipeId) : undefined}
-              {@const dayNutrition = menuDayNutrition(shopping, nutritionEntries, weekStart, day.index)}
+              {const breakfastSlot = $derived(menuSlotFor(shopping, weekStart, day.index, "breakfast"))}
+              {const lunchSlot = $derived(menuSlotFor(shopping, weekStart, day.index, "lunch"))}
+              {const dinnerSlot = $derived(menuSlotFor(shopping, weekStart, day.index, "dinner"))}
+              {const breakfastRecipe = $derived(breakfastSlot ? shopping.recipes.find((item) => item.id === breakfastSlot.recipeId) : undefined)}
+              {const lunchRecipe = $derived(lunchSlot ? shopping.recipes.find((item) => item.id === lunchSlot.recipeId) : undefined)}
+              {const dinnerRecipe = $derived(dinnerSlot ? shopping.recipes.find((item) => item.id === dinnerSlot.recipeId) : undefined)}
+              {const dayNutrition = $derived(menuDayNutrition(shopping, nutritionEntries, weekStart, day.index))}
               <tr>
                 <td>
                   <div class="shop-menu-day">
@@ -341,9 +341,11 @@
                     {#if recipe}
                       <div class="shop-menu-cell">
                         <button
-                          class="shop-menu-slot"
-                          class:is-done={slot?.status === "done"}
-                          class:is-skipped={slot?.status === "skipped"}
+                          class={[
+                            "shop-menu-slot",
+                            slot?.status === "done" && "is-done",
+                            slot?.status === "skipped" && "is-skipped",
+                          ]}
                           type="button"
                           disabled={slot?.status !== "planned"}
                           aria-label={`Modifier le repas du ${day.label.toLowerCase()} ${mealName(meal as MenuMeal)} : ${recipe.name}`}
@@ -500,7 +502,7 @@
           {summary.missingCount} ingrédient{summary.missingCount > 1 ? "s" : ""} manque{summary.missingCount > 1 ? "nt" : ""}
           pour {summary.remainingCount} repas. Le prix retenu est le plus bas connu par enseigne.
         </p>
-        <div class="shop-menu-coverage" class:is-warning={!coverage.covered}>
+        <div class={["shop-menu-coverage", !coverage.covered && "is-warning"]}>
           {#if coverage.covered}
             <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />
             <span>Le plan du mois prévoit déjà ces achats.</span>
