@@ -697,4 +697,25 @@ describe("adaptations du bon de commande", () => {
         ?.unitPrice
     ).toBe(1.23456789);
   });
+
+  it("cumule les besoins des menus de toutes les personnes face au stock commun", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Riz" })],
+      lots: [lot({ id: 1, productId: 1, quantity: 1, unitPrice: 2.5 })],
+      recipes: [recipe(1, 1, 0.8), recipe(2, 1, 0.6)],
+      menuPeople: [
+        { id: "default", name: "Moi", color: "#27745a" },
+        { id: "wife", name: "Ma femme", color: "#a25e85" },
+      ],
+      menuSlots: [
+        slot("2026-12-28", 0, 1, { personId: "default" }),
+        slot("2026-12-28", 0, 2, { personId: "wife" }),
+      ],
+    });
+    // Stock commun = 1, demande cumulée = 0,8 + 0,6 = 1,4 => besoin = 0,4
+    const order = getWeeklyOrder(shopping, "2026-12-26");
+    expect(order.rows).toHaveLength(1);
+    expect(order.rows[0].usage).toBeCloseTo(1.4);
+    expect(order.rows[0].need).toBeCloseTo(0.4);
+  });
 });

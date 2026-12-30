@@ -599,13 +599,20 @@ export function normalizedSlotItems(
   return [];
 }
 
+function slotPersonOrDefault(slot: Pick<MenuSlot, "personId">): string {
+  const clean = slot.personId?.trim();
+  return clean ? clean : "default";
+}
+
 /** Additionne les macros et micronutriments des repas prévus ou faits d’une journée de menu. */
 export function menuDayNutrition(
   state: ShoppingState,
   entries: NutritionEntry[],
   weekStart: string,
-  dayIndex: number
+  dayIndex: number,
+  personId: string = "default"
 ): MenuDayNutrition {
+  const targetPerson = personId.trim() || "default";
   const recipesById = new Map(state.recipes.map((recipe) => [recipe.id, recipe]));
   const productsById = new Map(state.products.map((product) => [product.id, product]));
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
@@ -622,7 +629,10 @@ export function menuDayNutrition(
   for (const meal of ALL_MENU_MEALS) {
     const slot = state.menuSlots.find(
       (item) =>
-        item.weekStart === weekStart && item.dayIndex === dayIndex && item.meal === meal
+        item.weekStart === weekStart &&
+        item.dayIndex === dayIndex &&
+        item.meal === meal &&
+        slotPersonOrDefault(item) === targetPerson
     );
     if (!slot || slot.status === "skipped") continue;
 
@@ -708,10 +718,11 @@ export function menuDayNutrition(
 export function menuWeekNutrition(
   state: ShoppingState,
   entries: NutritionEntry[],
-  weekStart: string
+  weekStart: string,
+  personId: string = "default"
 ): MenuWeekNutrition {
   const days = Array.from({ length: 7 }, (_, dayIndex) =>
-    menuDayNutrition(state, entries, weekStart, dayIndex)
+    menuDayNutrition(state, entries, weekStart, dayIndex, personId)
   );
   const fullSum = emptyFullNutrients();
   let activeDays = 0;

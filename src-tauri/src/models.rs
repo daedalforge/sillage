@@ -355,12 +355,48 @@ pub struct MenuSlotItem {
     pub nutrition_id: Option<i64>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub const DEFAULT_MENU_PERSON_ID: &str = "default";
+
+pub fn default_menu_person_id() -> String {
+    DEFAULT_MENU_PERSON_ID.to_string()
+}
+
+pub fn person_id_or_default(id: &str) -> &str {
+    let clean = id.trim();
+    if clean.is_empty() {
+        DEFAULT_MENU_PERSON_ID
+    } else {
+        clean
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuPerson {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    #[serde(default)]
+    pub nutrition_goals: Option<NutritionGoals>,
+}
+
+pub fn default_menu_people() -> Vec<MenuPerson> {
+    vec![MenuPerson {
+        id: DEFAULT_MENU_PERSON_ID.to_string(),
+        name: "Moi".to_string(),
+        color: "#27745a".to_string(),
+        nutrition_goals: None,
+    }]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuSlot {
     pub week_start: String,
     pub day_index: i64,
     pub meal: String,
+    #[serde(default = "default_menu_person_id")]
+    pub person_id: String,
     #[serde(default)]
     pub recipe_id: i64,
     #[serde(default)]
@@ -373,6 +409,29 @@ pub struct MenuSlot {
     pub consumed_at: Option<String>,
     #[serde(default)]
     pub portions: Option<f64>,
+}
+
+impl Default for MenuSlot {
+    fn default() -> Self {
+        Self {
+            week_start: String::new(),
+            day_index: 0,
+            meal: String::new(),
+            person_id: DEFAULT_MENU_PERSON_ID.to_string(),
+            recipe_id: 0,
+            planned_portions: None,
+            items: Vec::new(),
+            status: default_menu_status(),
+            consumed_at: None,
+            portions: None,
+        }
+    }
+}
+
+impl MenuSlot {
+    pub fn effective_person_id(&self) -> &str {
+        person_id_or_default(&self.person_id)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -406,6 +465,8 @@ pub struct MenuSlotRef {
     pub week_start: String,
     pub day_index: i64,
     pub meal: String,
+    #[serde(default = "default_menu_person_id")]
+    pub person_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -569,6 +630,8 @@ pub struct ShoppingState {
     pub products: Vec<ShoppingProduct>,
     pub lots: Vec<ShoppingLot>,
     pub recipes: Vec<Recipe>,
+    #[serde(default = "default_menu_people")]
+    pub menu_people: Vec<MenuPerson>,
     pub menu_slots: Vec<MenuSlot>,
     pub monthly_budget: f64,
     pub plan_overrides: Vec<ShoppingPlanOverride>,
@@ -597,6 +660,7 @@ impl Default for ShoppingState {
             products: Vec::new(),
             lots: Vec::new(),
             recipes: Vec::new(),
+            menu_people: default_menu_people(),
             menu_slots: Vec::new(),
             monthly_budget: 0.0,
             plan_overrides: Vec::new(),

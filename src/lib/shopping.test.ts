@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_MENU_PERSON_ID,
   assignedSlotCount,
   averageUnitPrice,
   baseUnitOf,
   cloneShoppingState,
   consumeStock,
+  copyMenuWeekToPerson,
   coverageLabel,
   emptyShoppingState,
   formatNeed,
@@ -17,12 +19,14 @@ import {
   groupMenuGapsByStore,
   groupPlanRowsByStore,
   menuDemand,
+  menuPeopleOf,
   menuRecipes,
   menuSlotFor,
   menuSlotStatusLabel,
   monthMenuDemand,
   needOf,
   nextId,
+  personNutritionGoals,
   planMenuConsumption,
   pluralizeUnitName,
   pluralUnit,
@@ -893,6 +897,14 @@ describe("shopping calendar and helpers", () => {
       products: [],
       lots: [],
       recipes: [],
+      menuPeople: [
+        {
+          id: "default",
+          name: "Moi",
+          color: "#27745a",
+          nutritionGoals: null,
+        },
+      ],
       menuSlots: [],
       monthlyBudget: 0,
       planOverrides: [],
@@ -988,5 +1000,185 @@ describe("shopping calendar and helpers", () => {
     expect(reopened.ok).toBe(true);
     expect(stockOf(shopping, 1)).toBeCloseTo(1);
     expect(stockOf(shopping, 2)).toBeCloseTo(6);
+  });
+
+  it("gère des menus distincts par personne tout en partageant le même stock commun", () => {
+    const shopping = emptyShoppingState();
+    shopping.menuPeople = [
+      {
+        id: DEFAULT_MENU_PERSON_ID,
+        name: "Moi",
+        color: "#27745a",
+        nutritionGoals: {
+          energyKcal: 2400,
+          proteinG: 140,
+          carbohydrateG: null,
+          fatG: null,
+          fiberG: null,
+          saltG: null,
+        },
+      },
+      {
+        id: "wife",
+        name: "Ma femme",
+        color: "#a25e85",
+        nutritionGoals: {
+          energyKcal: 1850,
+          proteinG: 100,
+          carbohydrateG: null,
+          fatG: null,
+          fiberG: null,
+          saltG: null,
+        },
+      },
+    ];
+    expect(menuPeopleOf(shopping)).toHaveLength(2);
+    expect(personNutritionGoals(shopping, DEFAULT_MENU_PERSON_ID)?.energyKcal).toBe(2400);
+    expect(personNutritionGoals(shopping, "wife")?.energyKcal).toBe(1850);
+
+    shopping.products = [
+      { id: 1, name: "Pâtes complètes", description: "", category: "food" },
+      { id: 2, name: "Œufs", description: "", category: "food", unitWeightG: 55 },
+    ];
+    // Stock commun : 300 g de pâtes et 6 œufs
+    purchaseStock(shopping, {
+      productId: 1,
+      store: "E.Leclerc",
+      unit: "paquet",
+      netQuantity: 300,
+      netUnit: "g",
+      quantity: 1,
+      unitPrice: 1.5,
+      purchaseDate: "2026-12-28",
+      expiryDate: null,
+    });
+    purchaseStock(shopping, {
+      productId: 2,
+      store: "E.Leclerc",
+      unit: "boîte",
+      netQuantity: 6,
+      netUnit: "pièce",
+      quantity: 1,
+      unitPrice: 2.4,
+      purchaseDate: "2026-12-28",
+      expiryDate: null,
+    });
+
+    shopping.recipes = [
+      {
+        id: 1,
+        name: "Plat de pâtes",
+        kind: "plat",
+        servings: 2,
+        description: "",
+        ingredients: [{ productId: 1, quantity: 300, unit: "g" }], // 150 g / part
+      },
+    ];
+
+    // Mardi midi : Moi = 1,5 part (225 g de pâtes), Ma femme = 1 part (150 g de pâtes) + 2 œufs
+    // Chacun séparément tient dans les 300 g de stock, mais à deux il faut 375 g => manque 75 g !
+    shopping.menuSlots = [
+      {
+        weekStart: WEEK,
+        dayIndex: 1,
+        meal: "lunch",
+        personId: DEFAULT_MENU_PERSON_ID,
+        status: "planned",
+        consumedAt: null,
+        portions: null,
+        items: [{ id: 1, kind: "recipe", recipeId: 1, plannedPortions: 1.5 }],
+      },
+      {
+        weekStart: WEEK,
+        dayIndex: 1,
+        meal: "lunch",
+        personId: "wife",
+        status: "planned",
+        consumedAt: null,
+        portions: null,
+        items: [
+          { id: 1, kind: "recipe", recipeId: 1, plannedPortions: 1 },
+          { id: 2, kind: "product", productId: 2, quantity: 2, unit: "pièce" },
+        ],
+      },
+    ];
+
+    expect(assignedSlotCount(shopping, WEEK)).toBe(2);
+    expect(assignedSlotCount(shopping, WEEK, DEFAULT_MENU_PERSON_ID)).toBe(1);
+    expect(assignedSlotCount(shopping, WEEK, "wife")).toBe(1);
+
+    expect(menuDemand(shopping, WEEK, DEFAULT_MENU_PERSON_ID).get(1)).toBeCloseTo(225);
+    expect(menuDemand(shopping, WEEK, "wife").get(1)).toBeCloseTo(150);
+    expect(menuDemand(shopping, WEEK, "wife").get(2)).toBeCloseTo(2);
+    expect(menuDemand(shopping, WEEK).get(1)).toBeCloseTo(375);
+
+    const mySummary = getMenuSummary(shopping, WEEK, DEFAULT_MENU_PERSON_ID);
+    const wifeSummary = getMenuSummary(shopping, WEEK, "wife");
+    const householdSummary = getMenuSummary(shopping, WEEK);
+    expect(mySummary.plannedCount).toBe(1);
+    expect(mySummary.totalSlots).toBe(21);
+    expect(wifeSummary.plannedCount).toBe(1);
+    expect(householdSummary.plannedCount).toBe(2);
+    expect(householdSummary.totalSlots).toBe(42);
+    // Le manque sur stock commun (75 g de pâtes) remonte bien partout
+    expect(mySummary.missingCount).toBe(1);
+    expect(mySummary.missingItems[0].toBuy).toBe(75);
+    expect(getPlanRows(shopping, "2026-12")[0].need).toBeCloseTo(75);
+
+    // Validation du repas de Ma femme uniquement -> déduit 150 g de pâtes et 2 œufs du stock commun
+    const wifeVal = validateMenuSlot(shopping, WEEK, 1, "lunch", {
+      date: "2026-12-29",
+      personId: "wife",
+    });
+    expect(wifeVal.ok).toBe(true);
+    expect(stockOf(shopping, 1)).toBeCloseTo(150);
+    expect(stockOf(shopping, 2)).toBeCloseTo(4);
+    expect(menuSlotFor(shopping, WEEK, 1, "lunch", DEFAULT_MENU_PERSON_ID)?.status).toBe(
+      "planned"
+    );
+    expect(menuSlotFor(shopping, WEEK, 1, "lunch", "wife")?.status).toBe("done");
+
+    // Validation de mon repas (225 g demandés alors qu'il reste 150 g en stock commun -> manque 75 g, autorisé avec allowMissing)
+    const blocked = validateMenuDay(shopping, WEEK, 1, {
+      date: "2026-12-29",
+      personId: DEFAULT_MENU_PERSON_ID,
+    });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.shortages[0].missing).toBeCloseTo(75);
+
+    const allowed = validateMenuDay(shopping, WEEK, 1, {
+      date: "2026-12-29",
+      allowMissing: true,
+      personId: DEFAULT_MENU_PERSON_ID,
+    });
+    expect(allowed.ok).toBe(true);
+    expect(allowed.validated).toBe(1);
+    expect(stockOf(shopping, 1)).toBeCloseTo(0);
+
+    // Rouvrir uniquement mon repas ne restaure que mes 150 g déduits, pas ceux de Ma femme !
+    const reopenMine = reopenMenuSlot(shopping, WEEK, 1, "lunch", {
+      date: "2026-12-29",
+      personId: DEFAULT_MENU_PERSON_ID,
+    });
+    expect(reopenMine.ok).toBe(true);
+    expect(stockOf(shopping, 1)).toBeCloseTo(150);
+    expect(stockOf(shopping, 2)).toBeCloseTo(4);
+    expect(menuSlotFor(shopping, WEEK, 1, "lunch", "wife")?.status).toBe("done");
+
+    // Copie de semaine : copie les créneaux prévus sans écraser un créneau déjà validé (« Fait »)
+    shopping.menuSlots.push({
+      weekStart: WEEK,
+      dayIndex: 2,
+      meal: "dinner",
+      personId: DEFAULT_MENU_PERSON_ID,
+      status: "planned",
+      consumedAt: null,
+      portions: null,
+      items: [{ id: 1, kind: "recipe", recipeId: 1, plannedPortions: 1 }],
+    });
+    const copied = copyMenuWeekToPerson(shopping, WEEK, DEFAULT_MENU_PERSON_ID, "wife");
+    expect(copied).toBe(1); // Mardi midi de Ma femme est « done » donc préservé ; mercredi soir est copié
+    expect(menuSlotFor(shopping, WEEK, 2, "dinner", "wife")?.status).toBe("planned");
+    expect(menuSlotFor(shopping, WEEK, 1, "lunch", "wife")?.status).toBe("done");
   });
 });

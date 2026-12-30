@@ -3,9 +3,12 @@ import { normalizedSlotItems, rawQuantityForStock } from "./nutrition";
 import { convertQuantity } from "./units";
 import type {
   MenuMeal,
+  MenuPerson,
   MenuSlot,
   MenuSlotItem,
+  MenuSlotRef,
   MenuSlotStatus,
+  NutritionGoals,
   Recipe,
   RecipeKind,
   ShoppingCategory,
@@ -256,6 +259,80 @@ const knownStoreColors: Record<string, string> = {
 export const MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "dinner"];
 export const ALL_MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "snack", "dinner"];
 export const STOCK_EPSILON = 1e-9;
+export const DEFAULT_MENU_PERSON_ID = "default";
+export const MENU_PERSON_COLORS = [
+  "#27745a",
+  "#a25e85",
+  "#4b7c9b",
+  "#a4713e",
+  "#7f6b9e",
+  "#c06a55",
+];
+
+export function normalizePersonId(personId?: string | null): string {
+  const clean = personId?.trim();
+  return clean ? clean : DEFAULT_MENU_PERSON_ID;
+}
+
+export function slotPersonId(
+  slot: Pick<MenuSlot, "personId"> | Pick<MenuSlotRef, "personId">
+): string {
+  return normalizePersonId(slot.personId);
+}
+
+export function defaultMenuPeople(): MenuPerson[] {
+  return [
+    {
+      id: DEFAULT_MENU_PERSON_ID,
+      name: "Moi",
+      color: MENU_PERSON_COLORS[0],
+      nutritionGoals: null,
+    },
+  ];
+}
+
+export function menuPeopleOf(state: ShoppingState): MenuPerson[] {
+  if (state.menuPeople && state.menuPeople.length > 0) {
+    return state.menuPeople;
+  }
+  return [
+    {
+      id: DEFAULT_MENU_PERSON_ID,
+      name: "Moi",
+      color: MENU_PERSON_COLORS[0],
+      nutritionGoals: state.nutritionGoals ?? null,
+    },
+  ];
+}
+
+export function menuPersonById(
+  state: ShoppingState,
+  personId?: string | null
+): MenuPerson | undefined {
+  const target = normalizePersonId(personId);
+  return menuPeopleOf(state).find((person) => person.id === target);
+}
+
+export function personNutritionGoals(
+  state: ShoppingState,
+  personId?: string | null
+): NutritionGoals | null {
+  const target = normalizePersonId(personId);
+  const person = menuPersonById(state, target);
+  if (person?.nutritionGoals) return person.nutritionGoals;
+  if (target === DEFAULT_MENU_PERSON_ID) return state.nutritionGoals ?? null;
+  return null;
+}
+
+export function nextMenuPersonColor(state: ShoppingState): string {
+  const used = new Set(
+    menuPeopleOf(state).map((person) => person.color.toLowerCase())
+  );
+  return (
+    MENU_PERSON_COLORS.find((color) => !used.has(color.toLowerCase())) ??
+    MENU_PERSON_COLORS[menuPeopleOf(state).length % MENU_PERSON_COLORS.length]
+  );
+}
 
 export function visibleMenuMeals(state: ShoppingState): MenuMeal[] {
   const hasSnack =
@@ -283,6 +360,7 @@ export function emptyShoppingState(): ShoppingState {
     products: [],
     lots: [],
     recipes: [],
+    menuPeople: defaultMenuPeople(),
     menuSlots: [],
     monthlyBudget: 0,
     planOverrides: [],
@@ -608,11 +686,16 @@ export function menuSlotFor(
   state: ShoppingState,
   weekStart: string,
   dayIndex: number,
-  meal: MenuMeal
+  meal: MenuMeal,
+  personId: string = DEFAULT_MENU_PERSON_ID
 ): MenuSlot | undefined {
+  const targetPerson = normalizePersonId(personId);
   return state.menuSlots.find(
     (slot) =>
-      slot.weekStart === weekStart && slot.dayIndex === dayIndex && slot.meal === meal
+      slot.weekStart === weekStart &&
+      slot.dayIndex === dayIndex &&
+      slot.meal === meal &&
+      slotPersonId(slot) === targetPerson
   );
 }
 
@@ -658,9 +741,15 @@ function menuRefMatches(
   ref: NonNullable<StockEvent["menu"]>,
   weekStart: string,
   dayIndex: number,
-  meal: MenuMeal
+  meal: MenuMeal,
+  personId: string = DEFAULT_MENU_PERSON_ID
 ): boolean {
-  return ref.weekStart === weekStart && ref.dayIndex === dayIndex && ref.meal === meal;
+  return (
+    ref.weekStart === weekStart &&
+    ref.dayIndex === dayIndex &&
+    ref.meal === meal &&
+    slotPersonId(ref) === normalizePersonId(personId)
+  );
 }
 
 function fefoLots(state: ShoppingState, productId: number): ShoppingLot[] {
@@ -1075,17 +1164,28 @@ export function recipeCostPerPortion(state: ShoppingState, recipe: Recipe): numb
 export function recipeUsageCount(
   state: ShoppingState,
   recipeId: number,
-  weekStart: string
+  weekStart: string,
+  personId?: string
 ): number {
+  const targetPerson = personId !== undefined ? normalizePersonId(personId) : null;
   return state.menuSlots.filter(
-    (slot) => slot.weekStart === weekStart && slotUsesRecipe(slot, recipeId)
+    (slot) =>
+      slot.weekStart === weekStart &&
+      (targetPerson === null || slotPersonId(slot) === targetPerson) &&
+      slotUsesRecipe(slot, recipeId)
   ).length;
 }
 
-export function menuDemand(state: ShoppingState, weekStart: string): Map<number, number> {
+export function menuDemand(
+  state: ShoppingState,
+  weekStart: string,
+  personId?: string
+): Map<number, number> {
+  const targetPerson = personId !== undefined ? normalizePersonId(personId) : null;
   const demand = new Map<number, number>();
   for (const slot of state.menuSlots) {
     if (slot.weekStart !== weekStart || slot.status !== "planned") continue;
+    if (targetPerson !== null && slotPersonId(slot) !== targetPerson) continue;
     addSlotDemand(state, slot, demand);
   }
   return demand;
@@ -1096,9 +1196,10 @@ export function planMenuConsumption(
   weekStart: string,
   dayIndex: number,
   meal: MenuMeal,
-  portionsOrItems?: number | Record<number, number>
+  portionsOrItems?: number | Record<number, number>,
+  personId: string = DEFAULT_MENU_PERSON_ID
 ): MenuConsumptionPlan | null {
-  const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+  const slot = menuSlotFor(state, weekStart, dayIndex, meal, personId);
   if (!slot || slot.status !== "planned") return null;
   const items = slotItems(state, slot);
   if (items.length === 0) return null;
@@ -1155,12 +1256,16 @@ export function planMenuConsumption(
 export function planMenuDayConsumption(
   state: ShoppingState,
   weekStart: string,
-  dayIndex: number
+  dayIndex: number,
+  personId?: string
 ): StockConsumptionPlan {
+  const targetPerson = personId !== undefined ? normalizePersonId(personId) : null;
   const demand = new Map<number, number>();
-  for (const meal of ALL_MENU_MEALS) {
-    const slot = menuSlotFor(state, weekStart, dayIndex, meal);
-    if (!slot || slot.status !== "planned") continue;
+  for (const slot of state.menuSlots) {
+    if (slot.weekStart !== weekStart || slot.dayIndex !== dayIndex || slot.status !== "planned") {
+      continue;
+    }
+    if (targetPerson !== null && slotPersonId(slot) !== targetPerson) continue;
     addSlotDemand(state, slot, demand);
   }
   return planStockConsumption(state, demand);
@@ -1196,11 +1301,20 @@ export function getMenuGaps(state: ShoppingState, weekStart: string): MenuGap[] 
   );
 }
 
-export function getMenuSummary(state: ShoppingState, weekStart: string): MenuSummary {
-  const demand = menuDemand(state, weekStart);
+export function getMenuSummary(
+  state: ShoppingState,
+  weekStart: string,
+  personId?: string
+): MenuSummary {
+  const targetPerson = personId !== undefined ? normalizePersonId(personId) : null;
+  const demand = menuDemand(state, weekStart, personId);
+  // Les manques sont toujours évalués sur l’ensemble des menus face au stock commun.
   const missingItems = getMenuGaps(state, weekStart);
   const weekSlots = state.menuSlots.filter(
-    (slot) => slot.weekStart === weekStart && slotHasContent(state, slot)
+    (slot) =>
+      slot.weekStart === weekStart &&
+      (targetPerson === null || slotPersonId(slot) === targetPerson) &&
+      slotHasContent(state, slot)
   );
   const plannedCount = weekSlots.length;
   const doneCount = weekSlots.filter((slot) => slot.status === "done").length;
@@ -1216,12 +1330,13 @@ export function getMenuSummary(state: ShoppingState, weekStart: string): MenuSum
     (sum, item) => sum + Math.max(0, item.worstCost - item.cost),
     0
   );
+  const personFactor = targetPerson === null ? menuPeopleOf(state).length : 1;
   return {
     plannedCount,
     doneCount,
     skippedCount,
     remainingCount,
-    totalSlots: visibleMenuMeals(state).length * 7,
+    totalSlots: visibleMenuMeals(state).length * 7 * personFactor,
     totalCost: round2(totalCost),
     missingItems,
     missingCount: missingItems.length,
@@ -1276,9 +1391,11 @@ export function validateMenuSlot(
     portions?: number;
     itemPortions?: Record<number, number>;
     allowMissing?: boolean;
+    personId?: string;
   }
 ): MenuValidationResult {
-  const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+  const personId = normalizePersonId(options.personId);
+  const slot = menuSlotFor(state, weekStart, dayIndex, meal, personId);
   if (!slot) {
     return { ok: false, error: "Aucun repas n’est planifié sur ce créneau.", events: [], shortages: [] };
   }
@@ -1324,7 +1441,8 @@ export function validateMenuSlot(
     weekStart,
     dayIndex,
     meal,
-    options.itemPortions ?? options.portions
+    options.itemPortions ?? options.portions,
+    personId
   );
   if (!plan) {
     return { ok: false, error: "Impossible de calculer les ingrédients de ce repas.", events: [], shortages: [] };
@@ -1339,7 +1457,7 @@ export function validateMenuSlot(
       shortages: plan.shortages,
     };
   }
-  const menu = { weekStart, dayIndex, meal };
+  const menu: MenuSlotRef = { weekStart, dayIndex, meal, personId };
   const label = slotLabel(state, slot);
   const events: StockEvent[] = [];
   for (const line of plan.lines) {
@@ -1380,19 +1498,22 @@ export function validateMenuDay(
   state: ShoppingState,
   weekStart: string,
   dayIndex: number,
-  options: { date: string; allowMissing?: boolean }
+  options: { date: string; allowMissing?: boolean; personId?: string }
 ): MenuDayValidationResult {
+  const targetPerson =
+    options.personId !== undefined ? normalizePersonId(options.personId) : null;
   const slots = state.menuSlots.filter(
     (slot) =>
       slot.weekStart === weekStart &&
       slot.dayIndex === dayIndex &&
+      (targetPerson === null || slotPersonId(slot) === targetPerson) &&
       slot.status === "planned" &&
       slotHasContent(state, slot)
   );
   if (slots.length === 0) {
     return { ok: true, validated: 0, events: [], shortages: [] };
   }
-  const combined = planMenuDayConsumption(state, weekStart, dayIndex);
+  const combined = planMenuDayConsumption(state, weekStart, dayIndex, options.personId);
   if (combined.shortages.length > 0 && !options.allowMissing) {
     return {
       ok: false,
@@ -1409,6 +1530,7 @@ export function validateMenuDay(
     const result = validateMenuSlot(state, weekStart, dayIndex, slot.meal, {
       date: options.date,
       allowMissing: true,
+      personId: slotPersonId(slot),
     });
     if (result.ok) {
       validated += 1;
@@ -1423,9 +1545,10 @@ export function skipMenuSlot(
   state: ShoppingState,
   weekStart: string,
   dayIndex: number,
-  meal: MenuMeal
+  meal: MenuMeal,
+  personId: string = DEFAULT_MENU_PERSON_ID
 ): boolean {
-  const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+  const slot = menuSlotFor(state, weekStart, dayIndex, meal, personId);
   if (!slot || slot.status !== "planned") return false;
   slot.status = "skipped";
   slot.consumedAt = null;
@@ -1441,9 +1564,10 @@ export function reopenMenuSlot(
   weekStart: string,
   dayIndex: number,
   meal: MenuMeal,
-  options: { date: string }
+  options: { date: string; personId?: string }
 ): MenuReopenResult {
-  const slot = menuSlotFor(state, weekStart, dayIndex, meal);
+  const personId = normalizePersonId(options.personId);
+  const slot = menuSlotFor(state, weekStart, dayIndex, meal, personId);
   if (!slot) {
     return { ok: false, restoredLots: 0, missingLots: 0, events: [] };
   }
@@ -1459,7 +1583,7 @@ export function reopenMenuSlot(
         event.kind === "menu" &&
         !event.reversed &&
         event.menu !== null &&
-        menuRefMatches(event.menu, weekStart, dayIndex, meal)
+        menuRefMatches(event.menu, weekStart, dayIndex, meal, personId)
     );
     for (const original of originals) {
       const inverseItems = original.items.map((item) => ({
@@ -1542,10 +1666,77 @@ export function groupMenuGapsByStore(items: MenuGap[]): MenuStoreGroup[] {
     .sort((left, right) => right.total - left.total || left.store.localeCompare(right.store, "fr"));
 }
 
-export function assignedSlotCount(state: ShoppingState, weekStart: string): number {
+export function assignedSlotCount(
+  state: ShoppingState,
+  weekStart: string,
+  personId?: string
+): number {
+  const targetPerson = personId !== undefined ? normalizePersonId(personId) : null;
   return state.menuSlots.filter(
-    (slot) => slot.weekStart === weekStart && slotHasContent(state, slot)
+    (slot) =>
+      slot.weekStart === weekStart &&
+      (targetPerson === null || slotPersonId(slot) === targetPerson) &&
+      slotHasContent(state, slot)
   ).length;
+}
+
+/**
+ * Copie les repas actifs d’une semaine d’une personne vers une autre, sans
+ * toucher aux créneaux déjà validés (« Fait ») de la personne cible.
+ */
+export function copyMenuWeekToPerson(
+  state: ShoppingState,
+  weekStart: string,
+  fromPersonId: string,
+  toPersonId: string
+): number {
+  const sourceId = normalizePersonId(fromPersonId);
+  const targetId = normalizePersonId(toPersonId);
+  if (sourceId === targetId) return 0;
+
+  const sourceSlots = state.menuSlots.filter(
+    (slot) =>
+      slot.weekStart === weekStart &&
+      slotPersonId(slot) === sourceId &&
+      slot.status !== "skipped" &&
+      slotHasContent(state, slot)
+  );
+  let copied = 0;
+  for (const source of sourceSlots) {
+    const existing = menuSlotFor(state, weekStart, source.dayIndex, source.meal, targetId);
+    if (existing && existing.status === "done") continue;
+
+    const normalizedItems = slotItems(state, source).map((item, idx) => ({
+      ...item,
+      id: idx + 1,
+      consumedPortions: null,
+    }));
+    const firstRecipe = normalizedItems.find((item) => item.kind === "recipe");
+    if (existing) {
+      existing.personId = targetId;
+      existing.recipeId = firstRecipe?.recipeId ?? 0;
+      existing.plannedPortions = firstRecipe?.plannedPortions ?? null;
+      existing.items = normalizedItems;
+      existing.status = "planned";
+      existing.consumedAt = null;
+      existing.portions = null;
+    } else {
+      state.menuSlots.push({
+        weekStart,
+        dayIndex: source.dayIndex,
+        meal: source.meal,
+        personId: targetId,
+        recipeId: firstRecipe?.recipeId ?? 0,
+        plannedPortions: firstRecipe?.plannedPortions ?? null,
+        items: normalizedItems,
+        status: "planned",
+        consumedAt: null,
+        portions: null,
+      });
+    }
+    copied += 1;
+  }
+  return copied;
 }
 
 export function shoppingStats(state: ShoppingState, month: string): ShoppingStats {

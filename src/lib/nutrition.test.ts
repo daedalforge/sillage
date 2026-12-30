@@ -445,4 +445,59 @@ describe("nutrition des journées de menu", () => {
     expect(week.activeDays).toBe(1);
     expect(week.average?.energyKcal).toBeCloseTo(431, 3);
   });
+
+  it("isole les apports nutritionnels journaliers et hebdomadaires de chaque personne", () => {
+    const state = shoppingState({
+      products: [product({ id: 1, name: "Riz", nutritionId: 1 })],
+      recipes: [
+        recipe({
+          id: 1,
+          servings: 2,
+          ingredients: [{ productId: 1, quantity: 200, unit: "g" }], // 100 g / part
+        }),
+      ],
+      menuPeople: [
+        { id: "default", name: "Moi", color: "#27745a" },
+        { id: "wife", name: "Ma femme", color: "#a25e85" },
+      ],
+      menuSlots: [
+        {
+          weekStart: "2026-01-05",
+          dayIndex: 0,
+          meal: "lunch",
+          personId: "default",
+          status: "planned",
+          consumedAt: null,
+          portions: null,
+          items: [{ id: 1, kind: "recipe", recipeId: 1, plannedPortions: 2 }], // 200 g => 700 kcal
+        },
+        {
+          weekStart: "2026-01-05",
+          dayIndex: 0,
+          meal: "lunch",
+          personId: "wife",
+          status: "planned",
+          consumedAt: null,
+          portions: null,
+          items: [{ id: 1, kind: "recipe", recipeId: 1, plannedPortions: 1 }], // 100 g => 350 kcal
+        },
+      ],
+    });
+    const entries = [
+      entry({ id: 1, energyKcal: 350, proteinG: 8, carbohydrateG: 76, fatG: 1 }),
+    ];
+
+    const myDay = menuDayNutrition(state, entries, "2026-01-05", 0, "default");
+    const wifeDay = menuDayNutrition(state, entries, "2026-01-05", 0, "wife");
+    expect(myDay.total?.energyKcal).toBeCloseTo(700, 3);
+    expect(wifeDay.total?.energyKcal).toBeCloseTo(350, 3);
+    expect(menuWeekNutrition(state, entries, "2026-01-05", "default").average?.energyKcal).toBeCloseTo(
+      700,
+      3
+    );
+    expect(menuWeekNutrition(state, entries, "2026-01-05", "wife").average?.energyKcal).toBeCloseTo(
+      350,
+      3
+    );
+  });
 });

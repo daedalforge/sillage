@@ -6,7 +6,10 @@
     baseUnitOf,
     lotContentInBase,
     mealLabelOf,
+    menuPeopleOf,
+    menuPersonById,
     menuSlotFor,
+    normalizePersonId,
     planMenuConsumption,
     quantityLabel,
     slotItems,
@@ -23,12 +26,16 @@
     weekStart,
     dayIndex,
     meal,
-  }: { weekStart: string; dayIndex: number; meal: MenuMeal } = $props();
+    personId,
+  }: { weekStart: string; dayIndex: number; meal: MenuMeal; personId?: string } = $props();
 
   const data = $derived(app.data!);
   const shopping = $derived(data.shopping);
+  const activePersonId = $derived(normalizePersonId(personId));
+  const people = $derived(menuPeopleOf(shopping));
+  const activePerson = $derived(menuPersonById(shopping, activePersonId));
   const day = $derived(weekDaysFor(weekStart)[dayIndex]);
-  const slot = $derived(menuSlotFor(shopping, weekStart, dayIndex, meal));
+  const slot = $derived(menuSlotFor(shopping, weekStart, dayIndex, meal, activePersonId));
   const items = $derived(slot ? slotItems(shopping, slot) : []);
   const mealLabel = $derived(mealLabelOf(meal));
   const titleLabel = $derived(slot ? slotLabel(shopping, slot) : "");
@@ -72,7 +79,14 @@
 
   const plan = $derived(
     parsedMap.valid
-      ? planMenuConsumption(shopping, weekStart, dayIndex, meal, parsedMap.values)
+      ? planMenuConsumption(
+          shopping,
+          weekStart,
+          dayIndex,
+          meal,
+          parsedMap.values,
+          activePersonId
+        )
       : null
   );
 
@@ -112,6 +126,7 @@
         date,
         itemPortions: parsedMap.values,
         allowMissing,
+        personId: activePersonId,
       });
       if (!result.ok) failure = result.error ?? "Le repas n’a pas pu être validé.";
     });
@@ -133,7 +148,12 @@
   <form class="modal-form" onsubmit={submit}>
     <header class="dialog-head">
       <div>
-        <p class="eyebrow">{day?.label} {day?.shortDate} · {mealLabel}</p>
+        <p class="eyebrow">
+          {day?.label} {day?.shortDate} · {mealLabel}
+          {#if people.length > 1 && activePerson}
+            · {activePerson.name}
+          {/if}
+        </p>
         <h2 id="shopping-meal-modal-title">Valider le repas</h2>
       </div>
       <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>

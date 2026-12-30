@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { Apple, ChefHat, Flame, Plus, Trash, X } from "@lucide/svelte";
+  import { Apple, ChefHat, Copy, Flame, Plus, Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import { formatMoney, formatNumber, parseAmount } from "../domain";
   import {
@@ -16,12 +16,18 @@
   import {
     baseUnitOf,
     mealLabelOf,
+    menuPeopleOf,
+    menuPersonById,
     menuProducts,
     menuRecipes,
     menuSlotFor,
+    normalizePersonId,
     quantityLabel,
     recipeCostPerPortion,
+    slotHasContent,
     slotItems,
+    slotLabel,
+    slotPersonId,
     weekDaysFor,
   } from "../shopping";
   import { compatibleUnitChoices } from "../units";
@@ -39,7 +45,8 @@
     weekStart,
     dayIndex,
     meal,
-  }: { weekStart: string; dayIndex: number; meal: MenuMeal } = $props();
+    personId,
+  }: { weekStart: string; dayIndex: number; meal: MenuMeal; personId?: string } = $props();
 
   interface SlotItemDraft {
     id: number;
@@ -57,11 +64,23 @@
 
   const data = $derived(app.data!);
   const shopping = $derived(data.shopping);
+  const activePersonId = $derived(normalizePersonId(personId));
+  const people = $derived(menuPeopleOf(shopping));
+  const activePerson = $derived(menuPersonById(shopping, activePersonId));
+  const otherPeople = $derived(people.filter((person) => person.id !== activePersonId));
   const day = $derived(weekDaysFor(weekStart)[dayIndex]);
-  const current = $derived(menuSlotFor(shopping, weekStart, dayIndex, meal));
+  const current = $derived(menuSlotFor(shopping, weekStart, dayIndex, meal, activePersonId));
   const recipes = $derived(menuRecipes(shopping));
   const products = $derived(menuProducts(shopping));
   const mealLabel = $derived(mealLabelOf(meal));
+  const importableSources = $derived(
+    otherPeople.flatMap((other) => {
+      const otherSlot = menuSlotFor(shopping, weekStart, dayIndex, meal, other.id);
+      return otherSlot && slotHasContent(shopping, otherSlot)
+        ? [{ person: other, slot: otherSlot }]
+        : [];
+    })
+  );
 
   let idSeed = 100;
   let variantsByEntryId = $state<Record<number, NutritionEntry[]>>({});
@@ -97,6 +116,14 @@
 
   let items = $state<SlotItemDraft[]>(initialItems);
   let pickerTab = $state<"recipe" | "product">("recipe");
+  let alsoApplyTo = $state<Record<string, boolean>>({});
+
+  function importFromPerson(sourcePersonId: string): void {
+    const sourceSlot = menuSlotFor(shopping, weekStart, dayIndex, meal, sourcePersonId);
+    if (!sourceSlot) return;
+    error = "";
+    items = slotItems(shopping, sourceSlot).map(toDraft);
+  }
 
   // Formulaire rapide d'ajout d'un produit direct
   let directProductId = $state<number>(untrack(() => products[0]?.id ?? 0));
@@ -337,33 +364,56 @@
     }
 
     const firstRecipe = normalized.find((item) => item.kind === "recipe");
+    const targetPersonIds = [
+      activePersonId,
+      ...otherPeople
+        .filter((other) => {
+          if (!alsoApplyTo[other.id]) return false;
+          const otherSlot = menuSlotFor(shopping, weekStart, dayIndex, meal, other.id);
+          return !otherSlot || otherSlot.status !== "done";
+        })
+        .map((other) => other.id),
+    ];
+
     const ok = await updateShopping(
       (next) => {
-        const existing = next.menuSlots.find(
-          (slot) =>
-            slot.weekStart === weekStart &&
-            slot.dayIndex === dayIndex &&
-            slot.meal === meal
-        );
-        if (existing) {
-          existing.items = normalized;
-          existing.recipeId = firstRecipe?.recipeId ?? 0;
-          existing.plannedPortions = firstRecipe?.plannedPortions ?? null;
-        } else {
-          next.menuSlots.push({
-            weekStart,
-            dayIndex,
-            meal,
-            recipeId: firstRecipe?.recipeId ?? 0,
-            plannedPortions: firstRecipe?.plannedPortions ?? null,
-            items: normalized,
-            status: "planned",
-            consumedAt: null,
-            portions: null,
-          });
+        for (const targetId of targetPersonIds) {
+          const clonedItems = normalized.map((item) => ({ ...item }));
+          const existing = next.menuSlots.find(
+            (slot) =>
+              slot.weekStart === weekStart &&
+              slot.dayIndex === dayIndex &&
+              slot.meal === meal &&
+              slotPersonId(slot) === targetId
+          );
+          if (existing) {
+            if (existing.status === "done") continue;
+            existing.personId = targetId;
+            existing.items = clonedItems;
+            existing.recipeId = firstRecipe?.recipeId ?? 0;
+            existing.plannedPortions = firstRecipe?.plannedPortions ?? null;
+            existing.status = "planned";
+            existing.consumedAt = null;
+            existing.portions = null;
+          } else {
+            next.menuSlots.push({
+              weekStart,
+              dayIndex,
+              meal,
+              personId: targetId,
+              recipeId: firstRecipe?.recipeId ?? 0,
+              plannedPortions: firstRecipe?.plannedPortions ?? null,
+              items: clonedItems,
+              status: "planned",
+              consumedAt: null,
+              portions: null,
+            });
+          }
         }
       },
-      "Repas enregistré."
+      targetPersonIds.length > 1
+        ? `Repas enregistré pour ${targetPersonIds.length} personnes.`
+        : "Repas enregistré."
     );
     if (ok) closeModal();
   }
@@ -376,7 +426,8 @@
             !(
               slot.weekStart === weekStart &&
               slot.dayIndex === dayIndex &&
-              slot.meal === meal
+              slot.meal === meal &&
+              slotPersonId(slot) === activePersonId
             )
         );
       },
@@ -390,13 +441,41 @@
   <div class="modal-form">
     <header class="dialog-head">
       <div>
-        <p class="eyebrow">{day?.label} {day?.shortDate} · {mealLabel}</p>
+        <p class="eyebrow">
+          {day?.label} {day?.shortDate} · {mealLabel}
+          {#if people.length > 1 && activePerson}
+            ·
+            <span class="shop-person-inline-badge">
+              <i class="shop-cat-dot" style={`--cat:${activePerson.color}`}></i>{activePerson.name}
+            </span>
+          {/if}
+        </p>
         <h2 id="shopping-slot-title">Composer le repas</h2>
       </div>
       <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
         <X size={17} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </header>
+
+    {#if importableSources.length > 0}
+      <div class="shop-slot-import-bar">
+        <span class="shop-cell-muted">Reprendre un repas existant sur ce créneau :</span>
+        <div class="shop-slot-import-actions">
+          {#each importableSources as source (source.person.id)}
+            <button
+              class="btn btn--soft btn--sm"
+              type="button"
+              title={slotLabel(shopping, source.slot)}
+              onclick={() => importFromPerson(source.person.id)}
+            >
+              <Copy size={13} strokeWidth={1.8} aria-hidden="true" />
+              <i class="shop-cat-dot" style={`--cat:${source.person.color}`}></i>
+              {source.person.name} ({slotLabel(shopping, source.slot)})
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
 
     {#if items.length > 0}
       <div class="shop-slot-composition">
@@ -653,6 +732,36 @@
         <button class="btn btn--soft btn--sm" type="button" onclick={addDirectProductItem}>
           <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter au repas
         </button>
+      </div>
+    {/if}
+
+    {#if otherPeople.length > 0 && items.length > 0}
+      <div class="shop-slot-share-box">
+        <span class="shop-slot-share-label">Planifier aussi ce repas pour :</span>
+        <div class="shop-slot-share-list">
+          {#each otherPeople as other (other.id)}
+            {const otherSlot = $derived(
+              menuSlotFor(shopping, weekStart, dayIndex, meal, other.id)
+            )}
+            {const locked = $derived(otherSlot?.status === "done")}
+            <label class={["shop-check shop-check--sm", locked && "is-disabled"]}>
+              <input
+                type="checkbox"
+                disabled={locked}
+                bind:checked={alsoApplyTo[other.id]}
+              />
+              <i class="shop-cat-dot" style={`--cat:${other.color}`}></i>
+              <span>
+                {other.name}
+                {#if locked}
+                  <em>(déjà validé)</em>
+                {:else if otherSlot && slotHasContent(shopping, otherSlot)}
+                  <em>(remplacera son repas prévu)</em>
+                {/if}
+              </span>
+            </label>
+          {/each}
+        </div>
       </div>
     {/if}
 

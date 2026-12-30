@@ -2550,6 +2550,7 @@ fn shopping_supports_compatible_units_multi_item_menus_and_nutrition_goals() {
         status: "planned".to_string(),
         consumed_at: None,
         portions: None,
+        ..MenuSlot::default()
     });
 
     shopping.nutrition_goals = Some(NutritionGoals {
@@ -2578,4 +2579,74 @@ fn shopping_supports_compatible_units_multi_item_menus_and_nutrition_goals() {
         .find(|slot| slot.meal == "snack" && slot.day_index == 4)
         .unwrap();
     assert_eq!(snack_slot.items.len(), 2);
+}
+
+#[test]
+fn shopping_supports_per_person_menus_with_shared_stock_and_legacy_migration() {
+    let mut conn = seeded_connection();
+    let mut shopping = state_of(&conn).shopping;
+
+    assert_eq!(shopping.menu_people.len(), 1);
+    assert_eq!(shopping.menu_people[0].id, DEFAULT_MENU_PERSON_ID);
+
+    shopping.menu_people.push(MenuPerson {
+        id: "wife".to_string(),
+        name: "Ma femme".to_string(),
+        color: "#a25e85".to_string(),
+        nutrition_goals: Some(NutritionGoals {
+            energy_kcal: Some(1850.0),
+            protein_g: Some(95.0),
+            ..NutritionGoals::default()
+        }),
+    });
+
+    // Même créneau (lundi midi) que la personne par défaut, mais pour « wife » : valide !
+    shopping.menu_slots.push(MenuSlot {
+        week_start: current_week_start(),
+        day_index: 0,
+        meal: "lunch".to_string(),
+        person_id: "wife".to_string(),
+        recipe_id: 2,
+        status: "planned".to_string(),
+        ..MenuSlot::default()
+    });
+    save_shopping(&mut conn, shopping.clone()).unwrap();
+
+    let reloaded = state_of(&conn).shopping;
+    assert_eq!(reloaded.menu_people.len(), 2);
+    let monday_lunches: Vec<&MenuSlot> = reloaded
+        .menu_slots
+        .iter()
+        .filter(|slot| slot.day_index == 0 && slot.meal == "lunch")
+        .collect();
+    assert_eq!(monday_lunches.len(), 2);
+
+    // Doublon sur le même créneau pour la MÊME personne (« wife ») : rejeté
+    let mut duplicate_same_person = reloaded.clone();
+    duplicate_same_person.menu_slots.push(MenuSlot {
+        week_start: current_week_start(),
+        day_index: 0,
+        meal: "lunch".to_string(),
+        person_id: "wife".to_string(),
+        recipe_id: 3,
+        ..MenuSlot::default()
+    });
+    assert!(save_shopping(&mut conn, duplicate_same_person).is_err());
+
+    // Créneau référençant une personne inconnue : rejeté
+    let mut unknown_person = reloaded.clone();
+    unknown_person.menu_slots.push(MenuSlot {
+        week_start: current_week_start(),
+        day_index: 4,
+        meal: "lunch".to_string(),
+        person_id: "ghost".to_string(),
+        recipe_id: 1,
+        ..MenuSlot::default()
+    });
+    assert!(save_shopping(&mut conn, unknown_person).is_err());
+
+    // Deux personnes portant le même nom : rejeté
+    let mut duplicate_person_name = reloaded;
+    duplicate_person_name.menu_people[1].name = "moi".to_string();
+    assert!(save_shopping(&mut conn, duplicate_person_name).is_err());
 }

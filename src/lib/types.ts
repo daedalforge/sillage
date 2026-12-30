@@ -291,10 +291,18 @@ export interface MenuSlotItem {
   nutritionId?: number | null;
 }
 
+export interface MenuPerson {
+  id: string;
+  name: string;
+  color: string;
+  nutritionGoals?: NutritionGoals | null;
+}
+
 export interface MenuSlot {
   weekStart: string;
   dayIndex: number;
   meal: MenuMeal;
+  personId?: string;
   recipeId?: number | null;
   plannedPortions?: number | null;
   items?: MenuSlotItem[];
@@ -316,6 +324,7 @@ export interface MenuSlotRef {
   weekStart: string;
   dayIndex: number;
   meal: MenuMeal;
+  personId?: string;
 }
 
 export interface StockEventItem {
@@ -405,6 +414,7 @@ export interface ShoppingState {
   products: ShoppingProduct[];
   lots: ShoppingLot[];
   recipes: Recipe[];
+  menuPeople?: MenuPerson[];
   menuSlots: MenuSlot[];
   monthlyBudget: number;
   planOverrides: ShoppingPlanOverride[];
@@ -593,8 +603,8 @@ export type ModalState =
   | { type: "shopping-product-detail"; productId: number }
   | { type: "shopping-lot"; lotId?: number; presetProductId?: number }
   | { type: "shopping-stock"; productId: number; mode: "consume" | "inventory" }
-  | { type: "shopping-meal"; weekStart: string; dayIndex: number; meal: MenuMeal }
+  | { type: "shopping-meal"; weekStart: string; dayIndex: number; meal: MenuMeal; personId?: string }
   | { type: "shopping-recipe"; recipeId?: number }
   | { type: "shopping-recipe-detail"; recipeId: number; weekStart: string }
-  | { type: "shopping-slot"; weekStart: string; dayIndex: number; meal: MenuMeal }
+  | { type: "shopping-slot"; weekStart: string; dayIndex: number; meal: MenuMeal; personId?: string }
   | { type: "shopping-order-export"; startDate: string; orderId?: number | null };

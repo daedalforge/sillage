@@ -259,7 +259,35 @@ pub(crate) fn migrate_shopping_payload(payload: &str) -> Result<ShoppingState> {
         }
     }
 
-    serde_json::from_value(value).context("lecture des données Shopping impossible")
+    let mut state: ShoppingState =
+        serde_json::from_value(value).context("lecture des données Shopping impossible")?;
+    if state.menu_people.is_empty() {
+        state.menu_people = default_menu_people();
+    }
+    if let Some(legacy_goals) = &state.nutrition_goals {
+        if let Some(default_person) = state
+            .menu_people
+            .iter_mut()
+            .find(|person| person.id == DEFAULT_MENU_PERSON_ID)
+        {
+            if default_person.nutrition_goals.is_none() {
+                default_person.nutrition_goals = Some(legacy_goals.clone());
+            }
+        }
+    }
+    for slot in &mut state.menu_slots {
+        if slot.person_id.trim().is_empty() {
+            slot.person_id = DEFAULT_MENU_PERSON_ID.to_string();
+        }
+    }
+    for event in &mut state.stock_events {
+        if let Some(menu) = &mut event.menu {
+            if menu.person_id.trim().is_empty() {
+                menu.person_id = DEFAULT_MENU_PERSON_ID.to_string();
+            }
+        }
+    }
+    Ok(state)
 }
 
 pub fn query_shopping(conn: &Connection) -> Result<ShoppingState> {
@@ -527,8 +555,39 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         .map(|recipe| (recipe.id, recipe))
         .collect();
 
+    if shopping.menu_people.is_empty() {
+        bail!("Il faut au moins une personne pour les menus.");
+    }
+    let mut person_ids = HashSet::new();
+    let mut person_names = HashSet::new();
+    for person in &shopping.menu_people {
+        if person.id.trim().is_empty()
+            || person.id != person.id.trim()
+            || !person_ids.insert(person.id.clone())
+        {
+            bail!("Un identifiant de personne de menu est invalide ou en double.");
+        }
+        let name = person.name.trim();
+        if name.is_empty() {
+            bail!("Le nom d’une personne de menu est obligatoire.");
+        }
+        if !person_names.insert(name.to_lowercase()) {
+            bail!("Deux personnes de menu portent le même nom.");
+        }
+        if person.color.trim().is_empty() {
+            bail!("La couleur d’une personne de menu est obligatoire.");
+        }
+        if let Some(goals) = &person.nutrition_goals {
+            validate_nutrition_goals(goals)?;
+        }
+    }
+
     let mut menu_keys = HashSet::new();
     for slot in &shopping.menu_slots {
+        let person_id = slot.effective_person_id();
+        if !person_ids.contains(person_id) {
+            bail!("Un menu référence une personne inconnue.");
+        }
         let week_start = NaiveDate::parse_from_str(&slot.week_start, "%Y-%m-%d")
             .map_err(|_| anyhow::anyhow!("Date de semaine invalide : {}", slot.week_start))?;
         if week_start.weekday() != Weekday::Mon {
@@ -673,7 +732,12 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
                 }
             }
         }
-        if !menu_keys.insert((slot.week_start.clone(), slot.day_index, slot.meal.clone())) {
+        if !menu_keys.insert((
+            person_id.to_string(),
+            slot.week_start.clone(),
+            slot.day_index,
+            slot.meal.clone(),
+        )) {
             bail!("Un menu contient deux plats sur le même créneau.");
         }
     }
@@ -681,18 +745,7 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
     validate_stock_events(shopping, &product_by_id, &lot_by_id)?;
 
     if let Some(goals) = &shopping.nutrition_goals {
-        for (value, label) in [
-            (goals.energy_kcal, "L’objectif d’énergie"),
-            (goals.protein_g, "L’objectif de protéines"),
-            (goals.carbohydrate_g, "L’objectif de glucides"),
-            (goals.fat_g, "L’objectif de lipides"),
-            (goals.fiber_g, "L’objectif de fibres"),
-            (goals.salt_g, "L’objectif de sel"),
-        ] {
-            if let Some(v) = value {
-                validate_finite_non_negative(v, label)?;
-            }
-        }
+        validate_nutrition_goals(goals)?;
     }
 
     validate_finite_non_negative(shopping.monthly_budget, "Le budget courses")?;
@@ -950,6 +1003,22 @@ fn validate_stock_events(
     Ok(())
 }
 
+fn validate_nutrition_goals(goals: &NutritionGoals) -> Result<()> {
+    for (value, label) in [
+        (goals.energy_kcal, "L’objectif d’énergie"),
+        (goals.protein_g, "L’objectif de protéines"),
+        (goals.carbohydrate_g, "L’objectif de glucides"),
+        (goals.fat_g, "L’objectif de lipides"),
+        (goals.fiber_g, "L’objectif de fibres"),
+        (goals.salt_g, "L’objectif de sel"),
+    ] {
+        if let Some(v) = value {
+            validate_finite_non_negative(v, label)?;
+        }
+    }
+    Ok(())
+}
+
 fn validate_menu_reference(menu: &MenuSlotRef) -> Result<()> {
     let week_start = NaiveDate::parse_from_str(&menu.week_start, "%Y-%m-%d")
         .map_err(|_| anyhow::anyhow!("Date de semaine invalide : {}", menu.week_start))?;
@@ -964,6 +1033,9 @@ fn validate_menu_reference(menu: &MenuSlotRef) -> Result<()> {
         "breakfast" | "lunch" | "snack" | "dinner"
     ) {
         bail!("Repas de menu inconnu.");
+    }
+    if !menu.person_id.is_empty() && menu.person_id.trim().is_empty() {
+        bail!("Personne de référence de menu invalide.");
     }
     Ok(())
 }

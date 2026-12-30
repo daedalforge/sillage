@@ -2,11 +2,14 @@
   import { Package, Undo2 } from "@lucide/svelte";
   import { formatDateShort, formatMoney, plural } from "../domain";
   import {
+    DEFAULT_MENU_PERSON_ID,
     baseUnitOf,
-    formatQuantity,
     lotBaseUnit,
     lotContent,
+    menuPeopleOf,
+    menuPersonById,
     quantityLabel,
+    slotPersonId,
     stockEventKindLabel,
     undoStockEvent,
   } from "../shopping";
@@ -34,7 +37,16 @@
   function mealName(meal: string): string {
     if (meal === "breakfast") return "matin";
     if (meal === "lunch") return "midi";
+    if (meal === "snack") return "collation";
     return "soir";
+  }
+
+  function menuPersonNote(event: StockEvent): string {
+    if (!event.menu) return "";
+    const people = menuPeopleOf(shopping);
+    const pid = slotPersonId(event.menu);
+    if (people.length <= 1 && pid === DEFAULT_MENU_PERSON_ID) return "";
+    return menuPersonById(shopping, pid)?.name ?? "";
   }
 
   function canUndo(event: StockEvent): boolean {
@@ -192,8 +204,9 @@
                 <td>
                   <span class="shop-event-title">{eventTitle(event)}</span>
                   {#if event.kind === "menu" && event.menu}
+                    {const personLabel = $derived(menuPersonNote(event))}
                     <small class="shop-event-note">
-                      Semaine du {formatDateShort(event.menu.weekStart)} · repas {mealName(event.menu.meal)}
+                      Semaine du {formatDateShort(event.menu.weekStart)} · repas {mealName(event.menu.meal)}{personLabel ? ` · ${personLabel}` : ""}
                     </small>
                   {/if}
                 </td>

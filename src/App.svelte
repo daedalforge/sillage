@@ -147,6 +147,7 @@
       weekStart={app.modal.weekStart}
       dayIndex={app.modal.dayIndex}
       meal={app.modal.meal}
+      personId={app.modal.personId}
     />
   {:else if app.modal?.type === "shopping-recipe"}
     <ShoppingRecipeModal recipeId={app.modal.recipeId} />
@@ -157,6 +158,7 @@
       weekStart={app.modal.weekStart}
       dayIndex={app.modal.dayIndex}
       meal={app.modal.meal}
+      personId={app.modal.personId}
     />
   {:else if app.modal?.type === "shopping-order-export"}
     <ShoppingOrderExportModal
