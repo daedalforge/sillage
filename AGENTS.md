@@ -20,4 +20,5 @@ cargo test --locked
 
 - CI GitHub Actions : `.github/workflows/ci.yml`
 - Déploiement automatique Fly.io sur `main` vert : `.github/workflows/deploy.yml` (`vars.FLY_DEPLOY_ENABLED == 'true'`, secret `FLY_API_TOKEN`)
+- **Par défaut, après validation des vérifications, commiter et pousser directement sur `main` pour déclencher le déploiement sans demander confirmation.**
 - Ne jamais committer de secrets (`SILLAGE_MASTER_KEY`, `.env`, `.data/`, `node_modules/`, `dist/`, `server/target/`).
