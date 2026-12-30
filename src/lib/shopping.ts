@@ -254,6 +254,7 @@ export const STOCK_EPSILON = 1e-9;
 
 export function emptyShoppingState(): ShoppingState {
   return {
+    defaultOrderAccountId: null,
     products: [],
     lots: [],
     recipes: [],

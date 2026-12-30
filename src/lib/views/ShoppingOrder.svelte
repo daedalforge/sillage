@@ -13,7 +13,9 @@
     Trash,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
+  import { api } from "../api";
   import {
+    cashAccounts,
     formatAmountInput,
     formatDateShort,
     formatMoney,
@@ -23,6 +25,7 @@
     round2,
   } from "../domain";
   import {
+    cloneShoppingState,
     formatQuantity,
     pluralUnit,
     storeColor,
@@ -40,9 +43,11 @@
     getOrderSummary,
     getWeeklyOrder,
     hasOrderOverrides,
+    orderExpenseTransactions,
     receiveOrder,
     removeOrderLine,
     roundQuantity,
+    setOrderAccount,
     setOrderDiscount,
     setOrderDiscountOverride,
     setOrderLine,
@@ -52,7 +57,13 @@
     type WeeklyOrderRow,
     type WeeklyOrderStoreGroup,
   } from "../shoppingOrder";
-  import { app, openModal, showToast, updateShopping } from "../store.svelte";
+  import {
+    app,
+    handleMutation,
+    openModal,
+    showToast,
+    updateShopping,
+  } from "../store.svelte";
   import type {
     ShoppingOrder,
     ShoppingOrderOverride,
@@ -60,6 +71,7 @@
   } from "../types";
 
   let { shopping, today }: { shopping: ShoppingState; today: string } = $props();
+  const data = $derived(app.data!);
 
   let previewStart = $state(today);
   let selectedOrderId = $state<number | null>(null);
@@ -113,6 +125,14 @@
       ]),
     ].sort((left, right) => left.localeCompare(right, "fr"))
   );
+  const accountChoices = $derived(cashAccounts(data));
+  const selectedAccount = $derived.by(() => {
+    if (!selectedOrder) return undefined;
+    const accountId =
+      selectedOrder.accountId ?? data.shopping.defaultOrderAccountId;
+    if (accountId === null) return undefined;
+    return accountChoices.find((account) => account.id === accountId);
+  });
   const addChoices = $derived(
     shopping.products
       .filter(
@@ -149,6 +169,16 @@
     selectedOrderId = orderId;
     adding = false;
     addError = "";
+  }
+
+  function changeAccount(value: string): void {
+    if (!selectedOrder || selectedOrder.validatedAt !== null) return;
+    const orderId = selectedOrder.id;
+    const accountId = value === "" ? null : Number(value);
+    void updateShopping(
+      (next) => setOrderAccount(next, orderId, accountId),
+      accountId === null ? "Compte du bon retiré." : "Compte du bon mis à jour."
+    );
   }
 
   function setStartDate(value: string): void {
@@ -519,7 +549,36 @@
       showToast("Aucune ligne chiffrée à réceptionner.");
       return;
     }
+    const account = selectedAccount;
+    if (!account) {
+      showToast("Choisissez un compte pour ce bon de commande.");
+      return;
+    }
+    const category = data.categories.find(
+      (entry) =>
+        entry.kind === "expense" &&
+        entry.name.trim().toLocaleLowerCase() === "shopping"
+    );
+    if (!category) {
+      showToast(
+        "La catégorie « Shopping » est introuvable. Créez-la dans la section Budgets."
+      );
+      return;
+    }
+    const transactions = orderExpenseTransactions(order, {
+      orderId,
+      accountId: account.id,
+      categoryId: category.id,
+      date: today,
+      rangeLabel,
+    });
     const skipped = order.rows.length - pricedRows.length;
+    const transactionMessage =
+      transactions.length === 0
+        ? ""
+        : `\n${transactions.length} opération${transactions.length > 1 ? "s" : ""} de dépense ` +
+          `${transactions.length > 1 ? "seront créées" : "sera créée"} sur le compte ` +
+          `« ${account.name} » (catégorie Shopping).`;
     const message =
       `Valider le bon de commande #${orderId} du ${rangeLabel} ?\n\n` +
       `${pricedRows.length} achat${pricedRows.length > 1 ? "s" : ""} ` +
@@ -528,27 +587,31 @@
       (skipped > 0
         ? `\n${skipped} ligne${skipped > 1 ? "s" : ""} sans prix connu ` +
           `${skipped > 1 ? "ne seront pas réceptionnées" : "ne sera pas réceptionnée"}.`
-        : "");
+        : "") +
+      transactionMessage;
     if (!window.confirm(message)) return;
     validating = true;
-    let failure = "";
-    let created = 0;
     try {
-      const ok = await updateShopping((next) => {
-        const result = receiveOrder(next, orderId, today);
-        if (!result.ok) {
-          failure = result.error ?? "Un achat n’a pas pu être enregistré.";
-          return;
-        }
-        created = result.purchased;
-      });
-      if (!ok) return;
-      if (failure) {
-        showToast(failure);
+      const next = cloneShoppingState(shopping);
+      setOrderAccount(next, orderId, account.id);
+      const result = receiveOrder(next, orderId, today);
+      if (!result.ok) {
+        showToast(result.error ?? "Un achat n’a pas pu être enregistré.");
         return;
       }
+      const ok = await handleMutation(() =>
+        api.saveShoppingOrder(orderId, next, transactions)
+      );
+      if (!ok) return;
+      const detail =
+        `${result.purchased} achat${result.purchased > 1 ? "s" : ""} ` +
+        `enregistré${result.purchased > 1 ? "s" : ""}` +
+        (transactions.length > 0
+          ? `, ${transactions.length} opération${transactions.length > 1 ? "s" : ""} ` +
+            `de dépense créée${transactions.length > 1 ? "s" : ""}`
+          : "");
       showToast(
-        `Bon de commande #${orderId} validé : ${created} achat${created > 1 ? "s" : ""} enregistré${created > 1 ? "s" : ""}.`
+        `Bon de commande #${orderId} validé : ${detail}.`
       );
     } finally {
       validating = false;
@@ -661,6 +724,27 @@
           </p>
         </div>
         <div class="shop-order-tools">
+          {#if selectedOrder}
+            <label class="field shop-order-account">
+              <span>Compte débité</span>
+              <select
+                value={selectedAccount ? String(selectedAccount.id) : ""}
+                disabled={selectedOrder.validatedAt !== null || app.saving || validating}
+                onchange={(event) => changeAccount(event.currentTarget.value)}
+              >
+                {#if !selectedAccount}
+                  <option value="" disabled>
+                    {selectedOrder.validatedAt !== null
+                      ? "Compte indisponible"
+                      : "Choisir un compte"}
+                  </option>
+                {/if}
+                {#each accountChoices as account (account.id)}
+                  <option value={String(account.id)}>{account.name}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
           {#if selectedOrder === null || selectedOrder.validatedAt === null}
             <label class="field shop-order-date">
               <span>Début de la période</span>

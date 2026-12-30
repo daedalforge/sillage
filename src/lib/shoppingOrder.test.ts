@@ -9,8 +9,10 @@ import {
   getWeeklyOrder,
   hasOrderOverrides,
   orderEndDate,
+  orderExpenseTransactions,
   receiveOrder,
   removeOrderLine,
+  setOrderAccount,
   setOrderDiscount,
   setOrderDiscountOverride,
   setOrderOverride,
@@ -81,6 +83,7 @@ function slot(
 
 function state(overrides: Partial<ShoppingState> = {}): ShoppingState {
   return {
+    defaultOrderAccountId: null,
     products: [],
     lots: [],
     recipes: [],
@@ -565,6 +568,41 @@ describe("adaptations du bon de commande", () => {
     const again = receiveOrder(shopping, order.id, "2026-12-26");
     expect(again.ok).toBe(false);
     expect(shopping.stockEvents).toHaveLength(eventsBefore + 1);
+  });
+
+  it("associe un compte au bon et le fige à la validation", () => {
+    const shopping = orderState();
+    shopping.defaultOrderAccountId = 4;
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    expect(order.accountId).toBe(4);
+    setOrderAccount(shopping, order.id, 2);
+    expect(order.accountId).toBe(2);
+    expect(receiveOrder(shopping, order.id, "2026-12-26").ok).toBe(true);
+    setOrderAccount(shopping, order.id, 4);
+    expect(order.accountId).toBe(2);
+  });
+
+  it("prépare une dépense par enseigne, remise déduite", () => {
+    const shopping = orderState();
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    setOrderDiscount(shopping, order.id, "E.Leclerc", 1);
+    const transactions = orderExpenseTransactions(getOrderSummary(shopping, order), {
+      orderId: order.id,
+      accountId: 2,
+      categoryId: 7,
+      date: "2026-12-27",
+      rangeLabel: "du 26 décembre au 1er janvier",
+    });
+    expect(transactions).toHaveLength(1);
+    expect(transactions[0]).toMatchObject({
+      date: "2026-12-27",
+      label: "Courses — E.Leclerc (bon #1)",
+      amount: 5,
+      kind: "expense",
+      categoryId: 7,
+      accountId: 2,
+      recurring: false,
+    });
   });
 
   it("modifie la date d'un brouillon mais pas celle d'un bon validé", () => {

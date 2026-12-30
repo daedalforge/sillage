@@ -387,6 +387,9 @@ pub struct ShoppingOrder {
     pub created_at: String,
     #[serde(default)]
     pub validated_at: Option<String>,
+    /// Compte débité à la validation du bon.
+    #[serde(default)]
+    pub account_id: Option<i64>,
     #[serde(default)]
     pub lines: Vec<ShoppingOrderLine>,
     #[serde(default)]
@@ -453,6 +456,9 @@ pub struct ShoppingState {
     pub order_discounts: Vec<ShoppingOrderDiscountOverride>,
     #[serde(default)]
     pub orders: Vec<ShoppingOrder>,
+    /// Compte proposé par défaut à la validation des bons de commande.
+    #[serde(default)]
+    pub default_order_account_id: Option<i64>,
     #[serde(default)]
     pub stock_events: Vec<StockEvent>,
     #[serde(default = "default_category_configs")]
@@ -471,6 +477,7 @@ impl Default for ShoppingState {
             order_overrides: Vec::new(),
             order_discounts: Vec::new(),
             orders: Vec::new(),
+            default_order_account_id: None,
             stock_events: Vec::new(),
             category_configs: default_category_configs(),
         }

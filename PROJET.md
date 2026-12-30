@@ -153,7 +153,9 @@ financière. Il peut être changé avant le développement.
   DLC la plus proche. Un lot peut être jeté en totalité et un produit mis à zéro.
 - Le bon de commande hebdomadaire couvre 7 jours glissants, à partir des ingrédients des repas
   prévus sur la période, et regroupe les besoins par enseigne. Sa validation crée un achat
-  événementiel par ligne chiffrée. Avant validation, ses lignes sont modifiables par
+  événementiel par ligne chiffrée ainsi qu’une dépense par enseigne, au montant remisé, dans la
+  catégorie « Shopping » et sur le compte choisi pour le bon (compte par défaut réglable dans
+  Shopping → Paramètres). Avant validation, ses lignes sont modifiables par
   enseigne : suppression, ajout, quantité à commander et prix unitaire ; les adaptations
   sont effacées après la validation. Le bon peut être copié ou exporté avant validation en
   PDF, image PNG ou texte, dans un fichier lisible sur téléphone.

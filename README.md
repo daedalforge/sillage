@@ -93,7 +93,9 @@ bancaire et aucune synchronisation ne sont nécessaires.
   réellement consommées (par repas ou pour la journée) et déduit les ingrédients par DLC la plus
   proche, sans jamais rendre un stock négatif. Un lot peut être jeté en totalité depuis sa ligne,
   et le stock d’un produit peut être mis à zéro. La validation d’un bon de commande enregistre un
-  achat par ligne chiffrée.
+  achat par ligne chiffrée et une dépense par enseigne, au montant remisé, classée dans la
+  catégorie « Shopping » et débitée du compte choisi pour le bon. Le compte débité par défaut se
+  règle dans **Shopping → Paramètres** ; chaque bon peut en choisir un autre avant sa validation.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan placements + biens − passifs, historique, répartition du patrimoine et
   dettes. Les comptes et les provisions en sont exclus : ce sont des éléments de trésorerie.

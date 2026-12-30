@@ -1,11 +1,13 @@
 <script lang="ts">
   import { Plus, RotateCcw, Trash } from "@lucide/svelte";
   import { api } from "../api";
+  import { cashAccounts } from "../domain";
   import { app, handleMutation, showToast, updateShopping } from "../store.svelte";
   import type { ShoppingCategoryConfig } from "../types";
 
   const data = $derived(app.data!);
   const shopping = $derived(data.shopping);
+  const accounts = $derived(cashAccounts(data));
 
   let draft = $state<ShoppingCategoryConfig[]>(
     shopping.categoryConfigs.map((category) => ({ ...category }))
@@ -71,6 +73,13 @@
   function resetDraft(): void {
     draft = shopping.categoryConfigs.map((category) => ({ ...category }));
     error = "";
+  }
+
+  async function changeDefaultOrderAccount(value: string): Promise<void> {
+    const accountId = value === "" ? null : Number(value);
+    await updateShopping((state) => {
+      state.defaultOrderAccountId = accountId;
+    }, accountId === null ? "Compte par défaut retiré." : "Compte par défaut enregistré.");
   }
 
   async function save(event: SubmitEvent): Promise<void> {
@@ -170,6 +179,40 @@
 
 <section class="view is-active" data-view-panel="shopping-settings">
   <div class="stack">
+    <article class="panel settings-panel">
+      <header class="section-head">
+        <div>
+          <h2 class="section-title">Compte des bons de commande</h2>
+          <p class="section-sub">
+            À la validation d’un bon, une dépense par enseigne est enregistrée dans la catégorie
+            « Shopping ». Ce compte est proposé par défaut ; chaque bon peut en choisir un autre.
+          </p>
+        </div>
+      </header>
+      {#if accounts.length === 0}
+        <p class="settings-note">
+          Aucun compte courant, livret ou espèces n’est disponible. Créez un compte dans la section
+          Comptes pour pouvoir enregistrer les dépenses des bons de commande.
+        </p>
+      {:else}
+        <label class="field">
+          <span>Compte débité par défaut</span>
+          <select
+            value={data.shopping.defaultOrderAccountId === null
+              ? ""
+              : String(data.shopping.defaultOrderAccountId)}
+            disabled={app.saving}
+            onchange={(event) => void changeDefaultOrderAccount(event.currentTarget.value)}
+          >
+            <option value="">Aucun compte par défaut</option>
+            {#each accounts as account (account.id)}
+              <option value={String(account.id)}>{account.name}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+    </article>
+
     <article class="panel settings-panel">
       <header class="section-head">
         <div>

@@ -8005,6 +8005,10 @@ svg {
   min-width: 190px;
 }
 
+.shop-order-account {
+  min-width: 170px;
+}
+
 .shop-order-input {
   display: flex;
   align-items: center;

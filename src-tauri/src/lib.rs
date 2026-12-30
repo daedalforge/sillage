@@ -297,6 +297,18 @@ fn save_shopping(shopping: ShoppingState, db: State<'_, DbState>) -> Result<AppS
 }
 
 #[tauri::command]
+fn save_shopping_order(
+    order_id: i64,
+    shopping: ShoppingState,
+    transactions: Vec<TransactionInput>,
+    db: State<'_, DbState>,
+) -> Result<AppState, String> {
+    run_mutation(&db, |conn| {
+        db::save_shopping_order(conn, order_id, shopping, transactions)
+    })
+}
+
+#[tauri::command]
 fn search_nutrition(query: String, db: State<'_, DbState>) -> Result<Vec<NutritionEntry>, String> {
     let conn = lock_connection(&db)?;
     nutrition::search(&conn, &query).map_err(|error| error.to_string())
@@ -375,6 +387,7 @@ pub fn run() {
             set_default_account,
             reset_data,
             save_shopping,
+            save_shopping_order,
             search_nutrition,
             search_openfoodfacts,
             export_backup,

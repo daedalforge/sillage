@@ -142,6 +142,7 @@ function shoppingState(
   overrides: Partial<ShoppingState> & Pick<ShoppingState, "recipes" | "menuSlots">
 ): ShoppingState {
   return {
+    defaultOrderAccountId: null,
     products: [],
     lots: [],
     monthlyBudget: 0,

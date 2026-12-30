@@ -125,6 +125,7 @@ function slot(dayIndex: number, recipeId: number, meal: MenuSlot["meal"] = "lunc
 
 function state(): ShoppingState {
   return {
+    defaultOrderAccountId: null,
     products: [
       product({
         id: 1,
@@ -877,6 +878,7 @@ describe("shopping calendar and helpers", () => {
   it("clone l'état et calcule les identifiants suivants", () => {
     const shopping = state();
     expect(emptyShoppingState()).toEqual({
+      defaultOrderAccountId: null,
       products: [],
       lots: [],
       recipes: [],

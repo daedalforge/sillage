@@ -55,6 +55,12 @@ export const api = {
   resetData: (input: ResetInput): Promise<AppState> => invoke("reset_data", { input }),
   saveShopping: (shopping: ShoppingState): Promise<AppState> =>
     invoke("save_shopping", { shopping }),
+  saveShoppingOrder: (
+    orderId: number,
+    shopping: ShoppingState,
+    transactions: TransactionInput[]
+  ): Promise<AppState> =>
+    invoke("save_shopping_order", { orderId, shopping, transactions }),
   searchNutrition: (query: string): Promise<NutritionEntry[]> =>
     invoke("search_nutrition", { query }),
   searchOpenFoodFacts: (query: string): Promise<NutritionEntry[]> =>

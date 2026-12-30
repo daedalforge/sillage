@@ -309,6 +309,8 @@ export interface ShoppingOrder {
   startDate: string;
   createdAt: string;
   validatedAt: string | null;
+  /** Compte débité à la validation du bon. */
+  accountId: number | null;
   lines: ShoppingOrderLine[];
   discounts: ShoppingOrderDiscount[];
 }
@@ -322,6 +324,8 @@ export interface ShoppingCategoryConfig {
 }
 
 export interface ShoppingState {
+  /** Compte proposé par défaut à la validation des bons de commande. */
+  defaultOrderAccountId: number | null;
   products: ShoppingProduct[];
   lots: ShoppingLot[];
   recipes: Recipe[];

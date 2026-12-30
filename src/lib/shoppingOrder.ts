@@ -18,6 +18,7 @@ import type {
   ShoppingOrderLine,
   ShoppingProduct,
   ShoppingState,
+  TransactionInput,
 } from "./types";
 
 export const ORDER_DAYS = 7;
@@ -379,6 +380,7 @@ export function createOrderFromWeek(
     startDate,
     createdAt: today,
     validatedAt: null,
+    accountId: state.defaultOrderAccountId ?? null,
     lines: weekly.rows.map((row) => ({
       productId: row.product.id,
       store: row.store,
@@ -491,6 +493,16 @@ export function setOrderStartDate(
   const order = getOrder(state, orderId);
   if (!order || order.validatedAt !== null) return;
   order.startDate = startDate;
+}
+
+export function setOrderAccount(
+  state: ShoppingState,
+  orderId: number,
+  accountId: number | null
+): void {
+  const order = getOrder(state, orderId);
+  if (!order || order.validatedAt !== null) return;
+  order.accountId = accountId;
 }
 
 function orderDiscountFor(
@@ -626,4 +638,33 @@ export function receiveOrder(
   }
   if (result.ok) order.validatedAt = date;
   return result;
+}
+
+/** Une dépense par enseigne, au montant réellement payé (remise déduite). */
+export function orderExpenseTransactions(
+  summary: WeeklyOrderSummary,
+  options: {
+    orderId: number;
+    accountId: number;
+    categoryId: number;
+    date: string;
+    rangeLabel: string;
+  }
+): TransactionInput[] {
+  return summary.groups
+    .filter((group) => group.store !== UNASSIGNED_STORE && group.total > 0)
+    .map((group) => ({
+      id: null,
+      date: options.date,
+      label: `Courses — ${group.store} (bon #${options.orderId})`,
+      amount: group.total,
+      kind: "expense" as const,
+      categoryId: options.categoryId,
+      accountId: options.accountId,
+      toAccountId: null,
+      toEnvelopeId: null,
+      creditId: null,
+      note: `Bon de commande #${options.orderId} du ${options.rangeLabel}`,
+      recurring: false,
+    }));
 }

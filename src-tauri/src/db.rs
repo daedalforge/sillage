@@ -2439,6 +2439,56 @@ pub fn save_shopping(conn: &mut Connection, shopping: ShoppingState) -> Result<(
     Ok(())
 }
 
+/// Enregistre la validation d'un bon de commande et les opérations financières
+/// qu'elle génère dans une seule transaction SQLite.
+pub fn save_shopping_order(
+    conn: &mut Connection,
+    order_id: i64,
+    shopping: ShoppingState,
+    transactions: Vec<TransactionInput>,
+) -> Result<()> {
+    validate_shopping(&shopping)?;
+    crate::nutrition::validate_product_links(conn, &shopping)?;
+
+    let previous = query_shopping(conn)?;
+    let previous_order = previous
+        .orders
+        .iter()
+        .find(|order| order.id == order_id)
+        .ok_or_else(|| anyhow::anyhow!("Le bon de commande est introuvable."))?;
+    if previous_order.validated_at.is_some() {
+        bail!("Ce bon de commande est déjà validé.");
+    }
+    let current_order = shopping
+        .orders
+        .iter()
+        .find(|order| order.id == order_id)
+        .ok_or_else(|| anyhow::anyhow!("Le bon de commande est introuvable."))?;
+    if current_order.validated_at.is_none() {
+        bail!("Le bon de commande n’est pas validé.");
+    }
+
+    let tx = conn.transaction()?;
+    for input in transactions {
+        if input.id.is_some() {
+            bail!("Une opération issue d’un bon de commande ne peut pas être modifiée.");
+        }
+        validate_transaction(&tx, &input)?;
+        let mut transaction = transaction_from_input(0, &input);
+        if transaction.kind == "expense" {
+            transaction.credit_principal =
+                compute_credit_principal(&tx, transaction.credit_id, transaction.amount)?;
+        }
+        transaction.id = insert_transaction(&tx, &transaction)?;
+        apply_side_effects(&tx, &transaction, 1.0)?;
+    }
+    write_shopping(&tx, &shopping)?;
+    reconcile_recurrence_occurrences(&tx)?;
+    refresh_current_snapshot(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn current_week_start() -> String {
     let today = Local::now().date_naive();
     let offset = today.weekday().num_days_from_monday() as i64;
@@ -5176,6 +5226,7 @@ mod tests {
             start_date: "2026-12-26".to_string(),
             created_at: "2026-12-26".to_string(),
             validated_at: None,
+            account_id: None,
             lines: vec![ShoppingOrderLine {
                 product_id: 1,
                 store: Some("Carrefour Market".to_string()),
@@ -5290,6 +5341,7 @@ mod tests {
             start_date: "2026-12-26".to_string(),
             created_at: "2026-12-26".to_string(),
             validated_at: None,
+            account_id: None,
             lines: Vec::new(),
             discounts: Vec::new(),
         });
@@ -5298,6 +5350,116 @@ mod tests {
         let mut bad_date = shopping;
         bad_date.orders[0].start_date = "26/12/2026".to_string();
         assert!(save_shopping(&mut conn, bad_date).is_err());
+    }
+
+    #[test]
+    fn shopping_order_validation_saves_transactions_and_marks_order() {
+        let mut conn = seeded_connection();
+        let mut shopping = state_of(&conn).shopping;
+        shopping.default_order_account_id = Some(1);
+        shopping.orders.push(ShoppingOrder {
+            id: 1,
+            start_date: "2026-12-26".to_string(),
+            created_at: "2026-12-26".to_string(),
+            validated_at: None,
+            account_id: Some(1),
+            lines: vec![ShoppingOrderLine {
+                product_id: 1,
+                store: Some("Carrefour Market".to_string()),
+                brand: String::new(),
+                unit: "paquet".to_string(),
+                unit_plural: "paquets".to_string(),
+                net_quantity: 500.0,
+                net_unit: "g".to_string(),
+                quantity: 2.0,
+                unit_price: Some(3.4),
+                added: false,
+            }],
+            discounts: vec![ShoppingOrderDiscount {
+                store: "Carrefour Market".to_string(),
+                amount: 1.0,
+            }],
+        });
+        save_shopping(&mut conn, shopping.clone()).unwrap();
+
+        let before = state_of(&conn);
+        let before_balance = before
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .balance;
+        let before_transactions = before.transactions.len();
+
+        let mut validated = state_of(&conn).shopping;
+        validated.orders[0].validated_at = Some("2026-12-28".to_string());
+        save_shopping_order(
+            &mut conn,
+            1,
+            validated.clone(),
+            vec![TransactionInput {
+                id: None,
+                date: "2026-12-28".to_string(),
+                label: "Courses — Carrefour Market (bon #1)".to_string(),
+                amount: 5.8,
+                kind: "expense".to_string(),
+                category_id: Some(7),
+                account_id: 1,
+                to_account_id: None,
+                to_envelope_id: None,
+                credit_id: None,
+                note: "Bon de commande #1".to_string(),
+                recurring: false,
+            }],
+        )
+        .unwrap();
+
+        let after = state_of(&conn);
+        assert_eq!(
+            after.shopping.orders[0].validated_at.as_deref(),
+            Some("2026-12-28")
+        );
+        assert_eq!(after.shopping.orders[0].account_id, Some(1));
+        assert_eq!(after.shopping.default_order_account_id, Some(1));
+        assert_eq!(after.transactions.len(), before_transactions + 1);
+        let created = after
+            .transactions
+            .iter()
+            .find(|transaction| transaction.label == "Courses — Carrefour Market (bon #1)")
+            .unwrap();
+        assert_eq!(created.amount, 5.8);
+        assert_eq!(created.kind, "expense");
+        assert_eq!(created.category_id, Some(7));
+        assert_eq!(created.account_id, 1);
+        let after_balance = after
+            .accounts
+            .iter()
+            .find(|account| account.id == 1)
+            .unwrap()
+            .balance;
+        assert_eq!(after_balance, round2(before_balance - 5.8));
+
+        assert!(save_shopping_order(
+            &mut conn,
+            1,
+            validated,
+            vec![TransactionInput {
+                id: None,
+                date: "2026-12-28".to_string(),
+                label: "Courses — Carrefour Market (bon #1)".to_string(),
+                amount: 5.8,
+                kind: "expense".to_string(),
+                category_id: Some(7),
+                account_id: 1,
+                to_account_id: None,
+                to_envelope_id: None,
+                credit_id: None,
+                note: "Bon de commande #1".to_string(),
+                recurring: false,
+            }],
+        )
+        .is_err());
+        assert_eq!(state_of(&conn).transactions.len(), before_transactions + 1);
     }
 
     #[test]
