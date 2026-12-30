@@ -287,7 +287,7 @@ export function productById(state: ShoppingState, id: number): ShoppingProduct |
 }
 
 export function shoppingCategoryConfig(state: ShoppingState, category: string) {
-  return state.categoryConfigs.find((config) => config.id === category);
+  return state.categoryConfigs?.find((config) => config.id === category);
 }
 
 /** Catégorie de produit autorisée dans les recettes (alimentaire). */
@@ -338,7 +338,8 @@ export function lotBaseUnit(lot: ShoppingLot): string {
 
 /**
  * Unité de base d’un produit : celle de ses lots, à défaut celle de ses
- * ingrédients de recette. Le produit lui-même ne porte plus d’unité.
+ * ingrédients de recette, à défaut l’unité standard de sa catégorie.
+ * Le produit lui-même ne porte plus d’unité.
  */
 export function baseUnitOf(state: ShoppingState, productId: number): string {
   const lot = state.lots.find(
@@ -352,7 +353,8 @@ export function baseUnitOf(state: ShoppingState, productId: number): string {
       }
     }
   }
-  return "unité";
+  const product = state.products.find((entry) => entry.id === productId);
+  return product && isRecipeCategory(state, product.category) ? "g" : "pièce";
 }
 
 /** Prix au conditionnement rapporté à l’unité de base (€/g, €/pc…). */

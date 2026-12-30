@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assignedSlotCount,
   averageUnitPrice,
+  baseUnitOf,
   cloneShoppingState,
   consumeStock,
   coverageLabel,
@@ -66,6 +67,16 @@ import type {
 } from "./types";
 
 const WEEK = "2026-12-28";
+
+describe("unité de base", () => {
+  it("replie sur une unité standard sans lot ni recette", () => {
+    const shopping = emptyShoppingState();
+    shopping.products.push(product({ id: 1 }));
+    shopping.products.push(product({ id: 2, category: "hygiene" }));
+    expect(baseUnitOf(shopping, 1)).toBe("g");
+    expect(baseUnitOf(shopping, 2)).toBe("pièce");
+  });
+});
 
 function product(overrides: Partial<ShoppingProduct> & { id: number }): ShoppingProduct {
   return {
