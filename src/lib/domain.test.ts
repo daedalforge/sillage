@@ -41,6 +41,7 @@ import {
   recurrenceStatus,
   totalCashBalanceOnDate,
   totalCashAvailableOnDate,
+  treasurySummary,
   transactionAccountLabel,
   transactionDisplayAmount,
   upcomingRecurring,
@@ -412,10 +413,10 @@ describe("budgets et flux", () => {
   });
 
   it("calcule le patrimoine net", () => {
-    expect(netWorth(demoState())).toBe(1400);
+    expect(netWorth(demoState())).toBe(600);
   });
 
-  it("sépare les placements des provisions sans les sortir du patrimoine", () => {
+  it("tient les comptes et les provisions hors du patrimoine", () => {
     const state = demoState();
     state.accounts[0].balance += 300;
     state.envelopes.push({
@@ -440,12 +441,34 @@ describe("budgets et flux", () => {
     expect(totals.investments).toBe(600);
     expect(totals.provisions).toBe(300);
     expect(totals.accounts).toBe(1100);
-    expect(totals.assets).toBe(1700);
-    expect(netWorth(state)).toBe(1700);
+    expect(totals.goods).toBe(0);
+    expect(totals.assets).toBe(600);
+    expect(netWorth(state)).toBe(600);
+    expect(treasurySummary(state)).toEqual({
+      accounts: 1100,
+      provisions: 300,
+      available: 800,
+    });
     expect(investmentEnvelopes(state).map((envelope) => envelope.name)).toEqual(["PEA"]);
     expect(provisionEnvelopes(state).map((envelope) => envelope.name)).toEqual(["Impôt"]);
     expect(accountProvisioned(state, 1)).toBe(300);
     expect(accountAvailable(state, state.accounts[0])).toBe(800);
+  });
+
+  it("compte les biens dans le patrimoine et les laisse hors trésorerie", () => {
+    const state = demoState();
+    state.accounts.push({
+      id: 2,
+      name: "Voiture",
+      kind: "vehicle",
+      provider: "",
+      balance: 5000,
+      initialBalance: 5000,
+      note: "",
+    });
+    expect(netWorth(state)).toBe(5600);
+    expect(treasurySummary(state).accounts).toBe(800);
+    expect(assetsAndLiabilities(state).goods).toBe(5000);
   });
 });
 
@@ -502,7 +525,12 @@ describe("provisions rattachées à un compte", () => {
     expect(accountProvisioned(state, 2)).toBe(0);
     expect(accountAvailable(state, state.accounts[0])).toBe(700);
     expect(accountAvailable(state, state.accounts[1])).toBe(500);
-    expect(netWorth(state)).toBe(1500);
+    expect(netWorth(state)).toBe(0);
+    expect(treasurySummary(state)).toEqual({
+      accounts: 1500,
+      provisions: 300,
+      available: 1200,
+    });
   });
 
   it("un virement vers la provision du même compte ne change pas son solde", () => {
@@ -522,7 +550,7 @@ describe("provisions rattachées à un compte", () => {
     );
     expect(state.accounts[0].balance).toBe(1000);
     expect(accountAvailable(state, state.accounts[0])).toBe(600);
-    expect(netWorth(state)).toBe(1500);
+    expect(netWorth(state)).toBe(0);
   });
 
   it("un virement depuis un autre compte déplace l’argent vers le compte hébergeur", () => {
@@ -548,7 +576,7 @@ describe("provisions rattachées à un compte", () => {
     expect(accountAvailable(state, state.accounts[1])).toBe(400);
     expect(accountBalanceOnDate(state, state.accounts[0], "2026-12-09")).toBe(1000);
     expect(accountBalanceOnDate(state, state.accounts[1], "2026-12-09")).toBe(500);
-    expect(netWorth(state)).toBe(1500);
+    expect(netWorth(state)).toBe(0);
   });
 
   it("calcule le disponible du jour hors provisions et hors affectations futures", () => {
@@ -1571,7 +1599,7 @@ describe("projection", () => {
     expect(realiste.final).toBeLessThan(volontariste.final);
     expect(realiste.series).toHaveLength(13);
     expect(realiste.months).toHaveLength(13);
-    expect(realiste.start).toBe(1400);
+    expect(realiste.start).toBe(600);
   });
 
   it("déduit les charges fixes de l’épargne projetée", () => {

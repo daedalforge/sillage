@@ -254,8 +254,9 @@
     {#if isProvision}
       <p class="form-help">
         Une provision est une somme réservée dans un compte pour une dépense future. Elle reste
-        dans le solde bancaire du compte et dans votre patrimoine, mais elle n’est plus disponible
-        pour le budget. Elle ne compte pas dans vos investissements.
+        dans le solde bancaire du compte, mais elle n’est plus disponible pour le budget. Elle ne
+        compte ni dans votre patrimoine ni dans vos investissements : c’est de la trésorerie
+        réservée.
       </p>
     {:else}
     <section class="form-section">

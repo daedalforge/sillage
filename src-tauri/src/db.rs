@@ -329,6 +329,7 @@ fn migrate_schema(conn: &mut Connection) -> Result<()> {
     }
     migrate_envelope_provisions(conn)?;
     migrate_provision_accounts(conn)?;
+    migrate_net_worth_basis(conn)?;
     Ok(())
 }
 
@@ -525,6 +526,17 @@ fn migrate_provision_accounts(conn: &mut Connection) -> Result<()> {
         }
     }
 
+    tx.commit()?;
+    Ok(())
+}
+
+fn migrate_net_worth_basis(conn: &mut Connection) -> Result<()> {
+    if get_setting(conn, "net_worth_basis")?.as_deref() == Some("treasury_excluded") {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM net_worth_snapshots", [])?;
+    set_setting(&tx, "net_worth_basis", "treasury_excluded")?;
     tx.commit()?;
     Ok(())
 }
@@ -1328,18 +1340,18 @@ fn insert_demo(conn: &Connection) -> Result<()> {
     )?;
 
     let snapshots = [
-        ("2026-01", 40820.0),
-        ("2026-02", 41640.0),
-        ("2026-03", 42320.0),
-        ("2026-04", 43180.0),
-        ("2026-05", 43960.0),
-        ("2026-06", 44780.0),
-        ("2026-07", 45600.0),
-        ("2026-08", 46280.0),
-        ("2026-09", 47190.0),
-        ("2026-10", 48020.0),
-        ("2026-11", 50136.0),
-        ("2026-12", 51420.0),
+        ("2026-01", 29777.0),
+        ("2026-02", 30376.0),
+        ("2026-03", 30872.0),
+        ("2026-04", 31499.0),
+        ("2026-05", 32068.0),
+        ("2026-06", 32666.0),
+        ("2026-07", 33264.0),
+        ("2026-08", 33760.0),
+        ("2026-09", 34424.0),
+        ("2026-10", 35030.0),
+        ("2026-11", 36573.0),
+        ("2026-12", 37510.0),
     ];
     for (month, value) in snapshots {
         conn.execute(
@@ -3075,8 +3087,10 @@ pub fn load_state(
 }
 
 pub fn compute_net_worth(conn: &Connection) -> Result<f64> {
-    let accounts: f64 = conn.query_row(
-        "SELECT COALESCE(SUM(balance), 0) FROM accounts",
+    let goods: f64 = conn.query_row(
+        "SELECT COALESCE(SUM(balance), 0)
+         FROM accounts
+         WHERE kind IN ('vehicle', 'property', 'other_asset')",
         [],
         |row| row.get(0),
     )?;
@@ -3093,7 +3107,7 @@ pub fn compute_net_worth(conn: &Connection) -> Result<f64> {
         [],
         |row| row.get(0),
     )?;
-    Ok(round2(accounts + supports - credits))
+    Ok(round2(goods + supports - credits))
 }
 
 pub fn refresh_current_snapshot(conn: &Connection) -> Result<()> {
@@ -4937,7 +4951,7 @@ mod tests {
         assert_eq!(state.budgets.len(), 9);
         assert_eq!(state.snapshots.len(), 12);
         assert!(state.month_plans.iter().all(|plan| !plan.fixed_included));
-        assert_eq!(compute_net_worth(&conn).unwrap(), 51420.0);
+        assert_eq!(compute_net_worth(&conn).unwrap(), 37510.0);
         assert_eq!(
             state
                 .envelopes
@@ -5736,7 +5750,7 @@ mod tests {
         assert_eq!(accounts[0].kind, "checking");
         assert_eq!(accounts[0].balance, 300.0);
         assert_eq!(provision.account_id, Some(accounts[0].id));
-        assert_eq!(compute_net_worth(&conn).unwrap(), 800.0);
+        assert_eq!(compute_net_worth(&conn).unwrap(), 500.0);
 
         let mut check = conn.prepare("PRAGMA foreign_key_check").unwrap();
         assert!(check.query([]).unwrap().next().unwrap().is_none());
@@ -6060,7 +6074,7 @@ mod tests {
                 .balance,
             3230.0
         );
-        assert_eq!(compute_net_worth(&conn).unwrap(), before - 10.0);
+        assert_eq!(compute_net_worth(&conn).unwrap(), before);
         let id: i64 = conn
             .query_row(
                 "SELECT id FROM transactions WHERE label = 'Test'",

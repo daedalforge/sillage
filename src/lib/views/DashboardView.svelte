@@ -30,12 +30,14 @@
     snapshotXAxis,
     transactionCategory,
     transactionDisplayAmount,
+    treasurySummary,
     upcomingRecurring,
   } from "../domain";
   import { app, navigate } from "../store.svelte";
 
   const data = $derived(app.data!);
   const totals = $derived(assetsAndLiabilities(data));
+  const treasury = $derived(treasurySummary(data));
   const currentWorth = $derived(netWorth(data));
   const previous = $derived(previousSnapshot(data));
   const change = $derived(currentNetWorthChange(data));
@@ -135,8 +137,9 @@
         </div>
       {/if}
       <div class="hero-footer">
-        <div class="hero-metric"><span>Actifs</span><strong>{formatMoney(totals.assets)}</strong></div>
+        <div class="hero-metric"><span>Placements et biens</span><strong>{formatMoney(totals.assets)}</strong></div>
         <div class="hero-metric"><span>Passifs</span><strong>{formatMoney(totals.liabilities)}</strong></div>
+        <div class="hero-metric"><span>Trésorerie disponible</span><strong>{formatMoney(treasury.available)}</strong></div>
         <button class="hero-link" type="button" onclick={() => navigate("patrimoine")}>
           Voir le patrimoine <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
         </button>

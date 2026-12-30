@@ -2443,6 +2443,20 @@ svg {
   margin-top: 20px;
 }
 
+.treasury-panel {
+  padding: 24px 26px 20px;
+  margin-top: 20px;
+}
+
+.treasury-banner {
+  padding: 24px 26px 20px;
+  margin-bottom: 20px;
+}
+
+.portfolio-facts.treasury-facts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .allocation-panel,
 .debts-panel {
   padding: 24px 26px 20px;
@@ -4010,6 +4024,10 @@ svg {
     row-gap: 16px;
   }
 
+  .portfolio-facts.treasury-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .topbar {
     align-items: flex-start;
     flex-wrap: wrap;
@@ -4268,6 +4286,8 @@ svg {
   .wealth-history-panel,
   .allocation-panel,
   .debts-panel,
+  .treasury-panel,
+  .treasury-banner,
   .projection-chart-panel,
   .projection-side,
   .portfolio-panel,

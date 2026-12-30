@@ -94,7 +94,8 @@ bancaire et aucune synchronisation ne sont nécessaires.
   et le stock d’un produit peut être mis à zéro. La validation d’un bon de commande enregistre un
   achat par ligne chiffrée.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
-- **Patrimoine** : bilan actifs − passifs, historique, répartition des actifs et dettes.
+- **Patrimoine** : bilan placements + biens − passifs, historique, répartition du patrimoine et
+  dettes. Les comptes et les provisions en sont exclus : ce sont des éléments de trésorerie.
 - **Comptes** : comptes bancaires, comptes d’épargne, espèces, biens et provisions, avec solde
   initial, solde actuel calculé, mouvement et solde du jour, et virement interne rapide. Une
   provision est une somme réservée sur un compte : le compte affiche son solde bancaire et son
@@ -102,11 +103,13 @@ bancaire et aucune synchronisation ne sont nécessaires.
   peut être marqué comme compte par défaut depuis la liste des comptes : il est alors proposé
   en premier dans les opérations, les récurrences, les imports et les provisions. Le **solde du
   jour** suit le disponible à cette date : les provisions sont déduites à hauteur des montants
-  déjà mis de côté, sans tenir compte des affectations futures.
+  déjà mis de côté, sans tenir compte des affectations futures. Les comptes et les provisions
+  forment la trésorerie : ils ne comptent pas dans le patrimoine net. Seuls les placements, les
+  biens et les crédits composent le patrimoine.
 - **Investissements** : enveloppes PEA, assurance vie ou compte-titres, supports, allocation,
   plus-value, performance et versements. Les provisions et acomptes ne sont pas des placements :
-  ils sont réservés sur un compte et comptent dans le patrimoine sans compter comme
-  investissements.
+  ils sont réservés sur un compte et restent de la trésorerie : ils ne comptent ni comme
+  investissements ni dans le patrimoine.
 - **Crédits** : capital restant dû, mensualités, taux, fin de crédit et échéancier.
 - **Catégories** : dépenses et revenus, couleur, usage et budget variable. Une catégorie de
   dépense peut être marquée comme prélèvement sur revenu pour être déduite du brut plutôt que

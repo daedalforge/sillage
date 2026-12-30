@@ -308,6 +308,24 @@ export function accountAvailable(state: AppState, account: Account): number {
   return round2(account.balance - accountProvisioned(state, account.id));
 }
 
+export function treasurySummary(state: AppState): {
+  accounts: number;
+  provisions: number;
+  available: number;
+} {
+  const accounts = round2(
+    cashAccounts(state).reduce((total, account) => total + account.balance, 0)
+  );
+  const provisions = round2(
+    provisionEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
+  );
+  return {
+    accounts,
+    provisions,
+    available: round2(accounts - provisions),
+  };
+}
+
 export function envelopeGain(envelope: Envelope): number {
   return round2(envelopeValue(envelope) - envelope.contributions);
 }
@@ -332,23 +350,25 @@ export function assetsAndLiabilities(state: AppState): {
   accounts: number;
   investments: number;
   provisions: number;
+  goods: number;
   assets: number;
   liabilities: number;
   net: number;
 } {
-  const accountTotal = round2(state.accounts.reduce((total, account) => total + account.balance, 0));
+  const treasury = treasurySummary(state);
   const investments = round2(
     investmentEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
   );
-  const provisions = round2(
-    provisionEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
+  const goods = round2(
+    assetAccounts(state).reduce((total, account) => total + account.balance, 0)
   );
   const liabilities = round2(state.credits.reduce((total, credit) => total + credit.remaining, 0));
-  const assets = round2(accountTotal + investments);
+  const assets = round2(investments + goods);
   return {
-    accounts: accountTotal,
+    accounts: treasury.accounts,
     investments,
-    provisions,
+    provisions: treasury.provisions,
+    goods,
     assets,
     liabilities,
     net: round2(assets - liabilities),

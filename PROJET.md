@@ -89,17 +89,20 @@ financière. Il peut être changé avant le développement.
   être ajustés ; l’application recommande d’abord l’épargne de précaution, puis l’investissement
   avec le disponible restant.
 
-### Comptes, actifs et passifs
+### Comptes, trésorerie et patrimoine
 
 - Comptes courants, livrets, espèces, comptes d’investissement, biens (par exemple une voiture).
 - Provisions et acomptes : sommes mises de côté pour une dépense future (impôt, travaux,
   réserve d'entretien). Elles restent dans le solde du compte qui les héberge, mais retirent
-  leur montant du disponible de ce compte. Elles comptent dans le patrimoine, mais pas dans les
-  investissements.
+  leur montant du disponible de ce compte. Elles font partie de la trésorerie avec les comptes :
+  elles ne comptent ni dans les actifs ni dans le patrimoine net.
+- La trésorerie regroupe les comptes courants, livrets, espèces et provisions. Elle est suivie
+  à part, avec son solde et son disponible ; elle n’entre pas dans le patrimoine.
 - Solde actuel et variation sur le mois.
 - Compte par défaut choisi dans la liste des comptes, proposé à la saisie des opérations,
   récurrences, imports et provisions.
-- **Patrimoine net = actifs − passifs**, visible sur la vue d’ensemble et la vue Patrimoine.
+- **Patrimoine net = placements + biens − passifs**, visible sur la vue d’ensemble et la vue
+  Patrimoine.
 - Les crédits sont des passifs, avec leur propre vue et leur propre suivi.
 
 ### Crédits
@@ -193,8 +196,8 @@ Ces éléments peuvent devenir des versions suivantes sans changer le modèle de
 | Opérations | Le journal complet des mouvements, avec recherche et filtres. |
 | Budgets | Le budget variable du mois, les charges fixes, le reste à vivre, les dépassements, le mois suivant. |
 | Projection | Le patrimoine net dans 12 mois, les hypothèses et les jalons. |
-| Patrimoine | Le bilan actifs − passifs, la composition des actifs et les dettes. |
-| Comptes | Tous les comptes et biens, leur valeur, un virement interne rapide. |
+| Patrimoine | Le bilan placements + biens − passifs, la composition du patrimoine, la trésorerie hors patrimoine et les dettes. |
+| Comptes | Tous les comptes, provisions, placements et biens, leur valeur, un virement interne rapide. |
 | Investissements | PEA et assurance vie, valeurs, versements, performance et supports. |
 | Crédits | Capital restant dû, mensualités, taux, fin de chaque crédit. |
 | Shopping | Le stock, les lots par enseigne, les menus, les recettes et les courses du mois. |

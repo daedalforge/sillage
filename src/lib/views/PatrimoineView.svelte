@@ -4,7 +4,6 @@
   import { makeAxis, type LineChartSpec } from "../charts";
   import { creditIcon } from "../creditIcons";
   import {
-    accountAvailable,
     assetAccounts,
     assetsAndLiabilities,
     creditPaidPercent,
@@ -17,9 +16,9 @@
     investmentEnvelopes,
     netWorth,
     previousSnapshot,
-    provisionEnvelopes,
     snapshotSeries,
     snapshotXAxis,
+    treasurySummary,
     totalCreditMonthlyPayment,
     totalCreditRemaining,
   } from "../domain";
@@ -27,6 +26,7 @@
 
   const data = $derived(app.data!);
   const totals = $derived(assetsAndLiabilities(data));
+  const treasury = $derived(treasurySummary(data));
   const change = $derived(currentNetWorthChange(data));
   const previous = $derived(previousSnapshot(data));
   const snapshots = $derived(snapshotSeries(data, 12));
@@ -53,18 +53,10 @@
       : "L’historique se construira au fil des mois."
   );
 
-  const savingsAccounts = $derived(data.accounts.filter((account) => account.kind === "savings"));
-  const checkingAccounts = $derived(data.accounts.filter((account) => account.kind === "checking"));
-  const cashAccounts = $derived(data.accounts.filter((account) => account.kind === "cash"));
   const physicalAccounts = $derived(assetAccounts(data));
-  const checkingAndCash = $derived([...checkingAccounts, ...cashAccounts]);
   const placements = $derived(investmentEnvelopes(data));
-  const provisionsList = $derived(provisionEnvelopes(data));
 
   const placementsAmount = $derived(placements.reduce((total, envelope) => total + envelopeValue(envelope), 0));
-  const provisionsAmount = $derived(provisionsList.reduce((total, envelope) => total + envelopeValue(envelope), 0));
-  const savingsAmount = $derived(savingsAccounts.reduce((total, account) => total + accountAvailable(data, account), 0));
-  const checkingAmount = $derived(checkingAndCash.reduce((total, account) => total + accountAvailable(data, account), 0));
   const physicalAmount = $derived(physicalAccounts.reduce((total, account) => total + account.balance, 0));
   const allocations = $derived([
     {
@@ -74,31 +66,12 @@
       detail: placements.map((envelope) => `${envelope.name} ${formatMoney(envelopeValue(envelope))}`).join(", ") || "Aucun placement",
     },
     {
-      name: "Provisions et acomptes",
-      amount: provisionsAmount,
-      color: "#8a6d9e",
-      detail: provisionsList.map((envelope) => `${envelope.name} ${formatMoney(envelopeValue(envelope))}`).join(", ") || "Aucune provision",
-    },
-    {
-      name: "Épargne de précaution",
-      amount: savingsAmount,
-      color: "#5f8771",
-      detail: savingsAccounts.map((account) => `${account.name} ${formatMoney(accountAvailable(data, account))}`).join(", ") || "Aucune épargne",
-    },
-    {
-      name: "Comptes à vue",
-      amount: checkingAmount,
-      color: "#a8b8ad",
-      detail: checkingAndCash.map((account) => `${account.name} ${formatMoney(accountAvailable(data, account))}`).join(", ") || "Aucun compte à vue",
-    },
-    {
       name: "Biens",
       amount: physicalAmount,
       color: "#c7a356",
       detail: physicalAccounts.map((account) => `${account.name} ${formatMoney(account.balance)}`).join(", ") || "Aucun bien",
     },
   ]);
-  const financialAssets = $derived(placementsAmount + provisionsAmount + savingsAmount + checkingAmount);
 
   function creditBadgeColor(icon: string): string {
     if (icon === "car") return "mini-badge--blue";
@@ -129,7 +102,7 @@
       </header>
       <div class="balance-ledger">
         <div class="balance-row">
-          <span class="balance-label"><i class="legend-dot legend-dot--forest"></i>Actifs</span>
+          <span class="balance-label"><i class="legend-dot legend-dot--forest"></i>Placements et biens</span>
           <strong>{formatMoney(totals.assets)}</strong>
         </div>
         <div class="balance-row">
@@ -142,7 +115,8 @@
         </div>
       </div>
       <p class="section-sub balance-note">
-        Dont {formatMoney(financialAssets)} d’actifs financiers et {formatMoney(physicalAmount)} de biens.
+        Dont {formatMoney(totals.investments)} en placements et {formatMoney(totals.goods)} en biens.
+        Les comptes et les provisions sont de la trésorerie : ils ne sont pas comptés ici.
       </p>
     </article>
 
@@ -165,7 +139,7 @@
     <article class="panel allocation-panel">
       <header class="section-head">
         <div>
-          <h2 class="section-title">D’où viennent vos actifs</h2>
+          <h2 class="section-title">D’où vient votre patrimoine</h2>
           <p class="section-sub">{formatMoney(totals.assets)} répartis en {allocations.length} familles.</p>
         </div>
         <button class="text-link" type="button" onclick={() => navigate("comptes")}>
@@ -233,4 +207,25 @@
       {/if}
     </article>
   </div>
+
+  <article class="panel treasury-panel">
+    <header class="section-head">
+      <div>
+        <p class="eyebrow">Hors patrimoine</p>
+        <h2 class="section-title">Votre trésorerie du quotidien</h2>
+        <p class="section-sub">
+          Les comptes et les provisions servent aux dépenses à venir : ils ne sont pas comptés
+          dans votre patrimoine.
+        </p>
+      </div>
+      <button class="text-link" type="button" onclick={() => navigate("comptes")}>
+        Voir les comptes <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
+      </button>
+    </header>
+    <div class="portfolio-facts treasury-facts">
+      <div><span>Solde des comptes</span><strong>{formatMoney(treasury.accounts)}</strong></div>
+      <div><span>Provisions réservées</span><strong>{formatMoney(treasury.provisions)}</strong></div>
+      <div><span>Disponible</span><strong>{formatMoney(treasury.available)}</strong></div>
+    </div>
+  </article>
 </section>

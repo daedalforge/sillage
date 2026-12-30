@@ -39,7 +39,7 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
   },
   comptes: {
     title: "Comptes",
-    subtitle: "Vos comptes et vos biens, avec leur dernière valeur.",
+    subtitle: "Vos comptes, provisions, placements et biens.",
     month: false,
   },
   investissements: {

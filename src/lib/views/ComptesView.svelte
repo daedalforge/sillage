@@ -36,6 +36,7 @@
     provisionEnvelopes,
     parseAmount,
     plural,
+    treasurySummary,
   } from "../domain";
   import { app, handleMutation, openModal, showToast } from "../store.svelte";
   import type {
@@ -47,6 +48,7 @@
   } from "../types";
 
   const data = $derived(app.data!);
+  const treasury = $derived(treasurySummary(data));
   const currentMonth = $derived(data.currentMonth);
   const accountIcons: Record<AccountKind, Component> = {
     checking: WalletCards,
@@ -259,6 +261,25 @@
     </div>
   </div>
 
+  <article class="panel treasury-banner">
+    <header class="section-head">
+      <div>
+        <p class="eyebrow">Hors patrimoine</p>
+        <h2 class="section-title">Comptes et provisions : votre trésorerie</h2>
+        <p class="section-sub">
+          Les comptes courants, livrets, espèces et provisions servent aux dépenses à venir :
+          ce ne sont pas des actifs et ils ne comptent pas dans votre patrimoine. Seuls les
+          placements et les biens le composent, moins les crédits.
+        </p>
+      </div>
+    </header>
+    <div class="portfolio-facts treasury-facts">
+      <div><span>Solde des comptes</span><strong>{formatMoney(treasury.accounts)}</strong></div>
+      <div><span>Provisions réservées</span><strong>{formatMoney(treasury.provisions)}</strong></div>
+      <div><span>Disponible</span><strong>{formatMoney(treasury.available)}</strong></div>
+    </div>
+  </article>
+
   <div class="accounts-layout">
     <article class="panel accounts-panel">
       {#if data.accounts.length === 0 && data.envelopes.length === 0}
@@ -274,7 +295,7 @@
 
       {#if checkingAccounts.length > 0}
         <div class="account-group">
-          <div class="account-group-head"><span>Comptes bancaires</span><strong>{formatMoney(totalChecking)}</strong></div>
+          <div class="account-group-head"><span>Trésorerie · comptes bancaires</span><strong>{formatMoney(totalChecking)}</strong></div>
           {#each checkingAccounts as account (account.id)}
             {@const Icon = accountIcons[account.kind]}
             <div class="account-row account-row--cash">
@@ -325,7 +346,7 @@
 
       {#if savingsAccounts.length > 0}
         <div class="account-group">
-          <div class="account-group-head"><span>Comptes d’épargne</span><strong>{formatMoney(totalSavings)}</strong></div>
+          <div class="account-group-head"><span>Trésorerie · épargne</span><strong>{formatMoney(totalSavings)}</strong></div>
           {#each savingsAccounts as account (account.id)}
             {@const Icon = accountIcons[account.kind]}
             <div class="account-row account-row--cash">
@@ -376,7 +397,7 @@
 
       {#if cashOnlyAccounts.length > 0}
         <div class="account-group">
-          <div class="account-group-head"><span>Espèces</span><strong>{formatMoney(totalCash)}</strong></div>
+          <div class="account-group-head"><span>Trésorerie · espèces</span><strong>{formatMoney(totalCash)}</strong></div>
           {#each cashOnlyAccounts as account (account.id)}
             {@const Icon = accountIcons[account.kind]}
             <div class="account-row account-row--cash">
@@ -425,9 +446,32 @@
         </div>
       {/if}
 
+      {#if provisions.length > 0}
+        <div class="account-group">
+          <div class="account-group-head"><span>Trésorerie · provisions et acomptes</span><strong>{formatMoney(totalProvisions)}</strong></div>
+          {#each provisions as envelope (envelope.id)}
+            {@const Icon = envelopeIcons[envelope.kind]}
+            <div class="account-row">
+              <span class={`account-badge ${envelopeBadgeClasses[envelope.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+              <div class="account-main"><strong>{envelope.name}</strong><span>{provisionSubtitle(envelope)}</span></div>
+              <div class="account-balance">
+                <strong>{formatMoney(envelopeValue(envelope))}</strong>
+                <span class="is-stable">{provisionVariation(envelope)}</span>
+              </div>
+              <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier la provision ${envelope.name}`} onclick={() => openEnvelopeEditor(envelope)}>
+                <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+          {/each}
+          <p class="form-help">
+            Montants réservés sur les comptes : ils font partie de la trésorerie, jamais du patrimoine.
+          </p>
+        </div>
+      {/if}
+
       {#if investments.length > 0}
         <div class="account-group">
-          <div class="account-group-head"><span>Investissements</span><strong>{formatMoney(totalInvestments)}</strong></div>
+          <div class="account-group-head"><span>Patrimoine · placements</span><strong>{formatMoney(totalInvestments)}</strong></div>
           {#each investments as envelope (envelope.id)}
             {@const Icon = envelopeIcons[envelope.kind]}
             <div class="account-row">
@@ -445,30 +489,9 @@
         </div>
       {/if}
 
-      {#if provisions.length > 0}
-        <div class="account-group">
-          <div class="account-group-head"><span>Provisions et acomptes</span><strong>{formatMoney(totalProvisions)}</strong></div>
-          {#each provisions as envelope (envelope.id)}
-            {@const Icon = envelopeIcons[envelope.kind]}
-            <div class="account-row">
-              <span class={`account-badge ${envelopeBadgeClasses[envelope.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
-              <div class="account-main"><strong>{envelope.name}</strong><span>{provisionSubtitle(envelope)}</span></div>
-              <div class="account-balance">
-                <strong>{formatMoney(envelopeValue(envelope))}</strong>
-                <span class="is-stable">{provisionVariation(envelope)}</span>
-              </div>
-              <button class="icon-button icon-button--tiny" type="button" aria-label={`Modifier la provision ${envelope.name}`} onclick={() => openEnvelopeEditor(envelope)}>
-                <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            </div>
-          {/each}
-          <p class="form-help">Montants réservés sur les comptes : ils sont déjà inclus dans leur solde bancaire.</p>
-        </div>
-      {/if}
-
       {#if physicalAccounts.length > 0}
         <div class="account-group">
-          <div class="account-group-head"><span>Biens</span><strong>{formatMoney(totalPhysical)}</strong></div>
+          <div class="account-group-head"><span>Patrimoine · biens</span><strong>{formatMoney(totalPhysical)}</strong></div>
           {#each physicalAccounts as account (account.id)}
             {@const Icon = accountIcons[account.kind]}
             <div class="account-row">
