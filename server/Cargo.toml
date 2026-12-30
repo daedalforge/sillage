@@ -1,0 +1,30 @@
+[package]
+name = "sillage"
+version = "0.42.0"
+description = "Finances personnelles — serveur Web sécurisé"
+authors = ["Sillage"]
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+name = "sillage_lib"
+
+[[bin]]
+name = "sillage-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+hex = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+ring = "0.17"
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher", "backup"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs", "limit", "set-header"] }

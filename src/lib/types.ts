@@ -32,6 +32,7 @@ export type StockEventKind =
   | "reversal";
 
 export type ViewId =
+  | "home"
   | "dashboard"
   | "operations"
   | "recurrences"
@@ -46,7 +47,8 @@ export type ViewId =
   | "shopping-stock"
   | "shopping-settings"
   | "categories"
-  | "settings";
+  | "settings"
+  | "finance-settings";
 
 export interface Category {
   id: number;
@@ -583,11 +585,78 @@ export interface MonthGoalsInput {
 
 export interface ResetInput {
   mode: "demo" | "blank";
+  confirmPhrase: string;
+}
+
+export interface ResetDataResult {
+  state: AppState;
+  safetyBackupPath: string;
 }
 
 export interface RestoreBackupResult {
   state: AppState;
   safetyBackupPath: string;
+}
+
+export interface AuthSessionUser {
+  storageId: string;
+  sub: string;
+  email: string;
+  displayName: string;
+  picture: string;
+}
+
+export interface SpaceMember {
+  sub: string;
+  storageId: string;
+  email: string;
+  displayName: string;
+  picture: string;
+  menuPersonId: string;
+  isOwner: boolean;
+  isMe: boolean;
+}
+
+export interface OutgoingInvite {
+  id: number;
+  invitedEmail: string;
+  invitedByName: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface IncomingInvite {
+  id: number;
+  spaceStorageId: string;
+  invitedByName: string;
+  invitedByEmail: string;
+  invitedEmail: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface SpaceInfo {
+  spaceStorageId: string;
+  isOwner: boolean;
+  isShared: boolean;
+  ownerEmail: string;
+  myMenuPersonId: string;
+  members: SpaceMember[];
+  outgoingInvites: OutgoingInvite[];
+  incomingInvites: IncomingInvite[];
+}
+
+export interface AcceptInviteResult {
+  space: SpaceInfo;
+  state: AppState;
+}
+
+export interface AuthSessionInfo {
+  user: AuthSessionUser | null;
+  space: SpaceInfo | null;
+  loginUrl: string;
+  logoutUrl: string;
+  version: string;
 }
 
 export type ModalState =

@@ -1,90 +1,89 @@
 <script lang="ts">
-  import type { Component } from "svelte";
+  import { onMount } from "svelte";
   import {
-    ArrowLeftRight,
-    ChartCandlestick,
-    ChartPie,
-    ChefHat,
-    CreditCard,
-    Landmark,
-    LayoutDashboard,
+    ChevronDown,
+    House,
+    LogOut,
+    Menu,
     Moon,
     PanelLeftClose,
     PanelLeftOpen,
-    Repeat2,
     Search,
     Settings,
     ShieldCheck,
     ShoppingBasket,
-    SlidersHorizontal,
     Sun,
-    Tags,
-    TrendingUp,
-    Warehouse,
     Wallet,
   } from "@lucide/svelte";
   import {
-    FINANCE_NAV_GROUPS,
-    SHOPPING_NAV_GROUPS,
+    MOBILE_NAV_BREAKPOINT,
+    navGroupsForWorkspace,
     VIEW_META,
     workspaceOf,
   } from "../navigation";
+  import { NAV_ICONS } from "../navIcons";
   import {
     app,
+    closeMobileMenu,
     navigate,
     openPalette,
+    startLogout,
     switchWorkspace,
+    toggleMobileMenu,
     toggleSidebar,
     toggleTheme,
   } from "../store.svelte";
   import { dueRecurrenceCount, initials } from "../domain";
   import { emptyShoppingState, getPlanSummary } from "../shopping";
-  import type { ViewId } from "../types";
 
-  const navIcons: Record<ViewId, Component> = {
-    dashboard: LayoutDashboard,
-    operations: ArrowLeftRight,
-    recurrences: Repeat2,
-    budgets: Wallet,
-    projection: TrendingUp,
-    patrimoine: ChartPie,
-    comptes: Landmark,
-    investissements: ChartCandlestick,
-    credits: CreditCard,
-    categories: Tags,
-    shopping: ShoppingBasket,
-    "shopping-menus": ChefHat,
-    "shopping-stock": Warehouse,
-    "shopping-settings": SlidersHorizontal,
-    settings: Settings,
-  };
+  let isMobileNav = $state(false);
 
-  const profileName = $derived(app.data?.settings.profileName || "Mon espace");
+  onMount(() => {
+    const mql = window.matchMedia(MOBILE_NAV_BREAKPOINT);
+    const sync = (matches: boolean): void => {
+      isMobileNav = matches;
+      if (!matches && app.mobileMenuOpen) {
+        closeMobileMenu();
+      }
+    };
+    sync(mql.matches);
+    const handleChange = (event: MediaQueryListEvent): void => sync(event.matches);
+    mql.addEventListener("change", handleChange);
+    return () => mql.removeEventListener("change", handleChange);
+  });
+
+  const profileName = $derived(app.data?.settings.profileName || app.user?.displayName || "Mon espace");
   const profileInitials = $derived(initials(profileName));
-  const profileLabel = $derived(app.data?.settings.demo ? "Données de démonstration" : "Données locales");
+  const profileLabel = $derived(
+    app.data?.settings.demo
+      ? "Données de démonstration"
+      : app.user?.email || "Espace chiffré"
+  );
   const dueCount = $derived(app.data ? dueRecurrenceCount(app.data) : 0);
   const shoppingCount = $derived.by(() => {
     if (!app.data) return 0;
     const shopping = app.data.shopping ?? emptyShoppingState();
     return getPlanSummary(shopping, app.month || app.data.currentMonth).rows.length;
   });
+  const invitesCount = $derived(app.space?.incomingInvites.length ?? 0);
   const activeWorkspace = $derived(workspaceOf(app.view));
-  const visibleGroups = $derived(
-    activeWorkspace === "shopping" ? SHOPPING_NAV_GROUPS : FINANCE_NAV_GROUPS
+  const displayedDomainWorkspace = $derived(
+    activeWorkspace === "shopping"
+      ? "shopping"
+      : activeWorkspace === "finance"
+        ? "finance"
+        : app.lastDomainWorkspace
   );
+  const visibleGroups = $derived(navGroupsForWorkspace(displayedDomainWorkspace));
+  const currentViewTitle = $derived(VIEW_META[app.view].title);
 
-  let navElement: HTMLElement;
-
-  $effect(() => {
-    void app.view;
-    if (!navElement || !window.matchMedia("(max-width: 940px)").matches) return;
-    const active = navElement.querySelector<HTMLElement>(".nav-item.is-active");
-    if (!active) return;
-    const navRect = navElement.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
-    navElement.scrollLeft +=
-      activeRect.left - navRect.left - (navRect.width - activeRect.width) / 2;
-  });
+  function handleBrandClick(): void {
+    if (isMobileNav) {
+      toggleMobileMenu();
+    } else {
+      navigate("home");
+    }
+  }
 </script>
 
 <aside class={["sidebar", app.sidebarCollapsed && "is-collapsed"]} aria-label="Navigation principale">
@@ -92,9 +91,11 @@
     <button
       class="brand"
       type="button"
-      aria-label="Sillage, revenir à la vue d’ensemble"
-      title="Sillage — Vue d’ensemble"
-      onclick={() => navigate("dashboard")}
+      aria-label={isMobileNav ? "Sillage — Ouvrir le menu de navigation" : "Sillage, revenir au tableau de bord global"}
+      aria-haspopup={isMobileNav ? "dialog" : undefined}
+      aria-expanded={isMobileNav ? app.mobileMenuOpen : undefined}
+      title={isMobileNav ? "Ouvrir le menu Sillage" : "Sillage — Tableau de bord global"}
+      onclick={handleBrandClick}
     >
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -104,9 +105,26 @@
         </svg>
       </span>
       <span class="brand-text">
-        <span class="brand-name">sillage</span>
+        <span class="brand-name-row">
+          <span class="brand-name">sillage</span>
+          <span class={["brand-chevron", app.mobileMenuOpen && "is-open"]} aria-hidden="true">
+            <ChevronDown size={15} strokeWidth={2} />
+          </span>
+        </span>
         <span class="brand-tagline">finances personnelles</span>
       </span>
+    </button>
+
+    <button
+      class="mobile-menu-trigger"
+      type="button"
+      aria-label={`Menu : ${currentViewTitle}`}
+      aria-haspopup="dialog"
+      aria-expanded={app.mobileMenuOpen}
+      onclick={toggleMobileMenu}
+    >
+      <span class="mobile-menu-trigger-label">{currentViewTitle}</span>
+      <Menu size={16} strokeWidth={1.85} aria-hidden="true" />
     </button>
 
     <button
@@ -123,6 +141,17 @@
       {/if}
     </button>
   </div>
+
+  <button
+    class={["sidebar-home-btn", app.view === "home" && "is-active"]}
+    type="button"
+    aria-current={app.view === "home" ? "page" : undefined}
+    title="Tableau de bord global (Finances & Courses)"
+    onclick={() => navigate("home")}
+  >
+    <House size={16} strokeWidth={1.8} aria-hidden="true" />
+    <span class="sidebar-home-label">Tableau de bord</span>
+  </button>
 
   <div class="workspace-switcher" role="tablist" aria-label="Changer d’espace">
     <button
@@ -155,12 +184,12 @@
     </button>
   </div>
 
-  <nav class="nav" aria-label="Vues" bind:this={navElement}>
+  <nav class="nav" aria-label="Vues">
     {#each visibleGroups as group}
       <div class="nav-group">
         <p class="nav-group-label">{group.label}</p>
         {#each group.items as item}
-          {const Icon = $derived(navIcons[item])}
+          {const Icon = $derived(NAV_ICONS[item])}
           <button
             class={["nav-item", app.view === item && "is-active"]}
             type="button"
@@ -184,6 +213,22 @@
 
   <div class="sidebar-foot">
     <button
+      class={["sidebar-palette-btn", "sidebar-settings-btn", app.view === "settings" && "is-active"]}
+      type="button"
+      aria-current={app.view === "settings" ? "page" : undefined}
+      title="Réglages de l’application"
+      onclick={() => navigate("settings")}
+    >
+      <Settings size={15} strokeWidth={1.8} aria-hidden="true" />
+      <span class="sidebar-palette-text">Réglages</span>
+      {#if invitesCount > 0}
+        <span class="workspace-badge" aria-label={`${invitesCount} invitations en attente`}>
+          {invitesCount}
+        </span>
+      {/if}
+    </button>
+
+    <button
       class="sidebar-palette-btn"
       type="button"
       title="Palette de commandes et saisie rapide (Ctrl+K)"
@@ -197,8 +242,8 @@
     <div class="local-note">
       <ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />
       <div>
-        <strong>100 % local</strong>
-        <span>Aucun compte connecté.</span>
+        <strong>Chiffré AES-256</strong>
+        <span>Base isolée par compte.</span>
       </div>
     </div>
 
@@ -210,19 +255,30 @@
           <span>{profileLabel}</span>
         </div>
       </div>
-      <button
-        class="theme-toggle-btn"
-        type="button"
-        aria-label={app.theme === "dark" ? "Passer en thème papier clair" : "Passer en thème Carnet de nuit"}
-        title={app.theme === "dark" ? "Thème Papier clair" : "Thème Carnet de nuit"}
-        onclick={toggleTheme}
-      >
-        {#if app.theme === "dark"}
-          <Sun size={16} strokeWidth={1.8} aria-hidden="true" />
-        {:else}
-          <Moon size={16} strokeWidth={1.8} aria-hidden="true" />
-        {/if}
-      </button>
+      <div class="profile-actions">
+        <button
+          class="theme-toggle-btn"
+          type="button"
+          aria-label={app.theme === "dark" ? "Passer en thème papier clair" : "Passer en thème Carnet de nuit"}
+          title={app.theme === "dark" ? "Thème Papier clair" : "Thème Carnet de nuit"}
+          onclick={toggleTheme}
+        >
+          {#if app.theme === "dark"}
+            <Sun size={16} strokeWidth={1.8} aria-hidden="true" />
+          {:else}
+            <Moon size={16} strokeWidth={1.8} aria-hidden="true" />
+          {/if}
+        </button>
+        <button
+          class="theme-toggle-btn"
+          type="button"
+          aria-label="Se déconnecter"
+          title="Se déconnecter"
+          onclick={startLogout}
+        >
+          <LogOut size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   </div>
 </aside>

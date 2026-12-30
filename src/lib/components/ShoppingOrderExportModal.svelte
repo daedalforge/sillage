@@ -6,11 +6,10 @@
     NotebookPen,
     X,
   } from "@lucide/svelte";
-  import { api } from "../api";
+  import { triggerBrowserDownload } from "../api";
   import { formatMoney, plural } from "../domain";
   import {
     buildOrderExportFile,
-    bytesToBase64,
     orderExportFilename,
     type OrderExportFormat,
   } from "../orderExport";
@@ -70,10 +69,8 @@
         format,
         validated
       );
-      savedPath = await api.saveOrderExport(
-        file.filename,
-        bytesToBase64(file.bytes)
-      );
+      triggerBrowserDownload(file.filename, file.bytes, file.mime);
+      savedPath = file.filename;
     } catch (error) {
       failure = error;
     } finally {

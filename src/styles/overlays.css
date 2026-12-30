@@ -465,16 +465,16 @@
     align-items: center;
     width: 100%;
     height: auto;
-    padding: 11px 16px;
-    overflow-x: auto;
+    padding: 10px 16px;
+    overflow: visible;
     border-right: 0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
 
   .brand {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     margin-bottom: 0;
-    padding: 0;
+    padding: 2px 6px 2px 0;
   }
 
   .brand-mark {
@@ -492,53 +492,8 @@
     font-size: 25px;
   }
 
-  .brand-tagline {
-    display: none;
-  }
-
-  .nav {
-    flex: 1 1 auto;
-    flex-direction: row;
-    gap: 4px;
-    min-width: 0;
-    margin-left: 12px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .nav-group {
-    flex-direction: row;
-    gap: 3px;
-    flex: 0 0 auto;
-  }
-
-  .nav-group-label {
-    display: none;
-  }
-
-  .nav-item {
-    width: auto;
-    padding: 8px 10px;
-    white-space: nowrap;
-  }
-
-  .nav-item.is-active::before {
-    top: auto;
-    right: 10px;
-    bottom: 3px;
-    left: 10px;
-    width: auto;
-    height: 2px;
-  }
-
-  .nav-item span {
-    font-size: 12px;
-  }
-
+  .brand-tagline,
+  .sidebar .nav,
   .sidebar-foot {
     display: none;
   }
@@ -556,7 +511,7 @@
   }
 
   .main {
-    padding: 0 20px 36px;
+    padding: 0 20px calc(96px + env(safe-area-inset-bottom));
   }
 
   .budget-hero-grid {
@@ -821,7 +776,7 @@
   }
 
   .main {
-    padding: 0 16px 28px;
+    padding: 0 16px calc(96px + env(safe-area-inset-bottom));
   }
 
   .sidebar {

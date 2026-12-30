@@ -223,7 +223,7 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("src-tauri/data/ciqual.tsv"),
+        default=Path("server/data/ciqual.tsv"),
         help="Fichier TSV généré.",
     )
     args = parser.parse_args()

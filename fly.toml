@@ -1,0 +1,41 @@
+app = "sillage-daedalforge"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  SILLAGE_ENV = "production"
+  HOST = "0.0.0.0"
+  PORT = "3000"
+  DATA_DIR = "/data"
+  WEB_DIST = "/app/dist"
+  APP_ORIGIN = "https://sillage.daedalforge.fr"
+  AUTH_BASE_URL = "https://auth.daedalforge.fr"
+  AUTH_ISSUER = "https://auth.daedalforge.fr"
+  TZ = "Europe/Paris"
+
+[mounts]
+  source = "sillage_data"
+  destination = "/data"
+  initial_size = "1gb"
+  snapshot_retention = 14
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  grace_period = "10s"
+  interval = "30s"
+  method = "GET"
+  path = "/api/health"
+  timeout = "5s"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

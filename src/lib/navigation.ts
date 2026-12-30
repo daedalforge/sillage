@@ -1,6 +1,7 @@
 import type { ViewId } from "./types";
 
-export type WorkspaceId = "finance" | "shopping";
+export type DomainWorkspaceId = "finance" | "shopping";
+export type WorkspaceId = "home" | DomainWorkspaceId | "settings";
 
 export interface ViewMeta {
   title: string;
@@ -10,8 +11,14 @@ export interface ViewMeta {
 }
 
 export const VIEW_META: Record<ViewId, ViewMeta> = {
+  home: {
+    title: "Tableau de bord",
+    subtitle: "L’essentiel de vos finances, menus, stocks et courses en un coup d’œil.",
+    month: true,
+    workspace: "home",
+  },
   dashboard: {
-    title: "Vue d’ensemble",
+    title: "Vue finances",
     subtitle: "Le mois en cours, vos actions prioritaires et le patrimoine.",
     month: true,
     workspace: "finance",
@@ -94,11 +101,17 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     month: false,
     workspace: "shopping",
   },
-  settings: {
-    title: "Réglages",
-    subtitle: "Vos données locales, apparence, sauvegardes et objectifs.",
+  "finance-settings": {
+    title: "Paramètres finances",
+    subtitle: "Objectifs d’épargne de précaution et part à investir.",
     month: false,
     workspace: "finance",
+  },
+  settings: {
+    title: "Réglages",
+    subtitle: "Votre espace, apparence, comptes reliés et sauvegardes.",
+    month: false,
+    workspace: "settings",
   },
 };
 
@@ -106,7 +119,7 @@ export const FINANCE_NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
   { label: "Piloter", items: ["dashboard", "budgets", "projection"] },
   { label: "Suivre", items: ["operations", "recurrences", "comptes"] },
   { label: "Capital", items: ["patrimoine", "investissements", "credits"] },
-  { label: "Organiser", items: ["categories", "settings"] },
+  { label: "Organiser", items: ["categories", "finance-settings"] },
 ];
 
 export const SHOPPING_NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
@@ -115,11 +128,31 @@ export const SHOPPING_NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
 ];
 
 export const NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
-  ...FINANCE_NAV_GROUPS.slice(0, 3),
+  { label: "Accueil", items: ["home"] },
+  ...FINANCE_NAV_GROUPS,
   { label: "Courses", items: ["shopping", "shopping-menus", "shopping-stock", "shopping-settings"] },
-  FINANCE_NAV_GROUPS[3],
+  { label: "Application", items: ["settings"] },
 ];
 
+export const MOBILE_NAV_BREAKPOINT = "(max-width: 940px)";
+
+export const WORKSPACE_HOME_VIEW: Record<WorkspaceId, ViewId> = {
+  home: "home",
+  finance: "dashboard",
+  shopping: "shopping",
+  settings: "settings",
+};
+
 export function workspaceOf(view: ViewId): WorkspaceId {
-  return VIEW_META[view]?.workspace ?? "finance";
+  const meta = VIEW_META[view];
+  if (!meta) return "home";
+  return meta.workspace;
+}
+
+export function navGroupsForWorkspace(
+  workspace: WorkspaceId
+): Array<{ label: string; items: ViewId[] }> {
+  if (workspace === "shopping") return SHOPPING_NAV_GROUPS;
+  if (workspace === "settings" || workspace === "home") return [];
+  return FINANCE_NAV_GROUPS;
 }

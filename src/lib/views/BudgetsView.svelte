@@ -709,7 +709,7 @@
               class="text-link"
               type="button"
               aria-label="Régler les objectifs d’épargne et d’investissement"
-              onclick={() => navigate("settings")}
+              onclick={() => navigate("finance-settings")}
             >
               Régler
             </button>

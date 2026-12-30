@@ -1,0 +1,13 @@
+node_modules
+dist
+server/target
+server/.cargo-home
+.cargo-home
+.npm-cache
+.preview-tools
+.data
+.git
+captures
+maquette
+analyse-ia
+*.log

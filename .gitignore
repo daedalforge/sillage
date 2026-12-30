@@ -3,12 +3,13 @@ dist/
 .npm-cache/
 .pnpm-store/
 .cargo-home/
-src-tauri/target/
-src-tauri/gen/
+server/.cargo-home/
+server/target/
+.data/
+.env
 .venv/
 .dev-xdg/
 .preview-tools/
-.tauri/
 __pycache__/
 *.pyc
 coverage/

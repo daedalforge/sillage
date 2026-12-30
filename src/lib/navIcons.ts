@@ -1,0 +1,40 @@
+import type { Component } from "svelte";
+import {
+  ArrowLeftRight,
+  ChartCandlestick,
+  ChartPie,
+  ChefHat,
+  CreditCard,
+  House,
+  Landmark,
+  LayoutDashboard,
+  Repeat2,
+  Settings,
+  ShoppingBasket,
+  SlidersHorizontal,
+  Tags,
+  TrendingUp,
+  Warehouse,
+  Wallet,
+} from "@lucide/svelte";
+import type { ViewId } from "./types";
+
+export const NAV_ICONS: Record<ViewId, Component> = {
+  home: House,
+  dashboard: LayoutDashboard,
+  operations: ArrowLeftRight,
+  recurrences: Repeat2,
+  budgets: Wallet,
+  projection: TrendingUp,
+  patrimoine: ChartPie,
+  comptes: Landmark,
+  investissements: ChartCandlestick,
+  credits: CreditCard,
+  categories: Tags,
+  shopping: ShoppingBasket,
+  "shopping-menus": ChefHat,
+  "shopping-stock": Warehouse,
+  "shopping-settings": SlidersHorizontal,
+  "finance-settings": SlidersHorizontal,
+  settings: Settings,
+};

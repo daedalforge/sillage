@@ -1,18 +1,22 @@
-import { api } from "./api";
-import { VIEW_META, workspaceOf, type WorkspaceId } from "./navigation";
-import { cloneShoppingState, emptyShoppingState } from "./shopping";
-import type { AppState, ModalState, ShoppingState, ViewId } from "./types";
-import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { api, UnauthorizedError } from "./api";
+import {
+  VIEW_META,
+  workspaceOf,
+  WORKSPACE_HOME_VIEW,
+  type DomainWorkspaceId,
+  type WorkspaceId,
+} from "./navigation";
+import { cloneShoppingState, DEFAULT_MENU_PERSON_ID, emptyShoppingState } from "./shopping";
+import type {
+  AppState,
+  AuthSessionUser,
+  ModalState,
+  ShoppingState,
+  SpaceInfo,
+  ViewId,
+} from "./types";
 
-export type UpdateStatus = "idle" | "checking" | "available" | "up-to-date" | "error";
 export type ThemeMode = "light" | "dark";
-
-export interface AvailableUpdate {
-  version: string;
-  title: string;
-  url: string;
-}
 
 export interface ToastAction {
   label: string;
@@ -30,9 +34,15 @@ export interface ConfirmDialogOptions {
 
 export interface AppStore {
   data: AppState | null;
+  user: AuthSessionUser | null;
+  space: SpaceInfo | null;
+  authRequired: boolean;
+  loginUrl: string;
+  logoutUrl: string;
   loading: boolean;
   error: string | null;
   view: ViewId;
+  lastDomainWorkspace: DomainWorkspaceId;
   lastFinanceView: ViewId;
   lastShoppingView: ViewId;
   month: string;
@@ -44,18 +54,10 @@ export interface AppStore {
   saving: boolean;
   theme: ThemeMode;
   sidebarCollapsed: boolean;
+  mobileMenuOpen: boolean;
   version: string;
-  canSelfUpdate: boolean;
-  update: AvailableUpdate | null;
-  updateStatus: UpdateStatus;
-  updateError: string | null;
-  updateDismissedVersion: string | null;
-  updateInstalling: boolean;
-  updateDownloaded: number;
-  updateTotal: number;
 }
 
-const DISMISSED_UPDATE_KEY = "sillage.dismissedUpdateVersion";
 const THEME_KEY = "sillage.theme";
 const SIDEBAR_KEY = "sillage.sidebarCollapsed";
 
@@ -85,9 +87,15 @@ export function applyThemeDocument(theme: ThemeMode): void {
 
 export const app = $state<AppStore>({
   data: null,
+  user: null,
+  space: null,
+  authRequired: false,
+  loginUrl: "/login",
+  logoutUrl: "/logout",
   loading: true,
   error: null,
-  view: "dashboard",
+  view: "home",
+  lastDomainWorkspace: "finance",
   lastFinanceView: "dashboard",
   lastShoppingView: "shopping",
   month: "",
@@ -99,18 +107,10 @@ export const app = $state<AppStore>({
   saving: false,
   theme: "light",
   sidebarCollapsed: false,
+  mobileMenuOpen: false,
   version: "",
-  canSelfUpdate: false,
-  update: null,
-  updateStatus: "idle",
-  updateError: null,
-  updateDismissedVersion: null,
-  updateInstalling: false,
-  updateDownloaded: 0,
-  updateTotal: 0,
 });
 
-let pendingUpdate: Update | null = null;
 let toastTimer: number | undefined;
 let confirmResolver: ((accepted: boolean) => void) | null = null;
 
@@ -149,12 +149,20 @@ export function clearToast(): void {
 }
 
 export function showError(error: unknown): void {
+  if (error instanceof UnauthorizedError) {
+    app.authRequired = true;
+    app.user = null;
+    app.data = null;
+    app.modal = null;
+    return;
+  }
   showToast(errorMessage(error), 5000);
 }
 
 export function openModal(modal: ModalState): void {
   app.paletteOpen = false;
   app.modal = modal;
+  app.mobileMenuOpen = false;
 }
 
 export function closeModal(): void {
@@ -163,6 +171,7 @@ export function closeModal(): void {
 
 export function openPalette(): void {
   app.paletteOpen = true;
+  app.mobileMenuOpen = false;
 }
 
 export function closePalette(): void {
@@ -214,6 +223,29 @@ export function toggleSidebar(): void {
   }
 }
 
+export function startGoogleLogin(): void {
+  const returnTo = encodeURIComponent(window.location.href);
+  window.location.assign(`${app.loginUrl}?return_to=${returnTo}`);
+}
+
+export function startLogout(): void {
+  const returnTo = encodeURIComponent(window.location.origin);
+  window.location.assign(`${app.logoutUrl}?return_to=${returnTo}`);
+}
+
+export function myMenuPersonId(): string {
+  return app.space?.myMenuPersonId || DEFAULT_MENU_PERSON_ID;
+}
+
+export async function refreshSpaceInfo(): Promise<void> {
+  if (!app.user) return;
+  try {
+    app.space = await api.getSpaceInfo();
+  } catch (error) {
+    showError(error);
+  }
+}
+
 export async function loadApp(): Promise<void> {
   app.theme = readStoredTheme();
   app.sidebarCollapsed = readStoredSidebar();
@@ -221,27 +253,32 @@ export async function loadApp(): Promise<void> {
   app.loading = true;
   app.error = null;
   try {
+    const session = await api.getSession();
+    app.version = session.version;
+    app.loginUrl = session.loginUrl;
+    app.logoutUrl = session.logoutUrl;
+    app.user = session.user;
+    app.space = session.space ?? null;
+
+    if (!session.user) {
+      app.authRequired = true;
+      app.data = null;
+      app.space = null;
+      return;
+    }
+
+    app.authRequired = false;
     const data = await api.loadState();
     app.data = data;
     app.month = data.currentMonth;
-    try {
-      app.version = await api.appVersion();
-    } catch {
-      app.version = "";
-    }
-    try {
-      app.canSelfUpdate = await api.canSelfUpdate();
-    } catch {
-      app.canSelfUpdate = false;
-    }
-    try {
-      app.updateDismissedVersion = window.localStorage.getItem(DISMISSED_UPDATE_KEY);
-    } catch {
-      app.updateDismissedVersion = null;
-    }
-    void checkForUpdates(true);
   } catch (error) {
-    app.error = errorMessage(error);
+    if (error instanceof UnauthorizedError) {
+      app.authRequired = true;
+      app.user = null;
+      app.data = null;
+    } else {
+      app.error = errorMessage(error);
+    }
   } finally {
     app.loading = false;
   }
@@ -251,95 +288,35 @@ export async function retryLoad(): Promise<void> {
   await loadApp();
 }
 
-export async function checkForUpdates(silent = true): Promise<void> {
-  if (app.updateStatus === "checking") return;
-  app.updateStatus = "checking";
-  app.updateError = null;
-  try {
-    const update = await check({ timeout: 10_000 });
-    const previous = pendingUpdate;
-    pendingUpdate = update;
-    if (previous && previous !== update) {
-      void previous.close().catch(() => {});
-    }
-    if (update) {
-      const version = update.version.replace(/^v/i, "");
-      app.update = {
-        version,
-        title: `Sillage ${version}`,
-        url: `https://github.com/daedalforge/sillage/releases/tag/v${version}`,
-      };
-      app.updateStatus = "available";
-    } else {
-      app.update = null;
-      app.updateStatus = "up-to-date";
-    }
-  } catch (error) {
-    app.updateStatus = "error";
-    app.updateError = errorMessage(error);
-    if (!silent) showError("Impossible de vérifier les mises à jour.");
-  }
-}
-
-export async function installUpdate(): Promise<void> {
-  if (!pendingUpdate || app.updateInstalling || !app.canSelfUpdate) return;
-  app.updateInstalling = true;
-  app.updateError = null;
-  app.updateDownloaded = 0;
-  app.updateTotal = 0;
-  try {
-    await pendingUpdate.downloadAndInstall((event) => {
-      if (event.event === "Started") {
-        app.updateTotal = event.data.contentLength ?? 0;
-        app.updateDownloaded = 0;
-      } else if (event.event === "Progress") {
-        app.updateDownloaded += event.data.chunkLength;
-      } else if (event.event === "Finished") {
-        if (app.updateTotal > 0) app.updateDownloaded = app.updateTotal;
-      }
-    });
-    await relaunch();
-  } catch (error) {
-    app.updateInstalling = false;
-    app.updateError = errorMessage(error);
-    showError("Impossible d’installer la mise à jour.");
-  }
-}
-
-export function dismissUpdate(): void {
-  if (!app.update || app.updateInstalling) return;
-  app.updateDismissedVersion = app.update.version;
-  try {
-    window.localStorage.setItem(DISMISSED_UPDATE_KEY, app.update.version);
-  } catch {
-    // The notice is still hidden for this session.
-  }
-}
-
-export async function openUpdateRelease(): Promise<void> {
-  if (!app.update) return;
-  try {
-    await api.openReleaseUrl(app.update.url);
-  } catch (error) {
-    showError(error);
-  }
-}
-
 export function navigate(view: ViewId): void {
   if (!VIEW_META[view]) return;
   app.view = view;
-  if (workspaceOf(view) === "shopping") {
+  const ws = workspaceOf(view);
+  if (ws === "shopping") {
     app.lastShoppingView = view;
-  } else {
+    app.lastDomainWorkspace = "shopping";
+  } else if (ws === "finance") {
     app.lastFinanceView = view;
+    app.lastDomainWorkspace = "finance";
   }
   app.modal = null;
   app.paletteOpen = false;
+  app.mobileMenuOpen = false;
   window.scrollTo({ top: 0, behavior: "auto" });
 }
 
 export function switchWorkspace(workspace: WorkspaceId): void {
-  if (workspace === "shopping") {
+  if (workspace === "home") {
+    navigate("home");
+    return;
+  }
+  if (workspace === "settings") {
+    navigate("settings");
+    return;
+  }
+  if (workspaceOf(app.view) === workspace) {
+    navigate(WORKSPACE_HOME_VIEW[workspace]);
+  } else if (workspace === "shopping") {
     navigate(app.lastShoppingView || "shopping");
   } else {
     navigate(app.lastFinanceView || "dashboard");
@@ -383,4 +360,16 @@ export async function updateShopping(
 
 export function closeModalAfterSuccess(): void {
   app.modal = null;
+}
+
+export function openMobileMenu(): void {
+  app.mobileMenuOpen = true;
+}
+
+export function closeMobileMenu(): void {
+  app.mobileMenuOpen = false;
+}
+
+export function toggleMobileMenu(): void {
+  app.mobileMenuOpen = !app.mobileMenuOpen;
 }

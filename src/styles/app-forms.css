@@ -63,6 +63,52 @@
   font-size: 13px;
 }
 
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(100%, 420px);
+  padding: 32px 28px;
+}
+
+.auth-card-lead {
+  max-width: 34ch;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.auth-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.auth-google-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 11px 18px;
+  font-size: 14px;
+}
+
+.auth-card-note {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .boot-error {
   max-width: 56ch;
   padding: 10px 13px;
