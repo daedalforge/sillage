@@ -2388,3 +2388,102 @@ fn init_rejects_database_from_newer_schema_version() {
     let error = init_database(&mut conn).unwrap_err().to_string();
     assert!(error.contains("version plus récente"));
 }
+
+#[test]
+fn restore_backup_replaces_database_and_creates_safety_copy() {
+    let dir = std::env::temp_dir().join(format!("sillage-restore-ok-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+
+    let mut original = seeded_connection();
+    save_settings(
+        &mut original,
+        SettingsInput {
+            profile_name: "Sauvegarde Claire".to_string(),
+        },
+    )
+    .unwrap();
+    let backup_path = export_backup(&original, &dir).unwrap();
+    let backup_bytes = fs::read(&backup_path).unwrap();
+
+    let mut current = seeded_connection();
+    save_settings(
+        &mut current,
+        SettingsInput {
+            profile_name: "Base Actuelle".to_string(),
+        },
+    )
+    .unwrap();
+
+    let safety_path = restore_backup(&mut current, &backup_bytes, &dir).unwrap();
+    assert_eq!(
+        state_of(&current).settings.profile_name,
+        "Sauvegarde Claire"
+    );
+
+    let safety_conn = Connection::open(&safety_path).unwrap();
+    assert_eq!(
+        state_of(&safety_conn).settings.profile_name,
+        "Base Actuelle"
+    );
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn restore_backup_rejects_non_sqlite_and_foreign_databases() {
+    let dir = std::env::temp_dir().join(format!("sillage-restore-bad-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+
+    let mut current = seeded_connection();
+    assert!(restore_backup(&mut current, b"pas une base sqlite", &dir).is_err());
+
+    let foreign_path = dir.join("foreign.db");
+    fs::create_dir_all(&dir).unwrap();
+    {
+        let foreign = Connection::open(&foreign_path).unwrap();
+        foreign
+            .execute("CREATE TABLE other (id INTEGER PRIMARY KEY)", [])
+            .unwrap();
+    }
+    let foreign_bytes = fs::read(&foreign_path).unwrap();
+    let err = restore_backup(&mut current, &foreign_bytes, &dir)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("sauvegarde Sillage valide"));
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn restore_backup_migrates_legacy_backup_on_restore() {
+    let dir = std::env::temp_dir().join(format!("sillage-restore-legacy-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+
+    let mut legacy = seeded_connection();
+    save_settings(
+        &mut legacy,
+        SettingsInput {
+            profile_name: "Ancienne Sauvegarde".to_string(),
+        },
+    )
+    .unwrap();
+    legacy
+        .execute_batch(
+            "ALTER TABLE accounts DROP COLUMN initial_balance;
+             PRAGMA user_version = 0;",
+        )
+        .unwrap();
+    let backup_path = export_backup(&legacy, &dir).unwrap();
+    let backup_bytes = fs::read(&backup_path).unwrap();
+
+    let mut current = seeded_connection();
+    restore_backup(&mut current, &backup_bytes, &dir).unwrap();
+    assert_eq!(
+        state_of(&current).settings.profile_name,
+        "Ancienne Sauvegarde"
+    );
+    assert!(column_exists(&current, "accounts", "initial_balance").unwrap());
+    assert_eq!(schema_version(&current).unwrap(), CURRENT_SCHEMA_VERSION);
+
+    fs::remove_dir_all(&dir).unwrap();
+}

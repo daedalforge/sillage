@@ -493,6 +493,11 @@ export interface ResetInput {
   mode: "demo" | "blank";
 }
 
+export interface RestoreBackupResult {
+  state: AppState;
+  safetyBackupPath: string;
+}
+
 export type ModalState =
   | { type: "transaction"; transaction?: Transaction; preset?: Partial<TransactionInput> }
   | { type: "recurrence"; recurrence?: Recurrence; preset?: Partial<RecurrenceInput> }

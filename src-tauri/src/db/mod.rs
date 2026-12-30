@@ -10,9 +10,11 @@ mod tests;
 use crate::models::*;
 use anyhow::{bail, Context, Result};
 use chrono::Local;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::backup::Backup;
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use finance::{
     delete_account, delete_category, delete_credit, delete_envelope, delete_recurrence,
@@ -31,7 +33,7 @@ use finance::{
 };
 pub(crate) use finance::{validate_date, validate_month};
 use migrations::{migrate_recurring_transactions, migrate_schema};
-use schema::{clear_all, create_schema};
+use schema::{clear_all, create_schema, schema_version, CURRENT_SCHEMA_VERSION};
 use shopping::{ensure_shopping_state, query_shopping, write_shopping};
 
 pub(crate) const CASH_KINDS: [&str; 3] = ["checking", "savings", "cash"];
@@ -206,17 +208,113 @@ pub fn refresh_current_snapshot(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub fn export_backup(conn: &Connection, backup_dir: &Path) -> Result<String> {
+fn unique_backup_path(backup_dir: &Path, prefix: &str) -> PathBuf {
+    let stamp = Local::now().format("%Y%m%d-%H%M%S");
+    let first = backup_dir.join(format!("{prefix}-{stamp}.db"));
+    if !first.exists() {
+        return first;
+    }
+    let mut counter = 2;
+    loop {
+        let candidate = backup_dir.join(format!("{prefix}-{stamp}-{counter}.db"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
+fn export_backup_with_prefix(conn: &Connection, backup_dir: &Path, prefix: &str) -> Result<String> {
     fs::create_dir_all(backup_dir).with_context(|| {
         format!(
             "création du dossier de sauvegarde impossible : {}",
             backup_dir.display()
         )
     })?;
-    let filename = format!("sillage-{}.db", Local::now().format("%Y%m%d-%H%M%S"));
-    let path = backup_dir.join(filename);
+    let path = unique_backup_path(backup_dir, prefix);
     let path_text = path.to_string_lossy().to_string();
     conn.execute("VACUUM INTO ?1", params![path_text])
         .context("écriture de la sauvegarde impossible")?;
     Ok(path.to_string_lossy().to_string())
+}
+
+pub fn export_backup(conn: &Connection, backup_dir: &Path) -> Result<String> {
+    export_backup_with_prefix(conn, backup_dir, "sillage")
+}
+
+struct TempFileGuard(PathBuf);
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn validate_backup_database(source: &Connection) -> Result<()> {
+    let integrity: String = source
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .context("Le fichier sélectionné n’est pas une base SQLite lisible.")?;
+    if integrity.to_lowercase() != "ok" {
+        bail!("La sauvegarde est corrompue ({integrity}).");
+    }
+
+    let version = schema_version(source)?;
+    if version > CURRENT_SCHEMA_VERSION {
+        bail!(
+            "Cette sauvegarde provient d’une version plus récente de Sillage (schéma v{version}). Mettez l’application à jour avant de la restaurer."
+        );
+    }
+
+    for table in ["settings", "categories", "accounts", "transactions"] {
+        let found: i64 = source.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            params![table],
+            |row| row.get(0),
+        )?;
+        if found == 0 {
+            bail!("Ce fichier SQLite ne correspond pas à une sauvegarde Sillage valide.");
+        }
+    }
+    Ok(())
+}
+
+pub fn restore_backup(
+    conn: &mut Connection,
+    backup_bytes: &[u8],
+    backup_dir: &Path,
+) -> Result<String> {
+    const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+    if backup_bytes.len() < SQLITE_MAGIC.len() || &backup_bytes[..16] != SQLITE_MAGIC {
+        bail!("Le fichier sélectionné n’est pas une sauvegarde SQLite valide.");
+    }
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let temp_path =
+        std::env::temp_dir().join(format!("sillage-restore-{}-{stamp}.db", std::process::id()));
+    fs::write(&temp_path, backup_bytes)
+        .context("lecture temporaire de la sauvegarde impossible")?;
+    let _guard = TempFileGuard(temp_path.clone());
+
+    let source = Connection::open_with_flags(&temp_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .context("Impossible d’ouvrir le fichier de sauvegarde.")?;
+    validate_backup_database(&source)?;
+
+    let safety_backup_path =
+        export_backup_with_prefix(conn, backup_dir, "sillage-avant-restauration")?;
+
+    {
+        let backup = Backup::new(&source, conn)
+            .context("Initialisation de la restauration SQLite impossible.")?;
+        backup
+            .run_to_completion(100, Duration::from_millis(5), None)
+            .context("Échec de la restauration de la base de données.")?;
+    }
+    drop(source);
+
+    configure_connection(conn)?;
+    init_database(conn)?;
+    Ok(safety_backup_path)
 }

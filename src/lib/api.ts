@@ -14,6 +14,7 @@ import type {
   NutritionEntry,
   RecurrenceInput,
   ResetInput,
+  RestoreBackupResult,
   SettingsInput,
   ShoppingState,
   TransactionInput,
@@ -64,6 +65,8 @@ export const api = {
   searchOpenFoodFacts: (query: string): Promise<NutritionEntry[]> =>
     invoke("search_openfoodfacts", { query }),
   exportBackup: (): Promise<string> => invoke("export_backup"),
+  restoreBackup: (data: string): Promise<RestoreBackupResult> =>
+    invoke("restore_backup", { data }),
   saveOrderExport: (filename: string, data: string): Promise<string> =>
     invoke("save_order_export", { filename, data }),
 };

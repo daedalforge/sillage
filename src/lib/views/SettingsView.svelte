@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { Download, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from "@lucide/svelte";
+  import { Download, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Upload } from "@lucide/svelte";
   import { api } from "../api";
   import {
     budgetSummary,
@@ -32,6 +32,7 @@
   let investmentRate = $state(initialSettings.investmentRate);
   let goalsError = $state("");
   let lastBackup = $state("");
+  let restoreInput: HTMLInputElement | undefined = $state();
   const updatePercent = $derived(
     app.updateTotal > 0
       ? Math.min(100, Math.round((app.updateDownloaded / app.updateTotal) * 100))
@@ -117,6 +118,48 @@
       savingsRate = formatNumber(saved.emergencySavingsRate, 2);
       investmentRate = formatNumber(saved.investmentRate, 2);
       showToast("Objectifs enregistrés.");
+    }
+  }
+
+  function encodeBase64(bytes: Uint8Array): string {
+    const chunkSize = 0x8000;
+    const chunks: string[] = [];
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)));
+    }
+    return btoa(chunks.join(""));
+  }
+
+  function openRestorePicker(): void {
+    restoreInput?.click();
+  }
+
+  async function handleRestoreFile(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const confirmed = window.confirm(
+      `Restaurer la sauvegarde « ${file.name} » ? Une copie de sécurité de vos données actuelles sera créée automatiquement avant le remplacement.`
+    );
+    if (!confirmed) return;
+
+    app.saving = true;
+    try {
+      const buffer = await file.arrayBuffer();
+      const result = await api.restoreBackup(encodeBase64(new Uint8Array(buffer)));
+      app.data = result.state;
+      app.month = result.state.currentMonth;
+      profileName = result.state.settings.profileName;
+      emergencyMonths = formatNumber(result.state.settings.emergencySavingsMonths, 0);
+      savingsRate = formatNumber(result.state.settings.emergencySavingsRate, 2);
+      investmentRate = formatNumber(result.state.settings.investmentRate, 2);
+      lastBackup = result.safetyBackupPath;
+      showToast("Sauvegarde restaurée. Une copie de sécurité de l’ancienne base a été créée.", 5500);
+    } catch (error) {
+      showError(error);
+    } finally {
+      app.saving = false;
     }
   }
 
@@ -382,9 +425,21 @@
             <h2 class="section-title">Sauvegarde</h2>
             <p class="section-sub">Une copie complète de votre base locale, au format SQLite.</p>
           </div>
-          <button class="btn btn--outline btn--sm" type="button" disabled={app.saving} onclick={() => void exportBackup()}>
-            <Download size={15} strokeWidth={1.75} aria-hidden="true" />Exporter une sauvegarde
-          </button>
+          <div class="settings-actions">
+            <input
+              bind:this={restoreInput}
+              type="file"
+              accept=".db,.sqlite,.sqlite3"
+              hidden
+              onchange={(event) => void handleRestoreFile(event)}
+            />
+            <button class="btn btn--outline btn--sm" type="button" disabled={app.saving} onclick={openRestorePicker}>
+              <Upload size={15} strokeWidth={1.75} aria-hidden="true" />Restaurer
+            </button>
+            <button class="btn btn--outline btn--sm" type="button" disabled={app.saving} onclick={() => void exportBackup()}>
+              <Download size={15} strokeWidth={1.75} aria-hidden="true" />Exporter
+            </button>
+          </div>
         </header>
         <div class="settings-row">
           <div class="settings-row-copy">

@@ -684,3 +684,10 @@ pub struct MonthGoalsInput {
 pub struct ResetInput {
     pub mode: String,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreBackupResult {
+    pub state: AppState,
+    pub safety_backup_path: String,
+}

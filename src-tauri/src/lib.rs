@@ -6,7 +6,8 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
     EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, NutritionEntry,
-    RecurrenceInput, ResetInput, SettingsInput, ShoppingState, TransactionInput,
+    RecurrenceInput, ResetInput, RestoreBackupResult, SettingsInput, ShoppingState,
+    TransactionInput,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -202,6 +203,19 @@ fn export_backup(db: State<'_, DbState>) -> Result<String, String> {
     db::export_backup(&conn, &db.backup_dir).map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn restore_backup(data: String, db: State<'_, DbState>) -> Result<RestoreBackupResult, String> {
+    let bytes = decode_export_data(&data)?;
+    let mut conn = lock_connection(&db)?;
+    let safety_backup_path =
+        db::restore_backup(&mut conn, &bytes, &db.backup_dir).map_err(|error| error.to_string())?;
+    let state = load_from(&db, &conn)?;
+    Ok(RestoreBackupResult {
+        state,
+        safety_backup_path,
+    })
+}
+
 fn decode_export_data(data: &str) -> Result<Vec<u8>, String> {
     BASE64
         .decode(data.trim())
@@ -369,6 +383,7 @@ pub fn run() {
             search_nutrition,
             search_openfoodfacts,
             export_backup,
+            restore_backup,
             save_order_export,
         ])
         .run(tauri::generate_context!())
