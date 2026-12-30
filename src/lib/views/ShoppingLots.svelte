@@ -30,7 +30,7 @@
     storePrices,
     wasteStockLot,
   } from "../shopping";
-  import { app, openModal, showToast, updateShopping } from "../store.svelte";
+  import { app, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
   import type { ShoppingLot, ShoppingState } from "../types";
 
   let { shopping }: { shopping: ShoppingState } = $props();
@@ -121,9 +121,12 @@
     const product = lotProduct(lot);
     if (!product) return;
     if (
-      !window.confirm(
-        `Jeter tout le stock restant du lot de ${product.name} acheté chez ${lot.store} ? Cette sortie sera tracée dans le journal.`
-      )
+      !(await requestConfirm({
+        title: `Jeter le lot de ${product.name} ?`,
+        message: `Tout le stock restant acheté chez ${lot.store} sera sorti et tracé dans le journal.`,
+        confirmLabel: "Jeter le lot",
+        tone: "danger",
+      }))
     ) {
       return;
     }

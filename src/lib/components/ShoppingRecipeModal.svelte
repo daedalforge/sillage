@@ -3,7 +3,7 @@
   import { ChefHat, Copy, Plus, Trash, X } from "@lucide/svelte";
   import { formatMoney, parseAmount } from "../domain";
   import { isRecipeCategory, recipeProducts, recommendation } from "../shopping";
-  import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
+  import { app, closeModal, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
   import type { RecipeKind } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
@@ -236,7 +236,16 @@
     const message = recipeMenus
       ? `Supprimer « ${recipe.name} » et la retirer de ${recipeMenus} ${recipeMenus > 1 ? "menus" : "menu"} ?`
       : `Supprimer la recette « ${recipe.name} » ?`;
-    if (!window.confirm(message)) return;
+    if (
+      !(await requestConfirm({
+        title: `Supprimer « ${recipe.name} » ?`,
+        message,
+        confirmLabel: "Supprimer",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     const ok = await updateShopping((next) => {
       next.recipes = next.recipes.filter((item) => item.id !== recipe.id);
       next.menuSlots = next.menuSlots.filter((slot) => slot.recipeId !== recipe.id);

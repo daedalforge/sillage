@@ -15,7 +15,7 @@
     parseAmount,
     RECURRENCE_FREQUENCY_LABELS,
   } from "../domain";
-  import { app, closeModal, handleMutation, showToast } from "../store.svelte";
+  import { app, closeModal, handleMutation, requestConfirm, showToast } from "../store.svelte";
   import type {
     Recurrence,
     RecurrenceFrequency,
@@ -224,9 +224,12 @@
   async function remove(): Promise<void> {
     if (!recurrence) return;
     if (
-      !window.confirm(
-        `Supprimer la récurrence « ${recurrence.label} » ? Les opérations déjà enregistrées sont conservées.`
-      )
+      !(await requestConfirm({
+        title: `Supprimer la récurrence « ${recurrence.label} » ?`,
+        message: "Les opérations déjà enregistrées sont conservées.",
+        confirmLabel: "Supprimer",
+        tone: "danger",
+      }))
     ) {
       return;
     }

@@ -15,10 +15,12 @@
   } from "@lucide/svelte";
   import { api } from "../api";
   import {
+    budgetSummary,
     cashAccounts,
     formatAmountInput,
     formatDateShort,
     formatMoney,
+    normalizeText,
     parseAmount,
     round2,
   } from "../domain";
@@ -59,6 +61,7 @@
     app,
     handleMutation,
     openModal,
+    requestConfirm,
     showToast,
     updateShopping,
   } from "../store.svelte";
@@ -149,6 +152,26 @@
       ? prices.find((price) => price.store === store)
       : prices[0];
     return selected?.packPrice ?? null;
+  });
+
+  const budgetBridge = $derived.by(() => {
+    const monthBudget = budgetSummary(data, app.month || data.currentMonth);
+    const row =
+      monthBudget.rows.find((entry) => normalizeText(entry.category.name) === "shopping") ??
+      monthBudget.rows.find((entry) => normalizeText(entry.category.name) === "alimentation");
+    if (!row || row.budget <= 0) return null;
+    const orderContribution = orderValidated ? 0 : order.total;
+    const projectedSpent = round2(row.spent + orderContribution);
+    const percent = Math.min(100, Math.round((projectedSpent / row.budget) * 100));
+    return {
+      categoryName: row.category.name,
+      spent: row.spent,
+      budget: row.budget,
+      projectedSpent,
+      remainingAfter: round2(row.budget - projectedSpent),
+      over: projectedSpent > row.budget,
+      percent,
+    };
   });
 
   $effect(() => {
@@ -393,13 +416,13 @@
 
   async function resetOrder(): Promise<void> {
     if (selectedOrderId !== null) return;
-    if (
-      !window.confirm(
-        "Revenir au bon calculé automatiquement ? Les lignes adaptées seront perdues."
-      )
-    ) {
-      return;
-    }
+    const confirmed = await requestConfirm({
+      title: "Réinitialiser le bon de commande ?",
+      message: "Revenir au bon calculé automatiquement ? Les lignes adaptées seront perdues.",
+      confirmLabel: "Réinitialiser",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const ok = await updateShopping(
       (next) => clearOrderOverrides(next, previewStart),
       "Bon réinitialisé."
@@ -475,13 +498,13 @@
   }
 
   async function removeOrder(entry: ShoppingOrder): Promise<void> {
-    if (
-      !window.confirm(
-        `Supprimer le bon de commande #${entry.id} du ${weekRangeLabel(entry.startDate)} ?`
-      )
-    ) {
-      return;
-    }
+    const confirmed = await requestConfirm({
+      title: `Supprimer le bon de commande #${entry.id} ?`,
+      message: `Ce bon du ${weekRangeLabel(entry.startDate)} sera supprimé définitivement.`,
+      confirmLabel: "Supprimer",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const ok = await updateShopping(
       (next) => deleteOrder(next, entry.id),
       "Bon de commande supprimé."
@@ -571,23 +594,27 @@
       rangeLabel,
     });
     const skipped = order.rows.length - pricedRows.length;
-    const transactionMessage =
-      transactions.length === 0
-        ? ""
-        : `\n${transactions.length} opération${transactions.length > 1 ? "s" : ""} de dépense ` +
-          `${transactions.length > 1 ? "seront créées" : "sera créée"} sur le compte ` +
-          `« ${account.name} » (catégorie Shopping).`;
-    const message =
-      `Valider le bon de commande #${orderId} du ${rangeLabel} ?\n\n` +
-      `${pricedRows.length} achat${pricedRows.length > 1 ? "s" : ""} ` +
-      `sera${pricedRows.length > 1 ? "ont" : ""} enregistré${pricedRows.length > 1 ? "s" : ""} ` +
-      `dans le stock sous forme d’événements.` +
-      (skipped > 0
-        ? `\n${skipped} ligne${skipped > 1 ? "s" : ""} sans prix connu ` +
-          `${skipped > 1 ? "ne seront pas réceptionnées" : "ne sera pas réceptionnée"}.`
-        : "") +
-      transactionMessage;
-    if (!window.confirm(message)) return;
+    const details = [
+      `${pricedRows.length} achat${pricedRows.length > 1 ? "s" : ""} enregistré${pricedRows.length > 1 ? "s" : ""} dans le stock.`,
+    ];
+    if (skipped > 0) {
+      details.push(
+        `${skipped} ligne${skipped > 1 ? "s" : ""} sans prix connu ${skipped > 1 ? "ne seront pas réceptionnées" : "ne sera pas réceptionnée"}.`
+      );
+    }
+    if (transactions.length > 0) {
+      details.push(
+        `${transactions.length} opération${transactions.length > 1 ? "s" : ""} de dépense sur « ${account.name} » (catégorie Shopping).`
+      );
+    }
+    const confirmed = await requestConfirm({
+      title: `Valider le bon de commande #${orderId} ?`,
+      message: `Période du ${rangeLabel} · Total estimé : ${formatMoney(order.total, 2)}.`,
+      details,
+      confirmLabel: "Valider le bon",
+      tone: "primary",
+    });
+    if (!confirmed) return;
     validating = true;
     try {
       const next = cloneShoppingState(shopping);
@@ -798,6 +825,27 @@
           <small>non comptés dans le total</small>
         </div>
       </div>
+
+      {#if budgetBridge}
+        <div class={["order-budget-bridge", budgetBridge.over && "is-over"]}>
+          <div class="order-budget-bridge-head">
+            <span>
+              Passerelle budget · <strong>{budgetBridge.categoryName}</strong>
+            </span>
+            <span class="order-budget-bridge-nums">
+              <strong>{formatMoney(budgetBridge.projectedSpent, 2)}</strong> / {formatMoney(budgetBridge.budget, 2)}
+              {#if budgetBridge.over}
+                <em class="is-negative">(dépasse de {formatMoney(Math.abs(budgetBridge.remainingAfter), 2)})</em>
+              {:else}
+                <em>(reste {formatMoney(budgetBridge.remainingAfter, 2)})</em>
+              {/if}
+            </span>
+          </div>
+          <div class="meter meter--thin" aria-hidden="true">
+            <span class={budgetBridge.over ? "is-over" : undefined} style={`width: ${budgetBridge.percent}%`}></span>
+          </div>
+        </div>
+      {/if}
     </section>
 
     {#if adding}

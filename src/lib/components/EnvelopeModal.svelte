@@ -9,7 +9,7 @@
     formatNumber,
     parseAmount,
   } from "../domain";
-  import { app, closeModal, handleMutation, showToast } from "../store.svelte";
+  import { app, closeModal, handleMutation, requestConfirm, showToast } from "../store.svelte";
   import type { Envelope, EnvelopeKind, EnvelopeSupportInput } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
@@ -158,7 +158,16 @@
 
   async function remove(): Promise<void> {
     if (!envelope || usedCount > 0) return;
-    if (!window.confirm(`Supprimer « ${envelope.name} » et ses supports ?`)) return;
+    if (
+      !(await requestConfirm({
+        title: `Supprimer « ${envelope.name} » ?`,
+        message: "L’enveloppe et tous ses supports associés seront supprimés.",
+        confirmLabel: "Supprimer",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     const ok = await handleMutation(() => api.deleteEnvelope(envelope.id));
     if (!ok) return;
     showToast(isProvision ? "Provision supprimée." : "Enveloppe supprimée.");

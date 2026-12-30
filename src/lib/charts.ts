@@ -1,4 +1,4 @@
-import { formatNumber } from "./domain";
+import { formatMoney, formatNumber, formatSignedMoney } from "./domain";
 
 export interface LineChartSeries {
   key?: string;
@@ -19,9 +19,11 @@ export interface LineChartSpec {
   yMax: number;
   yTicks: number[];
   xTicks: LineChartTick[];
+  pointLabels?: string[];
   area?: boolean;
   points?: boolean;
   endLabels?: boolean;
+  interactive?: boolean;
   left?: number;
   right?: number;
   top?: number;
@@ -151,10 +153,13 @@ export function drawLineChart(container: HTMLElement, spec: LineChartSpec): void
 
   const yMin = spec.yMin;
   const yMax = spec.yMax;
+  const ySpan = Math.max(yMax - yMin, 1);
   const x = (index: number) =>
     margin.left + (pointCount === 1 ? plotWidth / 2 : (index / (pointCount - 1)) * plotWidth);
-  const y = (value: number) => margin.top + (1 - (value - yMin) / (yMax - yMin)) * plotHeight;
+  const y = (value: number) => margin.top + (1 - (value - yMin) / ySpan) * plotHeight;
   const themeClass = spec.theme === "dark" ? "chart-svg--dark" : "chart-svg--light";
+  const activeSeries = series.find((item) => item.active) ?? series[0];
+
   const parts = [
     `<svg class="chart-svg ${themeClass}" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true" focusable="false">`,
   ];
@@ -215,6 +220,78 @@ export function drawLineChart(container: HTMLElement, spec: LineChartSpec): void
     }
   }
 
+  if (spec.interactive !== false && pointCount > 1) {
+    parts.push(
+      `<line class="chart-crosshair" x1="0" y1="${roundCoord(margin.top)}" x2="0" y2="${roundCoord(height - margin.bottom)}" visibility="hidden"></line>`,
+      `<circle class="chart-hover-point" cx="0" cy="0" r="4.8" visibility="hidden"></circle>`
+    );
+  }
+
   parts.push("</svg>");
+  if (spec.interactive !== false && pointCount > 1) {
+    parts.push(
+      `<div class="chart-tooltip${spec.theme === "dark" ? " chart-tooltip--dark" : ""}" hidden></div>`
+    );
+  }
   container.innerHTML = parts.join("");
+
+  if (spec.interactive === false || pointCount <= 1) return;
+
+  const svg = container.querySelector<SVGSVGElement>("svg");
+  const crosshair = container.querySelector<SVGLineElement>(".chart-crosshair");
+  const hoverDot = container.querySelector<SVGCircleElement>(".chart-hover-point");
+  const tooltip = container.querySelector<HTMLDivElement>(".chart-tooltip");
+  if (!svg || !crosshair || !hoverDot || !tooltip) return;
+
+  const showAtIndex = (index: number) => {
+    const clamped = Math.max(0, Math.min(pointCount - 1, index));
+    const value = activeSeries.values[clamped];
+    const previous = clamped > 0 ? activeSeries.values[clamped - 1] : null;
+    const px = x(clamped);
+    const py = y(value);
+
+    crosshair.setAttribute("x1", String(roundCoord(px)));
+    crosshair.setAttribute("x2", String(roundCoord(px)));
+    crosshair.setAttribute("visibility", "visible");
+    hoverDot.setAttribute("cx", String(roundCoord(px)));
+    hoverDot.setAttribute("cy", String(roundCoord(py)));
+    hoverDot.setAttribute("visibility", "visible");
+
+    const label =
+      spec.pointLabels?.[clamped] ??
+      spec.xTicks.find((tick) => tick.index === clamped)?.label ??
+      `Point ${clamped + 1}`;
+    const deltaHtml =
+      previous !== null
+        ? `<span class="chart-tooltip-delta">${formatSignedMoney(value - previous, 0)}</span>`
+        : "";
+    tooltip.innerHTML = `<span class="chart-tooltip-label">${escapeXml(label)}</span><strong>${escapeXml(formatMoney(value, 0))}</strong>${deltaHtml}`;
+    tooltip.hidden = false;
+
+    const tipWidth = tooltip.offsetWidth || 120;
+    const clampedLeft = Math.max(8, Math.min(width - tipWidth - 8, px - tipWidth / 2));
+    const topPos = Math.max(4, py - 54);
+    tooltip.style.left = `${roundCoord(clampedLeft)}px`;
+    tooltip.style.top = `${roundCoord(topPos)}px`;
+  };
+
+  const hideTooltip = () => {
+    crosshair.setAttribute("visibility", "hidden");
+    hoverDot.setAttribute("visibility", "hidden");
+    tooltip.hidden = true;
+  };
+
+  const handleMove = (event: PointerEvent) => {
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = ((event.clientX - rect.left) / rect.width) * width;
+    const ratio = (relX - margin.left) / plotWidth;
+    const index = Math.round(ratio * (pointCount - 1));
+    showAtIndex(index);
+  };
+
+  svg.style.cursor = "crosshair";
+  svg.addEventListener("pointermove", handleMove);
+  svg.addEventListener("pointerdown", handleMove);
+  svg.addEventListener("pointerleave", hideTooltip);
 }

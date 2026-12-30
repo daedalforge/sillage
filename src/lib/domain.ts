@@ -1607,6 +1607,13 @@ export function transactionCategory(state: AppState, transaction: Transaction): 
 
 export type ProjectionScenarioKey = "prudent" | "realiste" | "volontariste";
 
+export interface CustomProjectionInput {
+  savingsMonthly: number;
+  annualReturn: number;
+  lumpSum?: number;
+  label?: string;
+}
+
 export const PROJECTION_SCENARIOS: Array<{
   key: ProjectionScenarioKey;
   label: string;
@@ -1625,10 +1632,11 @@ export interface ProjectionMilestone {
 }
 
 export interface ProjectionResult {
-  key: ProjectionScenarioKey;
+  key: ProjectionScenarioKey | "custom";
   label: string;
   savingsMonthly: number;
   annualReturn: number;
+  lumpSum: number;
   savingsTotal: number;
   principalTotal: number;
   investmentGain: number;
@@ -1639,6 +1647,7 @@ export interface ProjectionResult {
   series: number[];
   months: string[];
   target: number;
+  targetMonthIndex: number;
   targetMilestone: ProjectionMilestone;
   creditMilestones: ProjectionMilestone[];
 }
@@ -1656,20 +1665,23 @@ function nextMilestoneTarget(current: number): number {
   return Math.round((Math.floor(current / step) + 1) * step);
 }
 
-export function getProjection(state: AppState, scenarioKey: ProjectionScenarioKey): ProjectionResult {
-  const scenario = PROJECTION_SCENARIOS.find((item) => item.key === scenarioKey) || PROJECTION_SCENARIOS[1];
-  const monthlySummary = budgetSummary(state, state.currentMonth);
-  const savingsBase = Math.max(
-    0,
-    monthlySummary.netIncome - monthlySummary.fixedTotal - monthlySummary.totalBudget
-  );
-  const savingsMonthly = round2(savingsBase * scenario.savingsFactor);
+function buildProjectionResult(
+  state: AppState,
+  key: ProjectionScenarioKey | "custom",
+  label: string,
+  savingsMonthly: number,
+  annualReturn: number,
+  lumpSum = 0
+): ProjectionResult {
+  const cleanSavings = round2(Math.max(0, savingsMonthly));
+  const cleanReturn = Math.max(-20, Math.min(30, annualReturn));
+  const cleanLump = round2(Math.max(0, lumpSum));
   const start = netWorth(state);
   const investedStart = round2(
     investmentEnvelopes(state).reduce((total, envelope) => total + envelopeValue(envelope), 0)
   );
   const otherStart = round2(start - investedStart);
-  const monthlyRate = Math.pow(1 + scenario.annualReturn / 100, 1 / 12) - 1;
+  const monthlyRate = Math.pow(1 + cleanReturn / 100, 1 / 12) - 1;
   const schedules = state.credits.map((credit) => creditSchedule(credit, 12));
   const principalByMonth = Array.from({ length: 12 }, (_, index) =>
     round2(schedules.reduce((total, schedule) => total + (schedule[index]?.principal || 0), 0))
@@ -1683,16 +1695,20 @@ export function getProjection(state: AppState, scenarioKey: ProjectionScenarioKe
   let other = otherStart;
   const series = [start];
   for (let index = 0; index < 12; index += 1) {
-    investments = investments * (1 + monthlyRate) + savingsMonthly;
+    const extra = index === 0 ? cleanLump : 0;
+    investments = (investments + extra) * (1 + monthlyRate) + cleanSavings;
     other += principalByMonth[index];
     series.push(round2(investments + other));
   }
 
   const final = round2(series[series.length - 1]);
-  const savingsTotal = round2(savingsMonthly * 12);
+  const savingsTotal = round2(cleanSavings * 12 + cleanLump);
   const target = nextMilestoneTarget(start);
   const targetIndex = series.findIndex((value) => value >= target);
-  const targetLabel = targetIndex >= 0 ? formatMonthLong(months[targetIndex]) : `après ${formatMonthLong(months[months.length - 1])}`;
+  const targetLabel =
+    targetIndex >= 0
+      ? formatMonthLong(months[targetIndex])
+      : `après ${formatMonthLong(months[months.length - 1])}`;
   const targetMilestone: ProjectionMilestone = {
     dateLabel: targetLabel,
     title: target === 0 ? "Retour à l’équilibre" : `Cap des ${formatMoney(target)}`,
@@ -1713,23 +1729,47 @@ export function getProjection(state: AppState, scenarioKey: ProjectionScenarioKe
     }));
 
   return {
-    key: scenario.key,
-    label: scenario.label,
-    savingsMonthly,
-    annualReturn: scenario.annualReturn,
+    key,
+    label,
+    savingsMonthly: cleanSavings,
+    annualReturn: cleanReturn,
+    lumpSum: cleanLump,
     savingsTotal,
     principalTotal,
     investmentGain: round2(final - start - savingsTotal - principalTotal),
     start,
     final,
     delta: round2(final - start),
-    percent: start !== 0 ? round2((final - start) / start * 100) : 0,
+    percent: start !== 0 ? round2(((final - start) / start) * 100) : 0,
     series,
     months,
     target,
+    targetMonthIndex: targetIndex,
     targetMilestone,
     creditMilestones,
   };
+}
+
+export function getProjection(state: AppState, scenarioKey: ProjectionScenarioKey): ProjectionResult {
+  const scenario = PROJECTION_SCENARIOS.find((item) => item.key === scenarioKey) || PROJECTION_SCENARIOS[1];
+  const monthlySummary = budgetSummary(state, state.currentMonth);
+  const savingsBase = Math.max(
+    0,
+    monthlySummary.netIncome - monthlySummary.fixedTotal - monthlySummary.totalBudget
+  );
+  const savingsMonthly = round2(savingsBase * scenario.savingsFactor);
+  return buildProjectionResult(state, scenario.key, scenario.label, savingsMonthly, scenario.annualReturn, 0);
+}
+
+export function simulateProjection(state: AppState, input: CustomProjectionInput): ProjectionResult {
+  return buildProjectionResult(
+    state,
+    "custom",
+    input.label ?? "Personnalisé",
+    input.savingsMonthly,
+    input.annualReturn,
+    input.lumpSum ?? 0
+  );
 }
 
 export function projectionXAxis(months: string[]): Array<{ index: number; label: string }> {

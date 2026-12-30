@@ -9,7 +9,7 @@
     formatNumber,
     parseAmount,
   } from "../domain";
-  import { app, closeModal, handleMutation, showToast } from "../store.svelte";
+  import { app, closeModal, handleMutation, requestConfirm, showToast } from "../store.svelte";
   import type { Account, AccountKind } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
@@ -86,7 +86,16 @@
 
   async function remove(): Promise<void> {
     if (!account || usedCount > 0) return;
-    if (!window.confirm(`Supprimer « ${account.name} » ?`)) return;
+    if (
+      !(await requestConfirm({
+        title: `Supprimer « ${account.name} » ?`,
+        message: "Ce compte sera supprimé définitivement.",
+        confirmLabel: "Supprimer",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     const ok = await handleMutation(() => api.deleteAccount(account.id));
     if (!ok) return;
     showToast("Compte supprimé.");

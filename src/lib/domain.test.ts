@@ -22,6 +22,7 @@ import {
   formatPreciseMoney,
   formatSignedMoney,
   getProjection,
+  simulateProjection,
   investmentEnvelopes,
   isDefaultCashAccount,
   isRecurringTransaction,
@@ -1635,6 +1636,16 @@ describe("projection", () => {
     const summary = budgetSummary(state, "2026-12");
     expect(summary.netIncome).toBe(800);
     expect(getProjection(state, "realiste").savingsMonthly).toBe(450);
+  });
+
+  it("simule une projection personnalisée avec épargne, rendement et apport", () => {
+    const state = demoState();
+    const base = simulateProjection(state, { savingsMonthly: 300, annualReturn: 4, lumpSum: 0 });
+    const boosted = simulateProjection(state, { savingsMonthly: 500, annualReturn: 6, lumpSum: 2000 });
+    expect(base.series).toHaveLength(13);
+    expect(boosted.final).toBeGreaterThan(base.final + 4000);
+    expect(boosted.lumpSum).toBe(2000);
+    expect(boosted.savingsTotal).toBe(8000);
   });
 });
 

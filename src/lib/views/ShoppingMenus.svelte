@@ -35,7 +35,7 @@
     weekShift,
     weekStartOf,
   } from "../shopping";
-  import { app, openModal, showToast, updateShopping } from "../store.svelte";
+  import { app, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
   import type { MenuMeal, MenuSlot, ShoppingState } from "../types";
 
   let {
@@ -156,9 +156,13 @@
     const shortageCount = planMenuDayConsumption(shopping, weekStart, todayIndex).shortages.length;
     const allowMissing =
       shortageCount > 0 &&
-      window.confirm(
-        "Certains ingrédients manquent en stock. Valider la journée en déduisant uniquement le stock disponible ?"
-      );
+      (await requestConfirm({
+        title: "Ingrédients manquants en stock",
+        message:
+          "Certains ingrédients manquent en stock. Valider la journée en déduisant uniquement le stock disponible ?",
+        confirmLabel: "Valider quand même",
+        tone: "primary",
+      }));
     if (shortageCount > 0 && !allowMissing) return;
 
     let failure = "";

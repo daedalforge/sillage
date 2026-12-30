@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
-  import { app, closeModal, handleMutation, showToast } from "../store.svelte";
+  import { app, closeModal, handleMutation, requestConfirm, showToast } from "../store.svelte";
   import type { Category, CategoryKind } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
@@ -84,7 +84,16 @@
             usedCount > 1 ? "opérations" : "opération"
           } vers « ${reassignTarget?.name} » ? Les budgets seront également repris.`
         : `Supprimer la catégorie « ${category.name} » ?`;
-    if (!window.confirm(message)) return;
+    if (
+      !(await requestConfirm({
+        title: `Supprimer « ${category.name} » ?`,
+        message,
+        confirmLabel: "Supprimer",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     const ok = await handleMutation(() =>
       api.deleteCategory({
         id: category.id,

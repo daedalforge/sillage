@@ -9,7 +9,7 @@
     purchaseStock,
     wasteStockLot,
   } from "../shopping";
-  import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
+  import { app, closeModal, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
 
   let {
@@ -197,9 +197,12 @@
   async function waste(): Promise<void> {
     if (!lot) return;
     if (
-      !window.confirm(
-        `Jeter tout le stock restant du lot de ${product?.name ?? "ce produit"} acheté chez ${lot.store} ? Cette sortie sera tracée dans le journal.`
-      )
+      !(await requestConfirm({
+        title: `Jeter le lot de ${product?.name ?? "ce produit"} ?`,
+        message: `Tout le stock restant acheté chez ${lot.store} sera sorti et tracé dans le journal.`,
+        confirmLabel: "Jeter le lot",
+        tone: "danger",
+      }))
     ) {
       return;
     }

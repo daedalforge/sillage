@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { Download, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Upload } from "@lucide/svelte";
+  import { Download, Moon, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Sun, Upload } from "@lucide/svelte";
   import { api } from "../api";
   import {
     budgetSummary,
@@ -15,6 +15,8 @@
     handleMutation,
     installUpdate,
     openUpdateRelease,
+    requestConfirm,
+    setTheme,
     showError,
     showToast,
   } from "../store.svelte";
@@ -139,9 +141,13 @@
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
-    const confirmed = window.confirm(
-      `Restaurer la sauvegarde « ${file.name} » ? Une copie de sécurité de vos données actuelles sera créée automatiquement avant le remplacement.`
-    );
+    const confirmed = await requestConfirm({
+      title: `Restaurer « ${file.name} » ?`,
+      message:
+        "Une copie de sécurité de vos données actuelles sera créée automatiquement avant le remplacement.",
+      confirmLabel: "Restaurer la sauvegarde",
+      tone: "danger",
+    });
     if (!confirmed) return;
 
     app.saving = true;
@@ -178,10 +184,15 @@
 
   async function reset(mode: "demo" | "blank"): Promise<void> {
     const isDemo = mode === "demo";
-    const message = isDemo
-      ? "Recharger les données de démonstration ? Toutes vos données actuelles seront remplacées."
-      : "Repartir de zéro ? Tous les comptes, crédits, placements et opérations seront supprimés. Les catégories par défaut seront recréées.";
-    if (!window.confirm(message)) return;
+    const confirmed = await requestConfirm({
+      title: isDemo ? "Recharger les données de démonstration ?" : "Repartir de zéro ?",
+      message: isDemo
+        ? "Toutes vos données actuelles seront remplacées par le jeu de démonstration."
+        : "Tous les comptes, crédits, placements et opérations seront supprimés. Les catégories par défaut seront recréées.",
+      confirmLabel: isDemo ? "Recharger" : "Tout effacer",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     app.saving = true;
     try {
       const next = await api.resetData({ mode });
@@ -222,6 +233,32 @@
               <input type="text" bind:value={profileName} maxlength="60" />
             </label>
             <button class="btn btn--dark btn--sm" type="button" disabled={app.saving} onclick={() => void saveProfile()}>Enregistrer</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-copy">
+            <strong>Apparence</strong>
+            <span>Choisissez entre le papier pointillé clair et le thème sombre Carnet de nuit.</span>
+          </div>
+          <div class="segmented-control" role="group" aria-label="Thème de l’application">
+            <button
+              class={`segmented-button${app.theme === "light" ? " is-active" : ""}`}
+              type="button"
+              aria-pressed={app.theme === "light"}
+              onclick={() => setTheme("light")}
+            >
+              <Sun size={14} strokeWidth={1.8} aria-hidden="true" />
+              Papier clair
+            </button>
+            <button
+              class={`segmented-button${app.theme === "dark" ? " is-active" : ""}`}
+              type="button"
+              aria-pressed={app.theme === "dark"}
+              onclick={() => setTheme("dark")}
+            >
+              <Moon size={14} strokeWidth={1.8} aria-hidden="true" />
+              Carnet de nuit
+            </button>
           </div>
         </div>
       </article>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import CommandPalette from "./lib/components/CommandPalette.svelte";
+  import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import Toast from "./lib/components/Toast.svelte";
   import Topbar from "./lib/components/Topbar.svelte";
@@ -72,7 +74,7 @@
     <button class="btn btn--primary" type="button" onclick={() => void retryLoad()}>Réessayer</button>
   </div>
 {:else if app.data}
-  <div class="app-shell">
+  <div class={["app-shell", app.sidebarCollapsed && "is-sidebar-collapsed"]}>
     <Sidebar />
     <div class="main-shell">
       <Topbar />
@@ -162,5 +164,7 @@
       orderId={app.modal.orderId ?? null}
     />
   {/if}
+  <CommandPalette />
+  <ConfirmDialog />
   <Toast />
 {/if}

@@ -23,7 +23,7 @@
     wasteStockLot,
     zeroStock,
   } from "../shopping";
-  import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
+  import { app, closeModal, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
 
   let { productId }: { productId: number } = $props();
@@ -88,9 +88,12 @@
   async function setZero(): Promise<void> {
     if (!product) return;
     if (
-      !window.confirm(
-        `Mettre tout le stock de ${product.name} à zéro ? Un événement tracé sera créé.`
-      )
+      !(await requestConfirm({
+        title: `Mettre le stock de ${product.name} à zéro ?`,
+        message: "Un événement tracé sera ajouté dans le journal de stock.",
+        confirmLabel: "Mettre à zéro",
+        tone: "danger",
+      }))
     ) {
       return;
     }
@@ -110,9 +113,12 @@
   async function waste(lotId: number): Promise<void> {
     if (!product) return;
     if (
-      !window.confirm(
-        `Jeter tout le stock restant du lot de ${product.name} ? Cette sortie sera tracée dans le journal.`
-      )
+      !(await requestConfirm({
+        title: `Jeter le lot de ${product.name} ?`,
+        message: "Tout le stock restant de ce lot sera sorti et tracé dans le journal.",
+        confirmLabel: "Jeter le lot",
+        tone: "danger",
+      }))
     ) {
       return;
     }

@@ -3,7 +3,7 @@
   import { Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import { addMonthsIso, formatNumber, parseAmount } from "../domain";
-  import { app, closeModal, handleMutation, showToast } from "../store.svelte";
+  import { app, closeModal, handleMutation, requestConfirm, showToast } from "../store.svelte";
   import type { Credit } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
@@ -81,7 +81,16 @@
 
   async function remove(): Promise<void> {
     if (!credit || usedCount > 0) return;
-    if (!window.confirm(`Supprimer « ${credit.name} » ?`)) return;
+    if (
+      !(await requestConfirm({
+        title: `Supprimer « ${credit.name} » ?`,
+        message: "Ce crédit sera retiré définitivement.",
+        confirmLabel: "Supprimer",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     const ok = await handleMutation(() => api.deleteCredit(credit.id));
     if (!ok) return;
     showToast("Crédit supprimé.");

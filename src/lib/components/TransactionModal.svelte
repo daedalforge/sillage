@@ -16,7 +16,7 @@
     recurrencePresetFromTransaction,
   } from "../domain";
   import type { LabelSuggestion } from "../domain";
-  import { app, closeModal, handleMutation, navigate, openModal, showToast } from "../store.svelte";
+  import { app, closeModal, handleMutation, navigate, openModal, requestConfirm, showToast } from "../store.svelte";
   import type {
     Transaction,
     TransactionInput,
@@ -253,7 +253,13 @@
 
   async function remove(): Promise<void> {
     if (!transaction) return;
-    if (!window.confirm(`Supprimer l’opération « ${transaction.label} » ?`)) return;
+    const confirmed = await requestConfirm({
+      title: `Supprimer « ${transaction.label} » ?`,
+      message: "Cette opération sera retirée du journal et le solde du compte sera mis à jour.",
+      confirmLabel: "Supprimer",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const ok = await handleMutation(() => api.deleteTransaction(transaction.id));
     if (!ok) return;
     showToast("Opération supprimée.");

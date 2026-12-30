@@ -230,9 +230,8 @@
     </section>
 
     <section class="panel shop-method" aria-labelledby="shopping-method-title">
-      <p class="eyebrow">Le calcul</p>
-      <h2 class="shop-panel-title" id="shopping-method-title">Le besoin du mois</h2>
-      <p class="shop-method-formula">Besoin = max(0, ingrédients des repas prévus − stock), arrondi au dixième supérieur</p>
+      <p class="eyebrow">Fonctionnement</p>
+      <h2 class="shop-panel-title" id="shopping-method-title">Comment Sillage calcule vos besoins</h2>
       <ul class="shop-method-list">
         <li>
           <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -247,6 +246,10 @@
           <span>Les besoins viennent uniquement des recettes des repas prévus dans les menus.</span>
         </li>
       </ul>
+      <details class="shop-method-details">
+        <summary>Voir la formule de calcul</summary>
+        <p class="shop-method-formula">Besoin = max(0, ingrédients des repas prévus − stock), arrondi au dixième supérieur</p>
+      </details>
     </section>
   </div>
 </div>

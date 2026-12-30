@@ -39,6 +39,7 @@
     yMax: axis.max,
     yTicks: axis.ticks,
     xTicks: snapshotXAxis(snapshots.map((snapshot) => snapshot.month)),
+    pointLabels: snapshots.map((snapshot) => formatMonthLong(snapshot.month)),
     area: true,
     left: 42,
     right: 12,

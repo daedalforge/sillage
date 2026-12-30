@@ -10,7 +10,7 @@
     stockEventKindLabel,
     undoStockEvent,
   } from "../shopping";
-  import { app, showToast, updateShopping } from "../store.svelte";
+  import { app, requestConfirm, showToast, updateShopping } from "../store.svelte";
   import type { ShoppingState, StockEvent, StockEventItem } from "../types";
 
   let { shopping }: { shopping: ShoppingState } = $props();
@@ -73,9 +73,12 @@
   async function undo(event: StockEvent): Promise<void> {
     if (!canUndo(event)) return;
     if (
-      !window.confirm(
-        `Annuler « ${eventTitle(event)} » ? Une écriture de compensation sera ajoutée au journal.`
-      )
+      !(await requestConfirm({
+        title: `Annuler « ${eventTitle(event)} » ?`,
+        message: "Une écriture de compensation sera ajoutée au journal de stock.",
+        confirmLabel: "Annuler l’événement",
+        tone: "danger",
+      }))
     ) {
       return;
     }

@@ -4,7 +4,7 @@
   import { api } from "../api";
   import { formatNumber } from "../domain";
   import { productHasStockHistory, shoppingCategoryLabel } from "../shopping";
-  import { app, closeModal, errorMessage, showToast, updateShopping } from "../store.svelte";
+  import { app, closeModal, errorMessage, requestConfirm, showToast, updateShopping } from "../store.svelte";
   import type { NutritionEntry, ShoppingCategory } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
@@ -196,7 +196,16 @@
         "Ce produit possède des lots ou un historique de stock : il ne peut plus être supprimé.";
       return;
     }
-    if (!window.confirm(`Supprimer « ${product.name} » ?`)) return;
+    if (
+      !(await requestConfirm({
+        title: `Supprimer « ${product.name} » ?`,
+        message: "Ce produit sera retiré de votre catalogue.",
+        confirmLabel: "Supprimer",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     const ok = await updateShopping((next) => {
       next.products = next.products.filter((item) => item.id !== product.id);
       next.planOverrides = next.planOverrides.filter(

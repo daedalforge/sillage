@@ -3,11 +3,14 @@
     ArrowDownRight,
     ArrowRight,
     ArrowUpRight,
+    Check,
     CircleCheck,
     Info,
     Repeat2,
+    ShoppingBasket,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
+  import { api } from "../api";
   import Chart from "../components/Chart.svelte";
   import { makeAxis, type LineChartSpec } from "../charts";
   import {
@@ -24,6 +27,7 @@
     formatSignedMoney,
     monthTransactions,
     netWorth,
+    pendingRecurrences,
     plural,
     previousSnapshot,
     snapshotSeries,
@@ -33,16 +37,22 @@
     treasurySummary,
     upcomingRecurring,
   } from "../domain";
-  import { app, navigate } from "../store.svelte";
+  import { emptyShoppingState, getPlanSummary } from "../shopping";
+  import { app, handleMutation, navigate, showToast } from "../store.svelte";
+
+  type HistoryRange = "6M" | "1Y" | "ALL";
 
   const data = $derived(app.data!);
+  let historyRange = $state<HistoryRange>("1Y");
+
   const totals = $derived(assetsAndLiabilities(data));
   const treasury = $derived(treasurySummary(data));
   const currentWorth = $derived(netWorth(data));
   const previous = $derived(previousSnapshot(data));
   const change = $derived(currentNetWorthChange(data));
   const changePercent = $derived(previous && previous.value !== 0 ? (change / previous.value) * 100 : null);
-  const snapshots = $derived(snapshotSeries(data, 12));
+  const historyLimit = $derived(historyRange === "6M" ? 6 : historyRange === "1Y" ? 12 : 120);
+  const snapshots = $derived(snapshotSeries(data, historyLimit));
   const hasHistory = $derived(snapshots.length > 1);
   const netWorthAxis = $derived(makeAxis(snapshots.map((snapshot) => snapshot.value), 4));
   const netWorthChart: LineChartSpec = $derived.by(() => ({
@@ -52,6 +62,7 @@
     yMax: netWorthAxis.max,
     yTicks: netWorthAxis.ticks,
     xTicks: snapshotXAxis(snapshots.map((snapshot) => snapshot.month)),
+    pointLabels: snapshots.map((snapshot) => formatMonthLong(snapshot.month)),
     area: true,
     left: 42,
     right: 12,
@@ -64,6 +75,14 @@
       return `Il reste ${budget.daysLeft} ${plural(budget.daysLeft, "jour", "jours")}.`;
     }
     return app.month < data.currentMonth ? "Mois clôturé." : "Mois à venir.";
+  });
+  const monthPacing = $derived.by(() => {
+    if (app.month !== data.currentMonth) return null;
+    const [year, monthNum] = app.month.split("-").map(Number);
+    const totalDays = new Date(year, monthNum, 0).getDate();
+    const todayDay = Math.min(totalDays, Math.max(1, Number(data.today.slice(8, 10)) || 1));
+    const percent = Math.round((todayDay / Math.max(totalDays, 1)) * 100);
+    return { day: todayDay, totalDays, percent };
   });
   const monthName = $derived(formatMonthLong(app.month).split(" ")[0] || "");
   const monthTitle = $derived(`Budget variable de ${monthName.toLowerCase()} ${app.month.slice(0, 4)}`);
@@ -90,11 +109,69 @@
   const recentOperations = $derived(monthTransactions(data, app.month).slice(0, 6));
   const movableCount = $derived(monthTransactions(data, app.month).length);
   const upcoming = $derived(upcomingRecurring(data, 14).slice(0, 4));
+  const pending = $derived(pendingRecurrences(data));
   const dueCount = $derived(dueRecurrenceCount(data));
   const monthLabelLower = $derived(formatMonthLong(app.month).toLowerCase());
+
+  const shopping = $derived(data.shopping ?? emptyShoppingState());
+  const shoppingPlan = $derived(getPlanSummary(shopping, app.month));
+
+  async function confirmFirstDue(): Promise<void> {
+    const first = pending[0];
+    if (!first) return;
+    const ok = await handleMutation(() => api.postRecurrence(first.recurrence.id));
+    if (ok) showToast(`Échéance « ${first.recurrence.label} » enregistrée.`);
+  }
+
+  async function confirmAllDue(): Promise<void> {
+    if (dueCount === 0) return;
+    const count = dueCount;
+    const ok = await handleMutation(() => api.postDueRecurrences());
+    if (ok) {
+      showToast(`${count} ${plural(count, "échéance enregistrée", "échéances enregistrées")}.`);
+    }
+  }
 </script>
 
 <section class="view is-active" data-view-panel="dashboard">
+  {#if dueCount > 0}
+    <aside class="panel action-inbox" aria-label="Actions prioritaires du jour">
+      <div class="action-inbox-copy">
+        <span class="action-inbox-badge" aria-hidden="true">{dueCount}</span>
+        <div>
+          <strong>
+            À traiter aujourd’hui : {dueCount} {plural(dueCount, "échéance en attente", "échéances en attente")}
+          </strong>
+          <span>
+            {pending.slice(0, 3).map((item) => item.recurrence.label).join(" · ")}
+            {#if pending.length > 3} et {pending.length - 3} autres{/if}
+          </span>
+        </div>
+      </div>
+      <div class="action-inbox-buttons">
+        {#if pending[0]}
+          <button
+            class="btn btn--outline btn--sm"
+            type="button"
+            disabled={app.saving}
+            onclick={() => void confirmFirstDue()}
+          >
+            Confirmer « {pending[0].recurrence.label} »
+          </button>
+        {/if}
+        <button
+          class="btn btn--primary btn--sm"
+          type="button"
+          disabled={app.saving}
+          onclick={() => void confirmAllDue()}
+        >
+          <Check size={14} strokeWidth={2} aria-hidden="true" />
+          Tout confirmer
+        </button>
+      </div>
+    </aside>
+  {/if}
+
   <div class="overview-grid">
     <article class="panel panel--dark networth-card">
       <div class="card-head">
@@ -102,7 +179,27 @@
           <p class="eyebrow eyebrow--light">Patrimoine net</p>
           <p class="hero-figure">{formatMoney(currentWorth)}</p>
         </div>
-        <span class="hero-period">{hasHistory ? "12 mois" : "Historique"}</span>
+        {#if hasHistory}
+          <div class="hero-range-switch" role="group" aria-label="Période de la courbe">
+            <button
+              class={["hero-range-btn", historyRange === "6M" && "is-active"]}
+              type="button"
+              onclick={() => (historyRange = "6M")}
+            >6M</button>
+            <button
+              class={["hero-range-btn", historyRange === "1Y" && "is-active"]}
+              type="button"
+              onclick={() => (historyRange = "1Y")}
+            >1A</button>
+            <button
+              class={["hero-range-btn", historyRange === "ALL" && "is-active"]}
+              type="button"
+              onclick={() => (historyRange = "ALL")}
+            >Max</button>
+          </div>
+        {:else}
+          <span class="hero-period">Historique</span>
+        {/if}
       </div>
       {#if previous}
         <p class="hero-change">
@@ -172,15 +269,41 @@
           {formatMoney(budget.totalSpent)} dépensés sur {formatMoney(budget.totalBudget)} de budget
           variable. Reste à vivre : {formatMoney(budget.disposable)}. {periodNote}
         </p>
-        <div class="meter meter--budget" role="progressbar" aria-label="Budget consommé" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, Math.round(budget.percent))}>
-          <span class={budget.remaining < 0 ? "is-over" : undefined} style={`width: ${Math.min(100, budget.percent)}%`}></span>
+
+        <div class="pacing-meter-wrap">
+          <div class="meter meter--budget" role="progressbar" aria-label="Budget consommé" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, Math.round(budget.percent))}>
+            <span class={budget.remaining < 0 ? "is-over" : undefined} style={`width: ${Math.min(100, budget.percent)}%`}></span>
+          </div>
+          {#if monthPacing}
+            <div
+              class="pacing-marker"
+              style={`left: ${monthPacing.percent}%`}
+              title={`Repère calendrier : jour ${monthPacing.day} sur ${monthPacing.totalDays} (${monthPacing.percent} % du mois écoulé)`}
+            >
+              <span class="pacing-badge">J{monthPacing.day}</span>
+            </div>
+          {/if}
         </div>
+        {#if monthPacing}
+          <p class="pacing-caption">
+            {#if budget.percent <= monthPacing.percent + 2}
+              <span class="is-positive">Rythme sain</span> · {Math.round(budget.percent)} % consommés pour {monthPacing.percent} % du mois écoulé.
+            {:else}
+              <span class="hint--warn">Rythme soutenu</span> · {Math.round(budget.percent)} % consommés à {monthPacing.percent} % du mois.
+            {/if}
+          </p>
+        {/if}
+
         <div class="glance-list">
           {#if glanceRows.length === 0}
             <p class="empty-inline">Aucune dépense variable enregistrée sur ce mois.</p>
           {:else}
             {#each glanceRows as row (row.category.id)}
-              <div class={["glance-row", row.over && "is-over"]}>
+              <button
+                type="button"
+                class={["glance-row glance-row--interactive", row.over && "is-over"]}
+                onclick={() => navigate("budgets")}
+              >
                 <div class="glance-row-head">
                   <span class="category-inline"><i class="cat-dot" style={`--cat:${row.category.color}`}></i>{row.category.name}</span>
                   <span class="glance-value">{formatMoney(row.spent)} / {formatMoney(row.budget)}</span>
@@ -188,7 +311,7 @@
                 <div class="meter meter--thin">
                   <span class={row.over ? "is-over" : undefined} style={`width: ${Math.min(100, row.percent)}%`}></span>
                 </div>
-              </div>
+              </button>
             {/each}
           {/if}
         </div>
@@ -294,52 +417,79 @@
       </div>
     </article>
 
-    <div class="panel upcoming-card">
-      <header class="section-head">
-        <div>
-          <h2 class="section-title">À venir</h2>
-          <p class="section-sub">Prochains 14 jours</p>
-        </div>
-      </header>
-      {#if upcoming.length === 0}
-        <div class="upcoming-empty">
-          <span class="empty-icon"><Repeat2 size={17} strokeWidth={1.75} aria-hidden="true" /></span>
-          <strong>Aucune échéance dans les 14 prochains jours</strong>
+    <div class="stack">
+      <div class="panel upcoming-card">
+        <header class="section-head">
+          <div>
+            <h2 class="section-title">À venir</h2>
+            <p class="section-sub">Prochains 14 jours</p>
+          </div>
+        </header>
+        {#if upcoming.length === 0}
+          <div class="upcoming-empty">
+            <span class="empty-icon"><Repeat2 size={17} strokeWidth={1.75} aria-hidden="true" /></span>
+            <strong>Aucune échéance dans les 14 prochains jours</strong>
+            <span>
+              {#if dueCount > 0}
+                Des échéances sont en attente de confirmation.
+              {:else}
+                Les récurrences actives apparaîtront ici.
+              {/if}
+            </span>
+          </div>
+        {:else}
+          <div class="upcoming-list">
+            {#each upcoming as item (item.recurrence.id)}
+              {const chip = $derived(formatDateChip(item.date))}
+              <div class="upcoming-item">
+                <div class="date-chip"><strong>{chip.day}</strong><span>{chip.month}</span></div>
+                <div class="upcoming-copy"><strong>{item.label}</strong><span>{item.category}</span></div>
+                <span class={`amount${item.kind === "transfer" ? " amount--transfer" : item.kind === "income" ? " amount--income" : ""}`}>
+                  {formatMoney(item.amount, 2)}
+                </span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        <div class="upcoming-note">
+          <Repeat2 size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>
             {#if dueCount > 0}
-              Des échéances sont en attente de confirmation.
+              {dueCount} {plural(dueCount, "échéance est à enregistrer", "échéances sont à enregistrer")}.
             {:else}
-              Les récurrences actives apparaîtront ici.
+              Les échéances viennent des récurrences actives.
             {/if}
           </span>
+          <button class="link-button" type="button" onclick={() => navigate("recurrences")}>
+            Gérer les récurrences
+          </button>
         </div>
-      {:else}
-        <div class="upcoming-list">
-          {#each upcoming as item (item.recurrence.id)}
-            {const chip = $derived(formatDateChip(item.date))}
-            <div class="upcoming-item">
-              <div class="date-chip"><strong>{chip.day}</strong><span>{chip.month}</span></div>
-              <div class="upcoming-copy"><strong>{item.label}</strong><span>{item.category}</span></div>
-              <span class={`amount${item.kind === "transfer" ? " amount--transfer" : item.kind === "income" ? " amount--income" : ""}`}>
-                {formatMoney(item.amount, 2)}
-              </span>
-            </div>
-          {/each}
-        </div>
-      {/if}
-      <div class="upcoming-note">
-        <Repeat2 size={14} strokeWidth={1.75} aria-hidden="true" />
-        <span>
-          {#if dueCount > 0}
-            {dueCount} {plural(dueCount, "échéance est à enregistrer", "échéances sont à enregistrer")}.
-          {:else}
-            Les échéances viennent des récurrences actives.
-          {/if}
-        </span>
-        <button class="link-button" type="button" onclick={() => navigate("recurrences")}>
-          Gérer les récurrences
-        </button>
       </div>
+
+      {#if shopping.products.length > 0}
+        <article class="panel shopping-bridge-card">
+          <div class="shopping-bridge-head">
+            <span class="shopping-bridge-icon" aria-hidden="true">
+              <ShoppingBasket size={16} strokeWidth={1.8} />
+            </span>
+            <div>
+              <p class="eyebrow">Passerelle Courses</p>
+              <h2 class="section-title">
+                {shoppingPlan.rows.length > 0
+                  ? `${shoppingPlan.rows.length} ${plural(shoppingPlan.rows.length, "produit à prévoir", "produits à prévoir")}`
+                  : "Stock à jour"}
+              </h2>
+            </div>
+            <strong class="shopping-bridge-total">{formatMoney(shoppingPlan.total, 2)}</strong>
+          </div>
+          <div class="card-foot">
+            <span class="hint">Budget courses : {formatMoney(shoppingPlan.budget, 2)}</span>
+            <button class="text-link" type="button" onclick={() => navigate("shopping")}>
+              Ouvrir Courses <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </div>
+        </article>
+      {/if}
     </div>
   </div>
 </section>

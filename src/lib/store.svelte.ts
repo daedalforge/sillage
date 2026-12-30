@@ -1,11 +1,12 @@
 import { api } from "./api";
-import { VIEW_META } from "./navigation";
+import { VIEW_META, workspaceOf, type WorkspaceId } from "./navigation";
 import { cloneShoppingState, emptyShoppingState } from "./shopping";
 import type { AppState, ModalState, ShoppingState, ViewId } from "./types";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 
 export type UpdateStatus = "idle" | "checking" | "available" | "up-to-date" | "error";
+export type ThemeMode = "light" | "dark";
 
 export interface AvailableUpdate {
   version: string;
@@ -13,15 +14,36 @@ export interface AvailableUpdate {
   url: string;
 }
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
+export interface ConfirmDialogOptions {
+  title: string;
+  message: string;
+  details?: string[];
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: "primary" | "danger";
+}
+
 export interface AppStore {
   data: AppState | null;
   loading: boolean;
   error: string | null;
   view: ViewId;
+  lastFinanceView: ViewId;
+  lastShoppingView: ViewId;
   month: string;
   modal: ModalState | null;
+  paletteOpen: boolean;
+  confirmDialog: ConfirmDialogOptions | null;
   toast: string;
+  toastAction: ToastAction | null;
   saving: boolean;
+  theme: ThemeMode;
+  sidebarCollapsed: boolean;
   version: string;
   canSelfUpdate: boolean;
   update: AvailableUpdate | null;
@@ -34,16 +56,49 @@ export interface AppStore {
 }
 
 const DISMISSED_UPDATE_KEY = "sillage.dismissedUpdateVersion";
+const THEME_KEY = "sillage.theme";
+const SIDEBAR_KEY = "sillage.sidebarCollapsed";
+
+function readStoredTheme(): ThemeMode {
+  try {
+    const stored = window.localStorage.getItem(THEME_KEY);
+    if (stored === "dark" || stored === "light") return stored;
+  } catch {
+    // Fallback to light theme when storage is unavailable.
+  }
+  return "light";
+}
+
+function readStoredSidebar(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function applyThemeDocument(theme: ThemeMode): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+}
 
 export const app = $state<AppStore>({
   data: null,
   loading: true,
   error: null,
   view: "dashboard",
+  lastFinanceView: "dashboard",
+  lastShoppingView: "shopping",
   month: "",
   modal: null,
+  paletteOpen: false,
+  confirmDialog: null,
   toast: "",
+  toastAction: null,
   saving: false,
+  theme: "light",
+  sidebarCollapsed: false,
   version: "",
   canSelfUpdate: false,
   update: null,
@@ -56,8 +111,8 @@ export const app = $state<AppStore>({
 });
 
 let pendingUpdate: Update | null = null;
-
 let toastTimer: number | undefined;
+let confirmResolver: ((accepted: boolean) => void) | null = null;
 
 export function errorMessage(error: unknown): string {
   if (typeof error === "string") return error;
@@ -65,16 +120,31 @@ export function errorMessage(error: unknown): string {
   return "Une erreur inattendue est survenue.";
 }
 
-export function showToast(message: string, duration = 3600): void {
+export function showToast(
+  message: string,
+  duration = 3600,
+  action: ToastAction | null = null
+): void {
   app.toast = message;
+  app.toastAction = action;
   if (toastTimer) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     app.toast = "";
+    app.toastAction = null;
   }, duration);
+}
+
+export function showToastWithUndo(
+  message: string,
+  onUndo: () => void | Promise<void>,
+  duration = 5500
+): void {
+  showToast(message, duration, { label: "Annuler", onClick: onUndo });
 }
 
 export function clearToast(): void {
   app.toast = "";
+  app.toastAction = null;
   if (toastTimer) window.clearTimeout(toastTimer);
 }
 
@@ -83,6 +153,7 @@ export function showError(error: unknown): void {
 }
 
 export function openModal(modal: ModalState): void {
+  app.paletteOpen = false;
   app.modal = modal;
 }
 
@@ -90,7 +161,63 @@ export function closeModal(): void {
   app.modal = null;
 }
 
+export function openPalette(): void {
+  app.paletteOpen = true;
+}
+
+export function closePalette(): void {
+  app.paletteOpen = false;
+}
+
+export function togglePalette(): void {
+  app.paletteOpen = !app.paletteOpen;
+}
+
+export function requestConfirm(options: ConfirmDialogOptions): Promise<boolean> {
+  if (confirmResolver) {
+    confirmResolver(false);
+    confirmResolver = null;
+  }
+  app.confirmDialog = options;
+  return new Promise<boolean>((resolve) => {
+    confirmResolver = resolve;
+  });
+}
+
+export function resolveConfirm(accepted: boolean): void {
+  const resolver = confirmResolver;
+  confirmResolver = null;
+  app.confirmDialog = null;
+  if (resolver) resolver(accepted);
+}
+
+export function setTheme(theme: ThemeMode): void {
+  app.theme = theme;
+  applyThemeDocument(theme);
+  try {
+    window.localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Theme still applies for the active session.
+  }
+}
+
+export function toggleTheme(): void {
+  setTheme(app.theme === "light" ? "dark" : "light");
+}
+
+export function toggleSidebar(): void {
+  app.sidebarCollapsed = !app.sidebarCollapsed;
+  try {
+    window.localStorage.setItem(SIDEBAR_KEY, app.sidebarCollapsed ? "1" : "0");
+  } catch {
+    // Preference still applies for the active session.
+  }
+}
+
 export async function loadApp(): Promise<void> {
+  app.theme = readStoredTheme();
+  app.sidebarCollapsed = readStoredSidebar();
+  applyThemeDocument(app.theme);
   app.loading = true;
   app.error = null;
   try {
@@ -201,8 +328,22 @@ export async function openUpdateRelease(): Promise<void> {
 export function navigate(view: ViewId): void {
   if (!VIEW_META[view]) return;
   app.view = view;
+  if (workspaceOf(view) === "shopping") {
+    app.lastShoppingView = view;
+  } else {
+    app.lastFinanceView = view;
+  }
   app.modal = null;
+  app.paletteOpen = false;
   window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+export function switchWorkspace(workspace: WorkspaceId): void {
+  if (workspace === "shopping") {
+    navigate(app.lastShoppingView || "shopping");
+  } else {
+    navigate(app.lastFinanceView || "dashboard");
+  }
 }
 
 export function setMonth(month: string): void {
