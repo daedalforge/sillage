@@ -8,6 +8,7 @@
     TriangleExclamationPoint,
   } from "@lucide/svelte";
   import { api } from "../api";
+  import NutritionRings from "../components/NutritionRings.svelte";
   import {
     addDaysIso,
     budgetSummary,
@@ -19,6 +20,7 @@
     plural,
     treasurySummary,
   } from "../domain";
+  import { menuDayNutrition } from "../nutrition";
   import {
     emptyShoppingState,
     getMenuSummary,
@@ -26,6 +28,7 @@
     mealLabelOf,
     menuPeopleOf,
     menuSlotFor,
+    personNutritionGoals,
     productById,
     slotHasContent,
     slotLabel,
@@ -106,6 +109,26 @@
   );
   const weekSummary = $derived(
     getMenuSummary(shopping, currentWeekStart, activePerson?.id)
+  );
+  const todayGoals = $derived(personNutritionGoals(shopping, activePerson?.id));
+  const todayConsumedNutrition = $derived(
+    menuDayNutrition(
+      shopping,
+      data.nutrition,
+      currentWeekStart,
+      todayDayIndex,
+      activePerson?.id,
+      { onlyDone: true }
+    )
+  );
+  const todayPlannedNutrition = $derived(
+    menuDayNutrition(
+      shopping,
+      data.nutrition,
+      currentWeekStart,
+      todayDayIndex,
+      activePerson?.id
+    )
   );
 
   interface ExpiringLotInfo {
@@ -353,6 +376,18 @@
       </div>
     </article>
   </div>
+
+  <NutritionRings
+    consumed={todayConsumedNutrition}
+    planned={todayPlannedNutrition}
+    goals={todayGoals}
+    personName={activePerson?.name ?? ""}
+    showPerson={people.length > 1 && Boolean(activePerson)}
+    doneMealsCount={todayDoneCount}
+    totalMealsCount={mealsToShow.length}
+    onOpenMenus={() => navigate("shopping-menus")}
+    onOpenSettings={() => navigate("shopping-settings")}
+  />
 
   <article class="panel global-bottom-card global-shopping-bar">
     <div class="global-shopping-bar-copy">

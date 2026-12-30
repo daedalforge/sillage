@@ -500,4 +500,54 @@ describe("nutrition des journées de menu", () => {
       3
     );
   });
+
+  it("filtre uniquement les repas marqués done quand onlyDone est activé", () => {
+    const state = shoppingState({
+      products: [product({ id: 1, name: "Poulet", nutritionId: 1 })],
+      recipes: [],
+      menuSlots: [
+        {
+          weekStart: "2026-01-05",
+          dayIndex: 0,
+          meal: "lunch",
+          status: "done",
+          consumedAt: "2026-01-05",
+          portions: null,
+          items: [{ id: 1, kind: "product", productId: 1, quantity: 100, unit: "g" }],
+        },
+        {
+          weekStart: "2026-01-05",
+          dayIndex: 0,
+          meal: "dinner",
+          status: "planned",
+          consumedAt: null,
+          portions: null,
+          items: [{ id: 2, kind: "product", productId: 1, quantity: 200, unit: "g" }],
+        },
+        {
+          weekStart: "2026-01-05",
+          dayIndex: 0,
+          meal: "snack",
+          status: "skipped",
+          consumedAt: null,
+          portions: null,
+          items: [{ id: 3, kind: "product", productId: 1, quantity: 50, unit: "g" }],
+        },
+      ],
+    });
+    const entries = [
+      entry({ id: 1, energyKcal: 165, proteinG: 31, carbohydrateG: 0, fatG: 3.6, fiberG: 0 }),
+    ];
+
+    const allDay = menuDayNutrition(state, entries, "2026-01-05", 0);
+    const doneOnly = menuDayNutrition(state, entries, "2026-01-05", 0, "default", {
+      onlyDone: true,
+    });
+
+    expect(allDay.meals).toBe(2);
+    expect(allDay.total?.energyKcal).toBeCloseTo(495, 3);
+    expect(doneOnly.meals).toBe(1);
+    expect(doneOnly.total?.energyKcal).toBeCloseTo(165, 3);
+    expect(doneOnly.total?.proteinG).toBeCloseTo(31, 3);
+  });
 });

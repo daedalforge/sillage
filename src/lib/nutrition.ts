@@ -610,8 +610,10 @@ export function menuDayNutrition(
   entries: NutritionEntry[],
   weekStart: string,
   dayIndex: number,
-  personId: string = "default"
+  personId: string = "default",
+  options?: { onlyDone?: boolean }
 ): MenuDayNutrition {
+  const onlyDone = Boolean(options?.onlyDone);
   const targetPerson = personId.trim() || "default";
   const recipesById = new Map(state.recipes.map((recipe) => [recipe.id, recipe]));
   const productsById = new Map(state.products.map((product) => [product.id, product]));
@@ -635,6 +637,7 @@ export function menuDayNutrition(
         slotPersonOrDefault(item) === targetPerson
     );
     if (!slot || slot.status === "skipped") continue;
+    if (onlyDone && slot.status !== "done") continue;
 
     const items = normalizedSlotItems(slot, recipesById);
     if (items.length === 0) continue;
