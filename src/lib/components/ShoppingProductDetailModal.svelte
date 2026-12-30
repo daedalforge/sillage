@@ -1,7 +1,12 @@
 <script lang="ts">
   import { Eraser, PackageMinus, Pencil, Plus, SlidersHorizontal, Trash, X } from "@lucide/svelte";
   import { formatDateLong, formatMoney, formatNumber, formatPreciseMoney } from "../domain";
-  import { nutritionEntry, productMacros } from "../nutrition";
+  import {
+    activeLotNutritionId,
+    foodStateLabel,
+    nutritionEntry,
+    productMacros,
+  } from "../nutrition";
   import type { NutritionEntry } from "../types";
   import {
     averageUnitPrice,
@@ -10,7 +15,7 @@
     coverageLabel,
     formatQuantity,
     isRecipeCategory,
-    lotContent,
+    lotContentInBase,
     lotPackLabel,
     monthMenuDemand,
     needOf,
@@ -23,10 +28,19 @@
     wasteStockLot,
     zeroStock,
   } from "../shopping";
-  import { app, closeModal, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
+  import {
+    app,
+    closeModal,
+    openModal,
+    requestConfirm,
+    showToast,
+    updateShopping,
+  } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
 
   let { productId }: { productId: number } = $props();
+
+  type NutritionScope = "per100" | "perPiece" | "perPack";
 
   const data = $derived(app.data!);
   const shopping = $derived(data.shopping);
@@ -38,7 +52,8 @@
           .slice()
           .sort(
             (left, right) =>
-              left.unitPrice / lotContent(left) - right.unitPrice / lotContent(right) ||
+              left.unitPrice / lotContentInBase(shopping, left) -
+                right.unitPrice / lotContentInBase(shopping, right) ||
               left.store.localeCompare(right.store, "fr")
           )
       : []
@@ -54,14 +69,49 @@
   );
   const average = $derived(product ? averageUnitPrice(shopping, product.id) : null);
   const best = $derived(product ? recommendation(shopping, product.id) : null);
-  const nutrition = $derived(
-    product ? nutritionEntry(data.nutrition, product.nutritionId) : undefined
+
+  const activeLotNutId = $derived(
+    product ? activeLotNutritionId(shopping.lots, product.id) : null
   );
-  const perUnit = $derived(
-    nutrition && referenceLot
-      ? productMacros(nutrition, referenceLot.netQuantity, referenceLot.netUnit)
+  const nutrition = $derived(
+    product
+      ? nutritionEntry(data.nutrition, activeLotNutId ?? product.nutritionId)
+      : undefined
+  );
+  const isLotOverride = $derived(
+    Boolean(activeLotNutId && activeLotNutId !== product?.nutritionId)
+  );
+
+  let scope = $state<NutritionScope>("per100");
+
+  const per100 = $derived(
+    nutrition ? productMacros(nutrition, 100, nutrition.basis, { product }) : null
+  );
+  const perPiece = $derived(
+    nutrition && product?.unitWeightG
+      ? productMacros(nutrition, 1, "pièce", { product })
       : null
   );
+  const perPack = $derived(
+    nutrition && referenceLot
+      ? productMacros(nutrition, referenceLot.netQuantity, referenceLot.netUnit, { product })
+      : null
+  );
+  const displayedMacros = $derived.by(() => {
+    if (scope === "perPiece" && perPiece) return perPiece;
+    if (scope === "perPack" && perPack) return perPack;
+    return per100;
+  });
+  const scopeSubtitle = $derived.by(() => {
+    if (scope === "perPiece" && product?.unitWeightG) {
+      return `par pièce (${formatNumber(product.unitWeightG, 0)} g)`;
+    }
+    if (scope === "perPack" && referenceLot && perPack) {
+      return `par ${lotPackLabel(referenceLot)}`;
+    }
+    return `pour 100 ${nutrition?.basis === "ml" ? "ml" : "g"}`;
+  });
+
   const nutritionRows = $derived(nutrition ? nutritionDetailRows(nutrition) : []);
   const categoryLabel = $derived(product ? shoppingCategoryLabel(shopping, product.category) : "");
   const storeCount = $derived(new Set(lots.map((lot) => lot.store)).size);
@@ -83,6 +133,12 @@
       { label: "Vitamine E", value: format(entry.vitaminEMg, "mg", 2) },
       { label: "Vitamine D", value: format(entry.vitaminDUg, "µg", 1) },
     ];
+  }
+
+  function sourceLabel(entry: NutritionEntry): string {
+    if (entry.source === "ciqual") return "CIQUAL";
+    if (entry.source === "custom") return "Fiche perso";
+    return "OpenFoodFacts";
   }
 
   async function setZero(): Promise<void> {
@@ -146,6 +202,19 @@
           {#if product.description}
             <p class="shop-panel-sub">{product.description}</p>
           {/if}
+          {#if product.unitWeightG || product.densityGPerMl || (product.edibleRatio && product.edibleRatio < 1)}
+            <p class="shop-panel-sub">
+              {[
+                product.unitWeightG ? `1 pièce = ${formatNumber(product.unitWeightG, 0)} g` : "",
+                product.densityGPerMl ? `densité ${formatNumber(product.densityGPerMl, 2)} g/ml` : "",
+                product.edibleRatio && product.edibleRatio < 1
+                  ? `${formatNumber(product.edibleRatio * 100, 0)} % comestible`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          {/if}
         </div>
         <div class="shop-drawer-head-actions">
           <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
@@ -204,34 +273,57 @@
             </button>
           </div>
           {#if nutrition}
-            {#if perUnit}
+            <div class="nutrition-scope-bar" role="group" aria-label="Base d’affichage des macros">
+              <button
+                class={["btn btn--sm", scope === "per100" ? "btn--dark" : "btn--soft"]}
+                type="button"
+                onclick={() => (scope = "per100")}
+              >
+                100 {nutrition.basis}
+              </button>
+              {#if perPiece}
+                <button
+                  class={["btn btn--sm", scope === "perPiece" ? "btn--dark" : "btn--soft"]}
+                  type="button"
+                  onclick={() => (scope = "perPiece")}
+                >
+                  1 pièce ({formatNumber(product.unitWeightG!, 0)} g)
+                </button>
+              {/if}
+              {#if perPack && referenceLot}
+                <button
+                  class={["btn btn--sm", scope === "perPack" ? "btn--dark" : "btn--soft"]}
+                  type="button"
+                  onclick={() => (scope = "perPack")}
+                >
+                  1 {referenceLot.unit}
+                </button>
+              {/if}
+            </div>
+
+            {#if displayedMacros}
               <div class="shop-facts">
                 <div class="shop-fact">
                   <span>Énergie</span>
-                  <strong>{formatNumber(perUnit.macros.energyKcal, 0)} kcal</strong>
-                  <small>par {referenceLot ? lotPackLabel(referenceLot) : baseUnit}</small>
+                  <strong>{formatNumber(displayedMacros.macros.energyKcal, 0)} kcal</strong>
+                  <small>{scopeSubtitle}</small>
                 </div>
                 <div class="shop-fact">
                   <span>Protéines</span>
-                  <strong>{formatNumber(perUnit.macros.proteinG, 1)} g</strong>
-                  <small>par {referenceLot ? lotPackLabel(referenceLot) : baseUnit}</small>
+                  <strong>{formatNumber(displayedMacros.macros.proteinG, 1)} g</strong>
+                  <small>{scopeSubtitle}</small>
                 </div>
                 <div class="shop-fact">
                   <span>Glucides</span>
-                  <strong>{formatNumber(perUnit.macros.carbohydrateG, 1)} g</strong>
-                  <small>par {referenceLot ? lotPackLabel(referenceLot) : baseUnit}</small>
+                  <strong>{formatNumber(displayedMacros.macros.carbohydrateG, 1)} g</strong>
+                  <small>{scopeSubtitle}</small>
                 </div>
                 <div class="shop-fact">
                   <span>Lipides</span>
-                  <strong>{formatNumber(perUnit.macros.fatG, 1)} g</strong>
-                  <small>par {referenceLot ? lotPackLabel(referenceLot) : baseUnit}</small>
+                  <strong>{formatNumber(displayedMacros.macros.fatG, 1)} g</strong>
+                  <small>{scopeSubtitle}</small>
                 </div>
               </div>
-            {:else}
-              <p class="shop-panel-sub">
-                Ajoutez un lot avec sa contenance nette pour calculer les valeurs
-                nutritionnelles par conditionnement.
-              </p>
             {/if}
             <div class="shop-nutrition-details">
               <p class="shop-nutrition-details-title">
@@ -248,13 +340,15 @@
               </dl>
             </div>
             <p class="shop-panel-sub">
-              {nutrition.name} · {nutrition.source === "ciqual" ? "CIQUAL" : "OpenFoodFacts"}
-              {#if perUnit?.approximate} · conversion volume/poids approximée{/if}
+              {nutrition.name} · {sourceLabel(nutrition)}
+              {#if foodStateLabel(nutrition.foodState)} · {foodStateLabel(nutrition.foodState)}{/if}
+              {#if isLotOverride} · fiche spécifique du lot actif{/if}
+              {#if displayedMacros?.approximate} · estimation{/if}
             </p>
           {:else}
             <p class="shop-panel-sub">
               Aucune valeur nutritionnelle n’est associée à ce produit. Utilisez « Modifier »
-              pour en choisir une.
+              pour en choisir une ou en créer une manuellement.
             </p>
           {/if}
         </section>
@@ -263,7 +357,11 @@
       <section aria-labelledby="shopping-detail-lots-title">
         <div class="shop-drawer-section-head">
           <h3 id="shopping-detail-lots-title">Lots et prix</h3>
-          <button class="btn btn--soft btn--sm" type="button" onclick={() => openModal({ type: "shopping-lot", presetProductId: product.id })}>
+          <button
+            class="btn btn--soft btn--sm"
+            type="button"
+            onclick={() => openModal({ type: "shopping-lot", presetProductId: product.id })}
+          >
             <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter
           </button>
         </div>
@@ -282,6 +380,9 @@
                     {quantityLabel(lot.unit, lot.quantity, lot.unitPlural)}
                     {#if lot.quantity <= 0}
                       <span class="shop-pill shop-pill--muted">Épuisé</span>
+                    {/if}
+                    {#if lot.nutritionId != null}
+                      <span class="shop-pill shop-pill--ok">Nutrition propre</span>
                     {/if}
                   </strong>
                   <small>
@@ -335,10 +436,18 @@
         >
           <Eraser size={15} strokeWidth={1.75} aria-hidden="true" />Mettre le stock à zéro
         </button>
-        <button class="btn btn--outline btn--block" type="button" onclick={() => openModal({ type: "shopping-product", productId: product.id })}>
+        <button
+          class="btn btn--outline btn--block"
+          type="button"
+          onclick={() => openModal({ type: "shopping-product", productId: product.id })}
+        >
           <Pencil size={15} strokeWidth={1.75} aria-hidden="true" />Modifier le produit
         </button>
-        <button class="btn btn--primary btn--block" type="button" onclick={() => openModal({ type: "shopping-lot", presetProductId: product.id })}>
+        <button
+          class="btn btn--primary btn--block"
+          type="button"
+          onclick={() => openModal({ type: "shopping-lot", presetProductId: product.id })}
+        >
           <Plus size={15} strokeWidth={1.8} aria-hidden="true" />Ajouter un lot
         </button>
       </div>

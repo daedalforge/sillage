@@ -1,10 +1,17 @@
 import type {
+  CookingMethod,
   MenuMeal,
+  MenuSlot,
+  MenuSlotItem,
   NutritionEntry,
+  NutritionFoodState,
   Recipe,
+  ShoppingLot,
   ShoppingProduct,
   ShoppingState,
+  WeightBasis,
 } from "./types";
+import { convertQuantity, unitFamily } from "./units";
 
 export interface MacroValues {
   energyKcal: number;
@@ -13,35 +20,204 @@ export interface MacroValues {
   fatG: number;
 }
 
+export interface FullNutrients extends MacroValues {
+  waterG: number;
+  sugarsG: number;
+  fiberG: number;
+  saltG: number;
+  sodiumMg: number;
+  calciumMg: number;
+  ironMg: number;
+  magnesiumMg: number;
+  potassiumMg: number;
+  vitaminCMg: number;
+  vitaminEMg: number;
+  vitaminDUg: number;
+}
+
+export interface MacroSplit {
+  proteinPct: number;
+  carbohydratePct: number;
+  fatPct: number;
+}
+
+export interface CookingMethodPreset {
+  id: CookingMethod;
+  label: string;
+  shortLabel: string;
+  defaultYield: number;
+  searchHints: string[];
+}
+
+export interface ProductMacroResult {
+  macros: MacroValues;
+  full: FullNutrients;
+  approximate: boolean;
+  effectiveQuantity: number;
+  basis: NutritionEntry["basis"];
+}
+
+export interface IngredientNutritionDetail {
+  productId: number;
+  productName: string;
+  quantity: number;
+  unit: string;
+  entryName: string | null;
+  entrySource: NutritionEntry["source"] | null;
+  foodState: NutritionFoodState | null;
+  cookingMethod: CookingMethod | null;
+  weightBasis: WeightBasis;
+  yieldFactor: number;
+  effectiveQuantity: number | null;
+  basis: NutritionEntry["basis"] | null;
+  full: FullNutrients | null;
+  approximate: boolean;
+  warning: string | null;
+}
+
 export interface RecipeNutrition {
   total: MacroValues | null;
   perPortion: MacroValues | null;
+  fullTotal: FullNutrients | null;
+  fullPerPortion: FullNutrients | null;
+  macroSplit: MacroSplit | null;
+  items: IngredientNutritionDetail[];
   missing: string[];
+  warnings: string[];
   approximate: boolean;
 }
 
 export interface MenuDayNutrition {
   total: MacroValues | null;
+  fullTotal: FullNutrients | null;
+  macroSplit: MacroSplit | null;
   portions: number;
   meals: number;
+  itemCount: number;
   missing: string[];
+  warnings: string[];
   approximate: boolean;
 }
 
-const MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "dinner"];
+export interface MenuWeekNutrition {
+  days: MenuDayNutrition[];
+  activeDays: number;
+  average: MacroValues | null;
+  fullAverage: FullNutrients | null;
+  macroSplit: MacroSplit | null;
+}
 
-type CompleteEntry = NutritionEntry & {
-  energyKcal: number;
-  proteinG: number;
-  carbohydrateG: number;
-  fatG: number;
-};
+const ALL_MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "snack", "dinner"];
 
-function hasCompleteMacros(entry: NutritionEntry): entry is CompleteEntry {
+export const COOKING_METHODS: CookingMethodPreset[] = [
+  { id: "raw", label: "Cru / tel qu’acheté", shortLabel: "Cru", defaultYield: 1.0, searchHints: ["cru", "crue", "crus", "crues"] },
+  { id: "hard_boiled", label: "Dur (œuf dur)", shortLabel: "Dur", defaultYield: 1.0, searchHints: ["dur", "oeuf dur"] },
+  { id: "soft_boiled", label: "Mollet / à la coque", shortLabel: "Mollet / coque", defaultYield: 1.0, searchHints: ["coque", "mollet"] },
+  { id: "poached", label: "Poché", shortLabel: "Poché", defaultYield: 1.0, searchHints: ["poche", "pochee"] },
+  { id: "boiled", label: "Bouilli / à l’eau", shortLabel: "À l’eau", defaultYield: 1.0, searchHints: ["bouilli", "eau", "cuit", "cuite", "cuites"] },
+  { id: "steamed", label: "Vapeur", shortLabel: "Vapeur", defaultYield: 0.92, searchHints: ["vapeur"] },
+  { id: "pan", label: "Poêlé / grillé / au plat", shortLabel: "Poêlé / grillé", defaultYield: 0.8, searchHints: ["poele", "grille", "au plat"] },
+  { id: "scrambled", label: "Brouillé / omelette", shortLabel: "Brouillé", defaultYield: 0.95, searchHints: ["brouille", "omelette"] },
+  { id: "oven", label: "Four / rôti", shortLabel: "Four / rôti", defaultYield: 0.82, searchHints: ["four", "roti", "rotie"] },
+  { id: "fried", label: "Frit", shortLabel: "Frit", defaultYield: 0.8, searchHints: ["frit", "frite"] },
+];
+
+export function cookingMethodLabel(method: CookingMethod | null | undefined): string {
+  if (!method) return "";
+  return COOKING_METHODS.find((item) => item.id === method)?.label ?? method;
+}
+
+export function cookingMethodShortLabel(method: CookingMethod | null | undefined): string {
+  if (!method || method === "raw") return "";
+  return COOKING_METHODS.find((item) => item.id === method)?.shortLabel ?? method;
+}
+
+export function foodStateLabel(state: NutritionFoodState | null | undefined): string {
+  switch (state) {
+    case "raw":
+      return "Cru / sec";
+    case "cooked":
+      return "Cuit";
+    case "ready":
+      return "Prêt";
+    default:
+      return "";
+  }
+}
+
+export function emptyFullNutrients(): FullNutrients {
+  return {
+    energyKcal: 0,
+    proteinG: 0,
+    carbohydrateG: 0,
+    fatG: 0,
+    waterG: 0,
+    sugarsG: 0,
+    fiberG: 0,
+    saltG: 0,
+    sodiumMg: 0,
+    calciumMg: 0,
+    ironMg: 0,
+    magnesiumMg: 0,
+    potassiumMg: 0,
+    vitaminCMg: 0,
+    vitaminEMg: 0,
+    vitaminDUg: 0,
+  };
+}
+
+function addFullNutrients(target: FullNutrients, source: FullNutrients, scale = 1): void {
+  target.energyKcal += source.energyKcal * scale;
+  target.proteinG += source.proteinG * scale;
+  target.carbohydrateG += source.carbohydrateG * scale;
+  target.fatG += source.fatG * scale;
+  target.waterG += source.waterG * scale;
+  target.sugarsG += source.sugarsG * scale;
+  target.fiberG += source.fiberG * scale;
+  target.saltG += source.saltG * scale;
+  target.sodiumMg += source.sodiumMg * scale;
+  target.calciumMg += source.calciumMg * scale;
+  target.ironMg += source.ironMg * scale;
+  target.magnesiumMg += source.magnesiumMg * scale;
+  target.potassiumMg += source.potassiumMg * scale;
+  target.vitaminCMg += source.vitaminCMg * scale;
+  target.vitaminEMg += source.vitaminEMg * scale;
+  target.vitaminDUg += source.vitaminDUg * scale;
+}
+
+export function scaleFullNutrients(source: FullNutrients, scale: number): FullNutrients {
+  const result = emptyFullNutrients();
+  addFullNutrients(result, source, scale);
+  return result;
+}
+
+export function macrosFromFull(full: FullNutrients): MacroValues {
+  return {
+    energyKcal: full.energyKcal,
+    proteinG: full.proteinG,
+    carbohydrateG: full.carbohydrateG,
+    fatG: full.fatG,
+  };
+}
+
+export function computeMacroSplit(macros: MacroValues | null): MacroSplit | null {
+  if (!macros) return null;
+  const pKcal = Math.max(0, macros.proteinG) * 4;
+  const cKcal = Math.max(0, macros.carbohydrateG) * 4;
+  const fKcal = Math.max(0, macros.fatG) * 9;
+  const sum = pKcal + cKcal + fKcal;
+  if (sum <= 1e-6) return null;
+  const proteinPct = Math.round((pKcal / sum) * 100);
+  const fatPct = Math.round((fKcal / sum) * 100);
+  const carbohydratePct = Math.max(0, 100 - proteinPct - fatPct);
+  return { proteinPct, carbohydratePct, fatPct };
+}
+
+function hasUsableNutrition(entry: NutritionEntry): boolean {
   return (
-    entry.energyKcal !== null &&
-    entry.proteinG !== null &&
-    entry.carbohydrateG !== null &&
+    entry.energyKcal !== null ||
+    entry.proteinG !== null ||
+    entry.carbohydrateG !== null ||
     entry.fatG !== null
   );
 }
@@ -54,55 +230,258 @@ export function nutritionEntry(
   return entries.find((entry) => entry.id === id);
 }
 
-function quantityInBasis(
-  quantity: number,
-  unit: string,
-  basis: NutritionEntry["basis"]
-): { value: number; approximate: boolean } | null {
-  const clean = unit.trim().toLowerCase();
-  if (clean === basis) return { value: quantity, approximate: false };
-  if (basis === "g" && clean === "kg") return { value: quantity * 1000, approximate: false };
-  if (basis === "ml" && clean === "l") return { value: quantity * 1000, approximate: false };
-  if (basis === "g" && clean === "l") return { value: quantity * 1000, approximate: true };
-  if (basis === "ml" && clean === "kg") return { value: quantity * 1000, approximate: true };
-  if ((basis === "g" && clean === "ml") || (basis === "ml" && clean === "g")) {
-    return { value: quantity, approximate: true };
-  }
-  return null;
+function normalizeForMatch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 }
 
-/** Calcule les macros d’une quantité exprimée dans son unité (g, ml, kg, L…). */
+/** Facteur de rendement poids_cuit / poids_cru estimé selon l’aliment et la cuisson. */
+export function defaultYieldFactor(
+  method: CookingMethod | null | undefined,
+  product?: Pick<ShoppingProduct, "name"> | null,
+  entry?: Pick<NutritionEntry, "name" | "groupName"> | null
+): number {
+  if (!method || method === "raw") return 1.0;
+  const label = normalizeForMatch(`${product?.name ?? ""} ${entry?.name ?? ""} ${entry?.groupName ?? ""}`);
+
+  if (method === "boiled") {
+    if (/\b(pate|pates|spaghetti|macaroni|coquillette|tagliatelle|nouille)\b/.test(label)) {
+      return 2.3;
+    }
+    if (/\b(riz|quinoa|boulgour|semoule|couscous|polenta)\b/.test(label)) {
+      return 2.5;
+    }
+    if (/\b(lentille|pois chiche|haricot sec|pois casse|legumineuse|feve)\b/.test(label)) {
+      return 2.4;
+    }
+    if (/\b(poulet|dinde|boeuf|porc|veau|agneau|viande|poisson|saumon|cabillaud|thon)\b/.test(label)) {
+      return 0.78;
+    }
+    return 0.95;
+  }
+
+  if (method === "pan" || method === "oven") {
+    if (/\b(oeuf)\b/.test(label)) return 0.92;
+    if (/\b(poulet|dinde|boeuf|porc|veau|agneau|steak|filet|viande)\b/.test(label)) {
+      return 0.75;
+    }
+    if (/\b(poisson|saumon|cabillaud|truite|thon)\b/.test(label)) {
+      return 0.8;
+    }
+    return 0.85;
+  }
+
+  return COOKING_METHODS.find((item) => item.id === method)?.defaultYield ?? 1.0;
+}
+
+/** Choisit la variante CIQUAL la plus pertinente pour un mode de cuisson donné. */
+export function pickBestVariantForMethod(
+  variants: NutritionEntry[],
+  method: CookingMethod
+): NutritionEntry | undefined {
+  const preset = COOKING_METHODS.find((item) => item.id === method);
+  if (!preset || variants.length === 0) return undefined;
+
+  let best: NutritionEntry | undefined;
+  let bestScore = -1;
+  for (const variant of variants) {
+    const text = normalizeForMatch(variant.name);
+    let score = 0;
+    for (const hint of preset.searchHints) {
+      if (text.includes(hint)) score += 10;
+    }
+    if (method === "raw" && variant.foodState === "raw") score += 8;
+    if (method !== "raw" && variant.foodState === "cooked") score += 4;
+    if (text.includes("sans matiere grasse") || text.includes("sans sel")) score += 2;
+    if (text.includes("avec matiere grasse")) score -= 1;
+    if (score > bestScore && score >= 10) {
+      bestScore = score;
+      best = variant;
+    }
+  }
+  return best;
+}
+
+/** Trouve l’éventuelle surcharge nutritionnelle du lot actif FEFO le plus proche. */
+export function activeLotNutritionId(
+  lots: ShoppingLot[] | undefined,
+  productId: number
+): number | null {
+  if (!lots || lots.length === 0) return null;
+  const active = lots
+    .filter((lot) => lot.productId === productId && lot.quantity > 1e-9 && lot.nutritionId != null)
+    .slice()
+    .sort((left, right) => {
+      const leftExpiry = left.expiryDate ?? "9999-12-31";
+      const rightExpiry = right.expiryDate ?? "9999-12-31";
+      return (
+        leftExpiry.localeCompare(rightExpiry) ||
+        left.purchaseDate.localeCompare(right.purchaseDate) ||
+        left.id - right.id
+      );
+    });
+  return active[0]?.nutritionId ?? null;
+}
+
+/**
+ * Quantité brute (crue / telle qu’achetée) à déduire du stock pour une ligne
+ * d’ingrédient ou de produit direct de menu.
+ */
+export function rawQuantityForStock(
+  quantity: number,
+  options?: {
+    weightBasis?: WeightBasis | null;
+    yieldFactor?: number | null;
+    cookingMethod?: CookingMethod | null;
+    product?: Pick<ShoppingProduct, "name"> | null;
+    entry?: Pick<NutritionEntry, "name" | "groupName"> | null;
+  }
+): number {
+  if (!Number.isFinite(quantity) || quantity <= 0) return 0;
+  if (options?.weightBasis === "cooked") {
+    const yieldFactor =
+      options.yieldFactor && options.yieldFactor > 0
+        ? options.yieldFactor
+        : defaultYieldFactor(options.cookingMethod, options.product, options.entry);
+    return yieldFactor > 0 ? quantity / yieldFactor : quantity;
+  }
+  return quantity;
+}
+
+/**
+ * Calcule les macros et micronutriments d’une quantité exprimée dans son unité
+ * (g, kg, ml, cl, L, pièce…), en tenant compte du poids unitaire, de la densité,
+ * de la part comestible et du facteur de rendement cru/cuit.
+ */
 export function productMacros(
   entry: NutritionEntry | undefined,
   quantity: number,
-  unit: string
-): { macros: MacroValues; approximate: boolean } | null {
-  if (!entry || !hasCompleteMacros(entry)) return null;
+  unit: string,
+  options?: {
+    product?: ShoppingProduct | null;
+    cookingMethod?: CookingMethod | null;
+    weightBasis?: WeightBasis | null;
+    yieldFactor?: number | null;
+  }
+): ProductMacroResult | null {
+  if (!entry || !hasUsableNutrition(entry)) return null;
   if (!Number.isFinite(quantity) || quantity <= 0) return null;
-  const converted = quantityInBasis(quantity, unit, entry.basis);
-  if (!converted) return null;
 
-  const factor = converted.value / 100;
-  return {
-    macros: {
-      energyKcal: entry.energyKcal * factor,
-      proteinG: entry.proteinG * factor,
-      carbohydrateG: entry.carbohydrateG * factor,
-      fatG: entry.fatG * factor,
-    },
-    approximate: converted.approximate,
+  const converted = convertQuantity(quantity, unit, entry.basis, options?.product, {
+    allowApproxDensity: true,
+  });
+  if (!converted || converted.value <= 0) return null;
+
+  const weightBasis: WeightBasis = options?.weightBasis ?? "raw";
+  const fromCount = unitFamily(unit) === "count";
+  let effectiveQuantity = converted.value;
+
+  // La part comestible s’applique au poids brut (pas aux pièces, déjà exprimées en poids net comestible).
+  const edibleRatio = options?.product?.edibleRatio;
+  if (
+    !fromCount &&
+    weightBasis === "raw" &&
+    typeof edibleRatio === "number" &&
+    Number.isFinite(edibleRatio) &&
+    edibleRatio > 0 &&
+    edibleRatio < 1
+  ) {
+    effectiveQuantity *= edibleRatio;
+  }
+
+  const effectiveYield =
+    typeof options?.yieldFactor === "number" &&
+    Number.isFinite(options.yieldFactor) &&
+    options.yieldFactor > 0
+      ? options.yieldFactor
+      : defaultYieldFactor(options?.cookingMethod, options?.product, entry);
+
+  const entryState = entry.foodState ?? "unknown";
+  // Réconciliation entre base de pesée (cru vs cuit) et état de la fiche (cru vs cuit) :
+  if (weightBasis === "raw" && entryState === "cooked") {
+    effectiveQuantity *= effectiveYield;
+  } else if (weightBasis === "cooked" && entryState === "raw") {
+    effectiveQuantity /= effectiveYield;
+  }
+
+  const factor = effectiveQuantity / 100;
+  const proteinG = (entry.proteinG ?? 0) * factor;
+  const carbohydrateG = (entry.carbohydrateG ?? 0) * factor;
+  const fatG = (entry.fatG ?? 0) * factor;
+  const missingKcal = entry.energyKcal === null;
+  const energyKcal = missingKcal
+    ? proteinG * 4 + carbohydrateG * 4 + fatG * 9
+    : entry.energyKcal! * factor;
+
+  const full: FullNutrients = {
+    energyKcal,
+    proteinG,
+    carbohydrateG,
+    fatG,
+    waterG: (entry.waterG ?? 0) * factor,
+    sugarsG: (entry.sugarsG ?? 0) * factor,
+    fiberG: (entry.fiberG ?? 0) * factor,
+    saltG: (entry.saltG ?? 0) * factor,
+    sodiumMg: (entry.sodiumMg ?? 0) * factor,
+    calciumMg: (entry.calciumMg ?? 0) * factor,
+    ironMg: (entry.ironMg ?? 0) * factor,
+    magnesiumMg: (entry.magnesiumMg ?? 0) * factor,
+    potassiumMg: (entry.potassiumMg ?? 0) * factor,
+    vitaminCMg: (entry.vitaminCMg ?? 0) * factor,
+    vitaminEMg: (entry.vitaminEMg ?? 0) * factor,
+    vitaminDUg: (entry.vitaminDUg ?? 0) * factor,
   };
+
+  const missingSomeMacro =
+    entry.energyKcal === null ||
+    entry.proteinG === null ||
+    entry.carbohydrateG === null ||
+    entry.fatG === null;
+
+  return {
+    macros: macrosFromFull(full),
+    full,
+    approximate: converted.approximate || missingSomeMacro,
+    effectiveQuantity,
+    basis: entry.basis,
+  };
+}
+
+function mismatchWarning(
+  productName: string,
+  entry: NutritionEntry | undefined,
+  weightBasis: WeightBasis,
+  cookingMethod: CookingMethod | null | undefined,
+  yieldFactor: number | null | undefined
+): string | null {
+  if (!entry) return null;
+  if (
+    weightBasis === "raw" &&
+    entry.foodState === "cooked" &&
+    !cookingMethod &&
+    (yieldFactor === null || yieldFactor === undefined)
+  ) {
+    return `${productName} : fiche « Cuit » (${entry.name}) appliquée à un poids brut — vérifiez le rendement ou choisissez la fiche crue.`;
+  }
+  return null;
 }
 
 export function recipeNutrition(
   recipe: Recipe,
   products: ShoppingProduct[],
-  entries: NutritionEntry[]
+  entries: NutritionEntry[],
+  lots?: ShoppingLot[]
 ): RecipeNutrition {
   const productById = new Map(products.map((product) => [product.id, product]));
   const entryById = new Map(entries.map((entry) => [entry.id, entry]));
-  const total: MacroValues = { energyKcal: 0, proteinG: 0, carbohydrateG: 0, fatG: 0 };
+  const fullTotal = emptyFullNutrients();
   const missing = new Set<string>();
+  const warnings = new Set<string>();
+  const items: IngredientNutritionDetail[] = [];
   let counted = 0;
   let approximate = false;
 
@@ -112,87 +491,243 @@ export function recipeNutrition(
       missing.add(`Produit #${ingredient.productId}`);
       continue;
     }
-    const entry =
-      product.nutritionId !== null && product.nutritionId !== undefined
-        ? entryById.get(product.nutritionId)
-        : undefined;
-    const result = productMacros(entry, ingredient.quantity, ingredient.unit);
+    const lotNutritionId = activeLotNutritionId(lots, product.id);
+    const chosenNutritionId =
+      ingredient.nutritionId ?? lotNutritionId ?? product.nutritionId ?? null;
+    const entry = chosenNutritionId !== null ? entryById.get(chosenNutritionId) : undefined;
+    const weightBasis: WeightBasis = ingredient.weightBasis ?? "raw";
+    const effectiveYield =
+      ingredient.yieldFactor && ingredient.yieldFactor > 0
+        ? ingredient.yieldFactor
+        : defaultYieldFactor(ingredient.cookingMethod, product, entry);
+
+    const result = productMacros(entry, ingredient.quantity, ingredient.unit, {
+      product,
+      cookingMethod: ingredient.cookingMethod,
+      weightBasis,
+      yieldFactor: ingredient.yieldFactor,
+    });
+    const warning = mismatchWarning(
+      product.name,
+      entry,
+      weightBasis,
+      ingredient.cookingMethod,
+      ingredient.yieldFactor
+    );
+    if (warning) warnings.add(warning);
+
+    items.push({
+      productId: product.id,
+      productName: product.name,
+      quantity: ingredient.quantity,
+      unit: ingredient.unit,
+      entryName: entry?.name ?? null,
+      entrySource: entry?.source ?? null,
+      foodState: entry?.foodState ?? null,
+      cookingMethod: ingredient.cookingMethod ?? null,
+      weightBasis,
+      yieldFactor: effectiveYield,
+      effectiveQuantity: result?.effectiveQuantity ?? null,
+      basis: result?.basis ?? null,
+      full: result?.full ?? null,
+      approximate: result?.approximate ?? false,
+      warning,
+    });
+
     if (!result) {
       missing.add(product.name);
       continue;
     }
     counted += 1;
-    total.energyKcal += result.macros.energyKcal;
-    total.proteinG += result.macros.proteinG;
-    total.carbohydrateG += result.macros.carbohydrateG;
-    total.fatG += result.macros.fatG;
+    addFullNutrients(fullTotal, result.full);
     approximate = approximate || result.approximate;
   }
 
   if (counted === 0) {
-    return { total: null, perPortion: null, missing: [...missing], approximate };
+    return {
+      total: null,
+      perPortion: null,
+      fullTotal: null,
+      fullPerPortion: null,
+      macroSplit: null,
+      items,
+      missing: [...missing],
+      warnings: [...warnings],
+      approximate,
+    };
   }
 
   const servings = recipe.servings > 0 ? recipe.servings : 1;
+  const fullPerPortion = scaleFullNutrients(fullTotal, 1 / servings);
+  const total = macrosFromFull(fullTotal);
+  const perPortion = macrosFromFull(fullPerPortion);
+
   return {
     total,
-    perPortion: {
-      energyKcal: total.energyKcal / servings,
-      proteinG: total.proteinG / servings,
-      carbohydrateG: total.carbohydrateG / servings,
-      fatG: total.fatG / servings,
-    },
+    perPortion,
+    fullTotal,
+    fullPerPortion,
+    macroSplit: computeMacroSplit(perPortion),
+    items,
     missing: [...missing],
+    warnings: [...warnings],
     approximate,
   };
 }
 
-/** Additionne les macros des repas prévus ou faits d’une journée de menu. */
+/** Retourne les éléments normalisés d’un créneau de menu (compatible mono-recette historique). */
+export function normalizedSlotItems(
+  slot: MenuSlot,
+  recipesById: ReadonlyMap<number, Recipe>
+): MenuSlotItem[] {
+  if (slot.items && slot.items.length > 0) {
+    return slot.items;
+  }
+  if (slot.recipeId && slot.recipeId > 0) {
+    const recipe = recipesById.get(slot.recipeId);
+    const defaultPortions = slot.plannedPortions ?? recipe?.servings ?? 1;
+    return [
+      {
+        id: 1,
+        kind: "recipe",
+        recipeId: slot.recipeId,
+        plannedPortions: defaultPortions,
+        consumedPortions: slot.status === "done" ? slot.portions ?? defaultPortions : null,
+      },
+    ];
+  }
+  return [];
+}
+
+/** Additionne les macros et micronutriments des repas prévus ou faits d’une journée de menu. */
 export function menuDayNutrition(
   state: ShoppingState,
   entries: NutritionEntry[],
   weekStart: string,
   dayIndex: number
 ): MenuDayNutrition {
-  const recipes = new Map(state.recipes.map((recipe) => [recipe.id, recipe]));
-  const total: MacroValues = { energyKcal: 0, proteinG: 0, carbohydrateG: 0, fatG: 0 };
+  const recipesById = new Map(state.recipes.map((recipe) => [recipe.id, recipe]));
+  const productsById = new Map(state.products.map((product) => [product.id, product]));
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+
+  const fullTotal = emptyFullNutrients();
   const missing = new Set<string>();
+  const warnings = new Set<string>();
   let portions = 0;
   let meals = 0;
+  let itemCount = 0;
   let counted = 0;
   let approximate = false;
 
-  for (const meal of MENU_MEALS) {
+  for (const meal of ALL_MENU_MEALS) {
     const slot = state.menuSlots.find(
       (item) =>
         item.weekStart === weekStart && item.dayIndex === dayIndex && item.meal === meal
     );
     if (!slot || slot.status === "skipped") continue;
-    const recipe = recipes.get(slot.recipeId);
-    if (!recipe) continue;
 
-    meals += 1;
-    const wanted =
-      slot.status === "done" && slot.portions !== null ? slot.portions : recipe.servings;
-    portions += wanted;
+    const items = normalizedSlotItems(slot, recipesById);
+    if (items.length === 0) continue;
 
-    const nutrition = recipeNutrition(recipe, state.products, entries);
-    for (const name of nutrition.missing) missing.add(name);
-    if (!nutrition.perPortion) continue;
+    let slotHasValidItem = false;
+    for (const item of items) {
+      if (item.kind === "recipe") {
+        const recipe = item.recipeId ? recipesById.get(item.recipeId) : undefined;
+        if (!recipe) continue;
+        slotHasValidItem = true;
+        itemCount += 1;
 
-    counted += 1;
-    total.energyKcal += nutrition.perPortion.energyKcal * wanted;
-    total.proteinG += nutrition.perPortion.proteinG * wanted;
-    total.carbohydrateG += nutrition.perPortion.carbohydrateG * wanted;
-    total.fatG += nutrition.perPortion.fatG * wanted;
-    approximate = approximate || nutrition.approximate;
+        const planned = item.plannedPortions ?? recipe.servings;
+        const wanted =
+          slot.status === "done"
+            ? item.consumedPortions ?? slot.portions ?? planned
+            : planned;
+        portions += wanted;
+
+        const nutrition = recipeNutrition(recipe, state.products, entries, state.lots);
+        for (const name of nutrition.missing) missing.add(name);
+        for (const warning of nutrition.warnings) warnings.add(warning);
+        if (!nutrition.fullPerPortion) continue;
+
+        counted += 1;
+        addFullNutrients(fullTotal, nutrition.fullPerPortion, wanted);
+        approximate = approximate || nutrition.approximate;
+      } else if (item.kind === "product") {
+        const product = item.productId ? productsById.get(item.productId) : undefined;
+        if (!product || !item.quantity || item.quantity <= 0 || !item.unit) continue;
+        slotHasValidItem = true;
+        itemCount += 1;
+        portions += 1;
+
+        const lotNutritionId = activeLotNutritionId(state.lots, product.id);
+        const chosenId = item.nutritionId ?? lotNutritionId ?? product.nutritionId ?? null;
+        const entry = chosenId !== null ? entriesById.get(chosenId) : undefined;
+        const weightBasis: WeightBasis = item.weightBasis ?? "raw";
+        const result = productMacros(entry, item.quantity, item.unit, {
+          product,
+          cookingMethod: item.cookingMethod,
+          weightBasis,
+          yieldFactor: item.yieldFactor,
+        });
+        const warning = mismatchWarning(
+          product.name,
+          entry,
+          weightBasis,
+          item.cookingMethod,
+          item.yieldFactor
+        );
+        if (warning) warnings.add(warning);
+
+        if (!result) {
+          missing.add(product.name);
+          continue;
+        }
+        counted += 1;
+        addFullNutrients(fullTotal, result.full);
+        approximate = approximate || result.approximate;
+      }
+    }
+    if (slotHasValidItem) meals += 1;
   }
 
+  const total = counted > 0 ? macrosFromFull(fullTotal) : null;
   return {
-    total: counted > 0 ? total : null,
+    total,
+    fullTotal: counted > 0 ? fullTotal : null,
+    macroSplit: computeMacroSplit(total),
     portions,
     meals,
+    itemCount,
     missing: [...missing],
+    warnings: [...warnings],
     approximate,
+  };
+}
+
+/** Calcule les moyennes journalières sur une semaine de menus. */
+export function menuWeekNutrition(
+  state: ShoppingState,
+  entries: NutritionEntry[],
+  weekStart: string
+): MenuWeekNutrition {
+  const days = Array.from({ length: 7 }, (_, dayIndex) =>
+    menuDayNutrition(state, entries, weekStart, dayIndex)
+  );
+  const fullSum = emptyFullNutrients();
+  let activeDays = 0;
+  for (const day of days) {
+    if (day.fullTotal) {
+      addFullNutrients(fullSum, day.fullTotal);
+      activeDays += 1;
+    }
+  }
+  const fullAverage = activeDays > 0 ? scaleFullNutrients(fullSum, 1 / activeDays) : null;
+  const average = fullAverage ? macrosFromFull(fullAverage) : null;
+  return {
+    days,
+    activeDays,
+    average,
+    fullAverage,
+    macroSplit: computeMacroSplit(average),
   };
 }

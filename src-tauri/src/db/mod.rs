@@ -23,7 +23,7 @@ pub use finance::{
     save_month_goals, save_recurrence, save_settings, save_transaction, set_default_account,
     set_recurrence_active, skip_recurrence,
 };
-pub use shopping::{save_shopping, save_shopping_order};
+pub use shopping::{query_shopping as query_shopping_state, save_shopping, save_shopping_order};
 
 use demo::{insert_default_categories, insert_demo};
 use finance::{
@@ -151,7 +151,7 @@ pub fn load_state(
 ) -> Result<AppState> {
     let now = Local::now();
     let shopping = query_shopping(conn)?;
-    let nutrition = crate::nutrition::query_referenced_entries(conn, &shopping.products)?;
+    let nutrition = crate::nutrition::query_referenced_entries(conn, &shopping)?;
     Ok(AppState {
         categories: query_categories(conn)?,
         accounts: query_accounts(conn)?,

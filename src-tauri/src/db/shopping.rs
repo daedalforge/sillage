@@ -262,7 +262,7 @@ pub(crate) fn migrate_shopping_payload(payload: &str) -> Result<ShoppingState> {
     serde_json::from_value(value).context("lecture des données Shopping impossible")
 }
 
-pub(crate) fn query_shopping(conn: &Connection) -> Result<ShoppingState> {
+pub fn query_shopping(conn: &Connection) -> Result<ShoppingState> {
     let payload: Option<String> = conn
         .query_row(
             "SELECT payload FROM shopping_state WHERE id = 1",
@@ -274,6 +274,81 @@ pub(crate) fn query_shopping(conn: &Connection) -> Result<ShoppingState> {
         Some(payload) => migrate_shopping_payload(&payload),
         None => Ok(ShoppingState::default()),
     }
+}
+
+fn unit_family(unit: &str) -> (&'static str, String) {
+    let clean = unit.trim().to_lowercase();
+    match clean.as_str() {
+        "mg" | "g" | "kg" => ("mass", clean),
+        "ml" | "cl" | "dl" | "l" => ("volume", clean),
+        "pièce" | "piece" | "pièces" | "pieces" | "pce" => ("count", "pièce".to_string()),
+        _ => ("other", clean),
+    }
+}
+
+fn units_compatible(left: &str, right: &str, product: Option<&ShoppingProduct>) -> bool {
+    let (lf, ln) = unit_family(left);
+    let (rf, rn) = unit_family(right);
+    if ln == rn {
+        return true;
+    }
+    if lf == rf && matches!(lf, "mass" | "volume" | "count") {
+        return true;
+    }
+    let has_unit_weight = product
+        .and_then(|p| p.unit_weight_g)
+        .is_some_and(|w| w.is_finite() && w > 0.0);
+    let has_density = product
+        .and_then(|p| p.density_g_per_ml)
+        .is_some_and(|d| d.is_finite() && d > 0.0);
+    if ((lf == "count" && rf == "mass") || (lf == "mass" && rf == "count")) && has_unit_weight {
+        return true;
+    }
+    if ((lf == "mass" && rf == "volume") || (lf == "volume" && rf == "mass")) && has_density {
+        return true;
+    }
+    if ((lf == "count" && rf == "volume") || (lf == "volume" && rf == "count"))
+        && has_unit_weight
+        && has_density
+    {
+        return true;
+    }
+    false
+}
+
+fn validate_cooking_fields(
+    cooking_method: Option<&str>,
+    weight_basis: Option<&str>,
+    yield_factor: Option<f64>,
+) -> Result<()> {
+    if let Some(method) = cooking_method {
+        if !matches!(
+            method,
+            "raw"
+                | "boiled"
+                | "steamed"
+                | "pan"
+                | "oven"
+                | "fried"
+                | "hard_boiled"
+                | "soft_boiled"
+                | "poached"
+                | "scrambled"
+        ) {
+            bail!("Mode de cuisson inconnu : {method}");
+        }
+    }
+    if let Some(basis) = weight_basis {
+        if !matches!(basis, "raw" | "cooked") {
+            bail!("Base de pesée invalide : {basis}");
+        }
+    }
+    if let Some(factor) = yield_factor {
+        if !factor.is_finite() || factor <= 0.0 || factor > 10.0 {
+            bail!("Le facteur de rendement de cuisson doit être compris entre 0 et 10.");
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
@@ -314,6 +389,21 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if !category_ids.contains(&product.category) {
             bail!("Catégorie de produit inconnue.");
         }
+        if let Some(weight) = product.unit_weight_g {
+            if !weight.is_finite() || weight <= 0.0 {
+                bail!("Le poids unitaire d’un produit doit être strictement positif.");
+            }
+        }
+        if let Some(density) = product.density_g_per_ml {
+            if !density.is_finite() || density <= 0.0 {
+                bail!("La densité d’un produit doit être strictement positive.");
+            }
+        }
+        if let Some(ratio) = product.edible_ratio {
+            if !ratio.is_finite() || ratio <= 0.0 || ratio > 1.0 {
+                bail!("La part comestible d’un produit doit être comprise entre 0 et 1.");
+            }
+        }
     }
 
     let product_by_id: BTreeMap<i64, &ShoppingProduct> = shopping
@@ -343,9 +433,10 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             bail!("L’unité de contenance d’un lot est obligatoire.");
         }
         let net_unit = lot.net_unit.trim().to_lowercase();
+        let product = product_by_id.get(&lot.product_id).copied();
         if let Some(existing) = lot_units.get(&lot.product_id) {
-            if *existing != net_unit {
-                bail!("Les lots d’un même produit doivent partager la même unité de base.");
+            if !units_compatible(existing, &net_unit, product) {
+                bail!("Les lots d’un même produit doivent utiliser des unités compatibles.");
             }
         } else {
             lot_units.insert(lot.product_id, net_unit);
@@ -401,9 +492,14 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             if unit.is_empty() {
                 bail!("L’unité d’un ingrédient est obligatoire.");
             }
+            validate_cooking_fields(
+                ingredient.cooking_method.as_deref(),
+                ingredient.weight_basis.as_deref(),
+                ingredient.yield_factor,
+            )?;
             if let Some(existing) = recipe_units.get(&ingredient.product_id) {
-                if *existing != unit {
-                    bail!("Un même ingrédient doit utiliser une seule unité.");
+                if !units_compatible(existing, &unit, Some(*product)) {
+                    bail!("Un même ingrédient doit utiliser des unités compatibles.");
                 }
             } else {
                 recipe_units.insert(ingredient.product_id, unit);
@@ -412,9 +508,10 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
     }
     for (product_id, unit) in &recipe_units {
         if let Some(lot_unit) = lot_units.get(product_id) {
-            if lot_unit != unit {
+            let product = product_by_id.get(product_id).copied();
+            if !units_compatible(lot_unit, unit, product) {
                 bail!(
-                    "L’unité d’un ingrédient doit correspondre à l’unité de base des lots du produit."
+                    "L’unité d’un ingrédient doit être compatible avec l’unité des lots du produit."
                 );
             }
         }
@@ -440,46 +537,139 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if !(0..=6).contains(&slot.day_index) {
             bail!("Jour de menu invalide.");
         }
-        if !matches!(slot.meal.as_str(), "breakfast" | "lunch" | "dinner") {
+        if !matches!(
+            slot.meal.as_str(),
+            "breakfast" | "lunch" | "snack" | "dinner"
+        ) {
             bail!("Repas de menu inconnu.");
-        }
-        if !recipe_ids.contains(&slot.recipe_id) {
-            bail!("Un menu référence une recette inconnue.");
-        }
-        if let Some(recipe) = recipe_by_id.get(&slot.recipe_id) {
-            for ingredient in &recipe.ingredients {
-                let Some(product) = product_by_id.get(&ingredient.product_id) else {
-                    continue;
-                };
-                if !shopping.category_used_in_menus(&product.category) {
-                    bail!("Un menu utilise une recette avec un produit d’une catégorie non autorisée dans les menus.");
-                }
-            }
         }
         if !matches!(slot.status.as_str(), "planned" | "done" | "skipped") {
             bail!("Statut de menu inconnu.");
         }
-        match slot.status.as_str() {
-            "done" => {
-                let Some(consumed_at) = &slot.consumed_at else {
-                    bail!("Un repas validé doit porter une date de consommation.");
-                };
-                validate_date(consumed_at)?;
-                let Some(portions) = slot.portions else {
-                    bail!("Un repas validé doit préciser ses portions.");
-                };
-                if !portions.is_finite() || portions <= 0.0 {
-                    bail!("Le nombre de portions d’un repas validé doit être positif.");
+        if slot.items.is_empty() {
+            if !recipe_ids.contains(&slot.recipe_id) {
+                bail!("Un menu référence une recette inconnue.");
+            }
+            if let Some(planned) = slot.planned_portions {
+                if !planned.is_finite() || planned <= 0.0 {
+                    bail!("Le nombre de portions prévues doit être positif.");
                 }
-                if let Some(servings) = recipe_servings.get(&slot.recipe_id) {
-                    if portions > servings + 1e-9 {
-                        bail!("Un repas ne peut pas dépasser les portions de sa recette.");
+            }
+            if let Some(recipe) = recipe_by_id.get(&slot.recipe_id) {
+                for ingredient in &recipe.ingredients {
+                    let Some(product) = product_by_id.get(&ingredient.product_id) else {
+                        continue;
+                    };
+                    if !shopping.category_used_in_menus(&product.category) {
+                        bail!("Un menu utilise une recette avec un produit d’une catégorie non autorisée dans les menus.");
                     }
                 }
             }
-            _ => {
-                if slot.consumed_at.is_some() || slot.portions.is_some() {
-                    bail!("Un repas non validé ne doit pas porter de consommation.");
+            match slot.status.as_str() {
+                "done" => {
+                    let Some(consumed_at) = &slot.consumed_at else {
+                        bail!("Un repas validé doit porter une date de consommation.");
+                    };
+                    validate_date(consumed_at)?;
+                    let Some(portions) = slot.portions else {
+                        bail!("Un repas validé doit préciser ses portions.");
+                    };
+                    if !portions.is_finite() || portions <= 0.0 {
+                        bail!("Le nombre de portions d’un repas validé doit être positif.");
+                    }
+                    if let Some(servings) = recipe_servings.get(&slot.recipe_id) {
+                        if portions > servings + 1e-9 {
+                            bail!("Un repas ne peut pas dépasser les portions de sa recette.");
+                        }
+                    }
+                }
+                _ => {
+                    if slot.consumed_at.is_some() || slot.portions.is_some() {
+                        bail!("Un repas non validé ne doit pas porter de consommation.");
+                    }
+                }
+            }
+        } else {
+            let mut item_ids = HashSet::new();
+            for item in &slot.items {
+                if item.id <= 0 || !item_ids.insert(item.id) {
+                    bail!("Un identifiant d’élément de menu est invalide ou en double.");
+                }
+                match item.kind.as_str() {
+                    "recipe" => {
+                        let Some(recipe_id) = item.recipe_id else {
+                            bail!("Un élément recette de menu doit référencer une recette.");
+                        };
+                        if !recipe_ids.contains(&recipe_id) {
+                            bail!("Un menu référence une recette inconnue.");
+                        }
+                        if let Some(recipe) = recipe_by_id.get(&recipe_id) {
+                            for ingredient in &recipe.ingredients {
+                                let Some(product) = product_by_id.get(&ingredient.product_id)
+                                else {
+                                    continue;
+                                };
+                                if !shopping.category_used_in_menus(&product.category) {
+                                    bail!("Un menu utilise une recette avec un produit d’une catégorie non autorisée dans les menus.");
+                                }
+                            }
+                        }
+                        if let Some(planned) = item.planned_portions {
+                            if !planned.is_finite() || planned <= 0.0 {
+                                bail!("Le nombre de portions prévues doit être positif.");
+                            }
+                        }
+                        if let Some(consumed) = item.consumed_portions {
+                            if !consumed.is_finite() || consumed <= 0.0 {
+                                bail!("Le nombre de portions consommées doit être positif.");
+                            }
+                        }
+                    }
+                    "product" => {
+                        let Some(product_id) = item.product_id else {
+                            bail!("Un produit direct de menu doit référencer un produit.");
+                        };
+                        let Some(product) = product_by_id.get(&product_id) else {
+                            bail!("Un menu référence un produit inconnu.");
+                        };
+                        if !shopping.category_used_in_menus(&product.category) {
+                            bail!("Un menu utilise un produit d’une catégorie non autorisée dans les menus.");
+                        }
+                        let Some(qty) = item.quantity else {
+                            bail!("Un produit direct de menu doit avoir une quantité positive.");
+                        };
+                        if !qty.is_finite() || qty <= 0.0 {
+                            bail!("La quantité d’un produit direct de menu doit être positive.");
+                        }
+                        let unit = item.unit.as_deref().unwrap_or("").trim();
+                        if unit.is_empty() {
+                            bail!("L’unité d’un produit direct de menu est obligatoire.");
+                        }
+                        if let Some(lot_unit) = lot_units.get(&product_id) {
+                            if !units_compatible(lot_unit, unit, Some(*product)) {
+                                bail!("L’unité d’un produit direct de menu doit être compatible avec le stock.");
+                            }
+                        }
+                        validate_cooking_fields(
+                            item.cooking_method.as_deref(),
+                            item.weight_basis.as_deref(),
+                            item.yield_factor,
+                        )?;
+                    }
+                    _ => bail!("Type d’élément de menu inconnu."),
+                }
+            }
+            match slot.status.as_str() {
+                "done" => {
+                    let Some(consumed_at) = &slot.consumed_at else {
+                        bail!("Un repas validé doit porter une date de consommation.");
+                    };
+                    validate_date(consumed_at)?;
+                }
+                _ => {
+                    if slot.consumed_at.is_some() {
+                        bail!("Un repas non validé ne doit pas porter de consommation.");
+                    }
                 }
             }
         }
@@ -489,6 +679,21 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
     }
 
     validate_stock_events(shopping, &product_by_id, &lot_by_id)?;
+
+    if let Some(goals) = &shopping.nutrition_goals {
+        for (value, label) in [
+            (goals.energy_kcal, "L’objectif d’énergie"),
+            (goals.protein_g, "L’objectif de protéines"),
+            (goals.carbohydrate_g, "L’objectif de glucides"),
+            (goals.fat_g, "L’objectif de lipides"),
+            (goals.fiber_g, "L’objectif de fibres"),
+            (goals.salt_g, "L’objectif de sel"),
+        ] {
+            if let Some(v) = value {
+                validate_finite_non_negative(v, label)?;
+            }
+        }
+    }
 
     validate_finite_non_negative(shopping.monthly_budget, "Le budget courses")?;
     let mut override_keys = HashSet::new();
@@ -578,9 +783,10 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
                 .get(&line.product_id)
                 .or_else(|| recipe_units.get(&line.product_id))
             {
-                if expected != &line.net_unit.trim().to_lowercase() {
+                let product = product_by_id.get(&line.product_id).copied();
+                if !units_compatible(expected, &line.net_unit, product) {
                     bail!(
-                        "L’unité de contenance d’une ligne de bon de commande doit correspondre au produit."
+                        "L’unité de contenance d’une ligne de bon de commande doit être compatible avec le produit."
                     );
                 }
             }
@@ -753,7 +959,10 @@ fn validate_menu_reference(menu: &MenuSlotRef) -> Result<()> {
     if !(0..=6).contains(&menu.day_index) {
         bail!("Jour de menu invalide.");
     }
-    if !matches!(menu.meal.as_str(), "breakfast" | "lunch" | "dinner") {
+    if !matches!(
+        menu.meal.as_str(),
+        "breakfast" | "lunch" | "snack" | "dinner"
+    ) {
         bail!("Repas de menu inconnu.");
     }
     Ok(())

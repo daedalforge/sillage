@@ -1,8 +1,13 @@
 <script lang="ts">
-  import { Pencil, X } from "@lucide/svelte";
+  import { Pencil, TriangleExclamationPoint, X } from "@lucide/svelte";
   import { formatMoney, formatNumber } from "../domain";
-  import { recipeNutrition } from "../nutrition";
   import {
+    cookingMethodShortLabel,
+    recipeNutrition,
+  } from "../nutrition";
+  import {
+    baseUnitOf,
+    quantityInProductBase,
     quantityLabel,
     recipeCost,
     recipeCostPerPortion,
@@ -24,24 +29,61 @@
   const perPortion = $derived(recipe ? recipeCostPerPortion(shopping, recipe) : 0);
   const usage = $derived(recipe ? recipeUsageCount(shopping, recipe.id, weekStart) : 0);
   const nutrition = $derived(
-    recipe ? recipeNutrition(recipe, shopping.products, data.nutrition) : null
+    recipe ? recipeNutrition(recipe, shopping.products, data.nutrition, shopping.lots) : null
   );
+  const microRows = $derived.by(() => {
+    const full = nutrition?.fullPerPortion;
+    if (!full) return [];
+    return [
+      { label: "Fibres", value: `${formatNumber(full.fiberG, 1)} g` },
+      { label: "Sucres", value: `${formatNumber(full.sugarsG, 1)} g` },
+      { label: "Sel", value: `${formatNumber(full.saltG, 2)} g` },
+      { label: "Sodium", value: `${formatNumber(full.sodiumMg, 0)} mg` },
+      { label: "Eau", value: `${formatNumber(full.waterG, 0)} g` },
+      { label: "Calcium", value: `${formatNumber(full.calciumMg, 0)} mg` },
+      { label: "Fer", value: `${formatNumber(full.ironMg, 2)} mg` },
+      { label: "Magnésium", value: `${formatNumber(full.magnesiumMg, 0)} mg` },
+      { label: "Potassium", value: `${formatNumber(full.potassiumMg, 0)} mg` },
+      { label: "Vitamine C", value: `${formatNumber(full.vitaminCMg, 1)} mg` },
+      { label: "Vitamine E", value: `${formatNumber(full.vitaminEMg, 2)} mg` },
+      { label: "Vitamine D", value: `${formatNumber(full.vitaminDUg, 1)} µg` },
+    ];
+  });
   const ingredients = $derived.by(() => {
     if (!recipe) return [];
+    const detailByProduct = new Map(
+      (nutrition?.items ?? []).map((item) => [item.productId, item])
+    );
     return recipe.ingredients
       .map((ingredient) => {
         const product = shopping.products.find((item) => item.id === ingredient.productId);
         if (!product) return null;
+        const baseUnit = baseUnitOf(shopping, product.id);
+        const qtyInBase = quantityInProductBase(
+          shopping,
+          product.id,
+          ingredient.quantity,
+          ingredient.unit,
+          {
+            weightBasis: ingredient.weightBasis,
+            yieldFactor: ingredient.yieldFactor,
+            cookingMethod: ingredient.cookingMethod,
+          }
+        );
+        const stock = stockOf(shopping, product.id);
+        const price = recommendation(shopping, product.id);
         return {
           product,
           quantity: ingredient.quantity,
           unit: ingredient.unit,
-          stock: stockOf(shopping, product.id),
-          inStock: stockOf(shopping, product.id) >= ingredient.quantity - 1e-9,
-          cost: (() => {
-            const price = recommendation(shopping, product.id);
-            return price ? ingredient.quantity * price.unitPrice : null;
-          })(),
+          baseUnit,
+          qtyInBase,
+          cookingBadge: cookingMethodShortLabel(ingredient.cookingMethod),
+          weightBasis: ingredient.weightBasis ?? "raw",
+          stock,
+          inStock: stock >= qtyInBase - 1e-9,
+          cost: price ? qtyInBase * price.unitPrice : null,
+          nutritionDetail: detailByProduct.get(product.id),
         };
       })
       .filter((ingredient): ingredient is NonNullable<typeof ingredient> => Boolean(ingredient));
@@ -90,7 +132,10 @@
         <div>
           <p class="eyebrow">Coût de la recette</p>
           <strong>{formatMoney(totalCost, 2)}</strong>
-          <p>{formatMoney(perPortion, 2)} par portion · {recipe.servings} portion{recipe.servings > 1 ? "s" : ""}</p>
+          <p>
+            {formatMoney(perPortion, 2)} par portion · {recipe.servings}
+            portion{recipe.servings > 1 ? "s" : ""}
+          </p>
         </div>
       </div>
 
@@ -101,7 +146,7 @@
             <span class="shop-pill shop-pill--muted">par portion</span>
           {/if}
         </div>
-        {#if nutrition?.perPortion}
+        {#if nutrition?.perPortion && nutrition.fullPerPortion}
           <div class="shop-facts">
             <div class="shop-fact">
               <span>Énergie</span>
@@ -111,33 +156,85 @@
             <div class="shop-fact">
               <span>Protéines</span>
               <strong>{formatNumber(nutrition.perPortion.proteinG, 1)} g</strong>
-              <small>par portion</small>
+              <small>
+                {nutrition.macroSplit ? `${nutrition.macroSplit.proteinPct} %` : "par portion"}
+              </small>
             </div>
             <div class="shop-fact">
               <span>Glucides</span>
               <strong>{formatNumber(nutrition.perPortion.carbohydrateG, 1)} g</strong>
-              <small>par portion</small>
+              <small>
+                {nutrition.macroSplit
+                  ? `${nutrition.macroSplit.carbohydratePct} %`
+                  : "par portion"}
+              </small>
             </div>
             <div class="shop-fact">
               <span>Lipides</span>
               <strong>{formatNumber(nutrition.perPortion.fatG, 1)} g</strong>
-              <small>par portion</small>
+              <small>
+                {nutrition.macroSplit ? `${nutrition.macroSplit.fatPct} %` : "par portion"}
+              </small>
             </div>
           </div>
+
+          {#if nutrition.macroSplit}
+            <div class="nutrition-split-bar" aria-label="Répartition énergétique protéines glucides lipides">
+              <span
+                class="nutrition-split-p"
+                style={`width:${nutrition.macroSplit.proteinPct}%`}
+                title={`Protéines ${nutrition.macroSplit.proteinPct} %`}
+              ></span>
+              <span
+                class="nutrition-split-c"
+                style={`width:${nutrition.macroSplit.carbohydratePct}%`}
+                title={`Glucides ${nutrition.macroSplit.carbohydratePct} %`}
+              ></span>
+              <span
+                class="nutrition-split-f"
+                style={`width:${nutrition.macroSplit.fatPct}%`}
+                title={`Lipides ${nutrition.macroSplit.fatPct} %`}
+              ></span>
+            </div>
+          {/if}
+
           <p class="shop-panel-sub">
-            Estimation d’après les ingrédients crus, hors pertes de cuisson
-            {#if nutrition.approximate} · conversion volume/poids approximée{/if}
+            Fibres {formatNumber(nutrition.fullPerPortion.fiberG, 1)} g · Sucres
+            {formatNumber(nutrition.fullPerPortion.sugarsG, 1)} g · Sel
+            {formatNumber(nutrition.fullPerPortion.saltG, 2)} g par portion
+            {#if nutrition.approximate} · estimation{/if}
           </p>
+
+          <details class="shop-nutrition-details">
+            <summary class="shop-nutrition-details-title">
+              Détail micronutriments <span>par portion</span>
+            </summary>
+            <dl class="shop-nutrition-grid">
+              {#each microRows as row (row.label)}
+                <div class="shop-nutrition-item">
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              {/each}
+            </dl>
+          </details>
+
+          {#each nutrition.warnings as warning (warning)}
+            <div class="shop-menu-coverage is-warning nutrition-warning">
+              <TriangleExclamationPoint size={14} strokeWidth={1.8} aria-hidden="true" />
+              <span>{warning}</span>
+            </div>
+          {/each}
+
           {#if nutrition.missing.length > 0}
             <p class="form-error">
-              Estimation partielle : données manquantes pour
-              {nutrition.missing.join(", ")}.
+              Estimation partielle : données manquantes pour {nutrition.missing.join(", ")}.
             </p>
           {/if}
         {:else}
           <p class="shop-panel-sub">
-            Associez des valeurs nutritionnelles et une contenance aux produits de cette
-            recette pour calculer les macros.
+            Associez des valeurs nutritionnelles aux produits de cette recette (et un poids
+            unitaire pour les produits en pièces) pour calculer les macros.
           </p>
         {/if}
       </section>
@@ -164,15 +261,34 @@
                       aria-hidden="true"
                     >{ingredient.product.name.charAt(0).toUpperCase()}</span>
                     <div class="shop-product-copy">
-                      <strong>{ingredient.product.name}</strong>
-                      <small>{quantityLabel(ingredient.unit, ingredient.quantity)}</small>
+                      <strong>
+                        {ingredient.product.name}
+                        {#if ingredient.cookingBadge}
+                          <span class="shop-pill shop-pill--muted">{ingredient.cookingBadge}</span>
+                        {/if}
+                        {#if ingredient.weightBasis === "cooked"}
+                          <span class="shop-pill shop-pill--muted">pesé cuit</span>
+                        {/if}
+                      </strong>
+                      <small>
+                        {quantityLabel(ingredient.unit, ingredient.quantity)}
+                        {#if ingredient.nutritionDetail?.full}
+                          · {formatNumber(ingredient.nutritionDetail.full.energyKcal, 0)} kcal
+                        {/if}
+                      </small>
                     </div>
                   </div>
                 </div>
                 <div class="shop-detail-lot-side">
                   <strong>{ingredient.cost === null ? "—" : formatMoney(ingredient.cost, 2)}</strong>
-                  <small class={ingredient.inStock ? "shop-recipe-ingredient-status" : "shop-recipe-ingredient-status is-missing"}>
-                    {ingredient.inStock ? "En stock" : `Manque ${quantityLabel(ingredient.unit, Math.max(0, ingredient.quantity - ingredient.stock))}`}
+                  <small
+                    class={ingredient.inStock
+                      ? "shop-recipe-ingredient-status"
+                      : "shop-recipe-ingredient-status is-missing"}
+                  >
+                    {ingredient.inStock
+                      ? "En stock"
+                      : `Manque ${quantityLabel(ingredient.baseUnit, Math.max(0, ingredient.qtyInBase - ingredient.stock))}`}
                   </small>
                 </div>
               </div>
@@ -186,7 +302,11 @@
       {/if}
 
       <div class="shop-drawer-actions">
-        <button class="btn btn--outline btn--block" type="button" onclick={() => openModal({ type: "shopping-recipe", recipeId: recipe.id })}>
+        <button
+          class="btn btn--outline btn--block"
+          type="button"
+          onclick={() => openModal({ type: "shopping-recipe", recipeId: recipe.id })}
+        >
           <Pencil size={15} strokeWidth={1.75} aria-hidden="true" />Modifier la recette
         </button>
       </div>

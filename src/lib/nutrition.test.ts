@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeMacroSplit,
+  defaultYieldFactor,
   menuDayNutrition,
+  menuWeekNutrition,
   nutritionEntry,
+  pickBestVariantForMethod,
   productMacros,
   recipeNutrition,
 } from "./nutrition";
@@ -274,5 +278,171 @@ describe("nutrition des journées de menu", () => {
     expect(result.total).toBeNull();
     expect(result.meals).toBe(1);
     expect(result.missing).toEqual(["Inconnu"]);
+  });
+
+  it("calcule des œufs à la pièce, gère le cru vs cuit et conserve les macros", () => {
+    const eggProduct = product({
+      id: 10,
+      name: "Œufs",
+      nutritionId: 10,
+      unitWeightG: 55,
+    });
+    const eggRaw = entry({
+      id: 10,
+      name: "Oeuf cru",
+      foodState: "raw",
+      energyKcal: 140,
+      proteinG: 12.8,
+      carbohydrateG: 0.06,
+      fatG: 9.83,
+    });
+    const eggHard = entry({
+      id: 11,
+      name: "Oeuf dur",
+      foodState: "cooked",
+      energyKcal: 134,
+      proteinG: 13.5,
+      carbohydrateG: 0.52,
+      fatG: 8.62,
+    });
+    const eggSoft = entry({
+      id: 12,
+      name: "Oeuf à la coque",
+      foodState: "cooked",
+      energyKcal: 142,
+      proteinG: 12.2,
+      carbohydrateG: 1.08,
+      fatG: 9.82,
+    });
+
+    expect(pickBestVariantForMethod([eggHard, eggSoft], "hard_boiled")?.id).toBe(11);
+    expect(pickBestVariantForMethod([eggHard, eggSoft], "soft_boiled")?.id).toBe(12);
+
+    const twoRaw = productMacros(eggRaw, 2, "pièce", { product: eggProduct });
+    const twoSoft = productMacros(eggSoft, 2, "pièce", {
+      product: eggProduct,
+      cookingMethod: "soft_boiled",
+      weightBasis: "raw",
+    });
+    expect(twoRaw?.effectiveQuantity).toBeCloseTo(110);
+    expect(twoRaw?.macros.energyKcal).toBeCloseTo(154);
+    expect(twoSoft?.macros.energyKcal).toBeCloseTo(156.2);
+
+    // Pâtes : 100 g sèches (358 kcal/100g) vs 230 g cuites avec rendement 2,3
+    const dryPasta = entry({
+      id: 20,
+      name: "Pâtes sèches, crues",
+      foodState: "raw",
+      energyKcal: 358,
+      proteinG: 12,
+      carbohydrateG: 72,
+      fatG: 1.5,
+    });
+    const pastaProduct = product({ id: 20, name: "Pâtes", nutritionId: 20 });
+    expect(defaultYieldFactor("boiled", pastaProduct, dryPasta)).toBeCloseTo(2.3);
+    const weighedCooked = productMacros(dryPasta, 230, "g", {
+      product: pastaProduct,
+      cookingMethod: "boiled",
+      weightBasis: "cooked",
+    });
+    expect(weighedCooked?.effectiveQuantity).toBeCloseTo(100);
+    expect(weighedCooked?.macros.energyKcal).toBeCloseTo(358);
+
+    // Poulet : 150 g cru avec fiche grillée (141 kcal/100g) et rendement 0,75
+    const grilledChicken = entry({
+      id: 30,
+      name: "Poulet, filet sans peau grillé/poêlé",
+      foodState: "cooked",
+      energyKcal: 141,
+      proteinG: 30.1,
+      carbohydrateG: null,
+      fatG: 2.0,
+    });
+    const chickenProduct = product({ id: 30, name: "Filet de poulet", nutritionId: 30 });
+    const chickenResult = productMacros(grilledChicken, 150, "g", {
+      product: chickenProduct,
+      cookingMethod: "pan",
+      weightBasis: "raw",
+    });
+    expect(chickenResult).not.toBeNull();
+    expect(chickenResult?.effectiveQuantity).toBeCloseTo(112.5);
+    expect(chickenResult?.macros.energyKcal).toBeCloseTo(158.625);
+    expect(chickenResult?.macros.carbohydrateG).toBe(0);
+  });
+
+  it("gère les portions planifiées multi-items, les produits directs, les collations et la surcharge de lot", () => {
+    const state = shoppingState({
+      products: [
+        product({ id: 1, name: "Gratin", nutritionId: 1 }),
+        product({ id: 2, name: "Œufs", nutritionId: 2, unitWeightG: 55 }),
+      ],
+      lots: [
+        {
+          id: 1,
+          productId: 1,
+          store: "Biocoop",
+          brand: "Bio",
+          unit: "paquet",
+          unitPlural: "paquets",
+          quantity: 1,
+          netQuantity: 500,
+          netUnit: "g",
+          unitPrice: 3,
+          purchaseDate: "2026-01-01",
+          expiryDate: null,
+          nutritionId: 3, // surcharge spécifique au lot actif !
+        },
+      ],
+      recipes: [
+        recipe({
+          id: 1,
+          servings: 4, // recette de 4 parts
+          ingredients: [{ productId: 1, quantity: 400, unit: "g" }],
+        }),
+      ],
+      menuSlots: [
+        {
+          weekStart: "2026-01-05",
+          dayIndex: 0,
+          meal: "lunch",
+          status: "planned",
+          consumedAt: null,
+          portions: null,
+          items: [
+            // Seulement 1 part planifiée (pas les 4 !) + 2 œufs directs
+            { id: 1, kind: "recipe", recipeId: 1, plannedPortions: 1 },
+            { id: 2, kind: "product", productId: 2, quantity: 2, unit: "pièce" },
+          ],
+        },
+        {
+          weekStart: "2026-01-05",
+          dayIndex: 0,
+          meal: "snack",
+          status: "planned",
+          consumedAt: null,
+          portions: null,
+          items: [{ id: 1, kind: "product", productId: 2, quantity: 1, unit: "pièce" }],
+        },
+      ],
+    });
+
+    const entries = [
+      entry({ id: 1, energyKcal: 100 }),
+      entry({ id: 2, energyKcal: 140, proteinG: 12.8, carbohydrateG: 0.1, fatG: 9.8, fiberG: 0 }),
+      entry({ id: 3, energyKcal: 200, proteinG: 15, carbohydrateG: 25, fatG: 4, fiberG: 6 }),
+    ];
+
+    const day = menuDayNutrition(state, entries, "2026-01-05", 0);
+    // 1 part de recette (100 g avec fiche lot #3 à 200 kcal/100g = 200 kcal)
+    // + 3 œufs au total (3 * 55 g = 165 g à 140 kcal/100g = 231 kcal) => 431 kcal
+    expect(day.meals).toBe(2);
+    expect(day.itemCount).toBe(3);
+    expect(day.total?.energyKcal).toBeCloseTo(431, 3);
+    expect(day.fullTotal?.fiberG).toBeCloseTo(6, 3);
+    expect(computeMacroSplit(day.total)).not.toBeNull();
+
+    const week = menuWeekNutrition(state, entries, "2026-01-05");
+    expect(week.activeDays).toBe(1);
+    expect(week.average?.energyKcal).toBeCloseTo(431, 3);
   });
 });

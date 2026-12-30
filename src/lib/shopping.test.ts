@@ -916,4 +916,77 @@ describe("shopping calendar and helpers", () => {
     expect(shopping.monthlyBudget).toBe(40);
     expect(shopping.products[0].name).toBe("Café en grains 500 g");
   });
+
+  it("gère les conversions d'unités (kg/g, pièces) et les créneaux multi-items avec produits directs", () => {
+    const shopping = emptyShoppingState();
+    shopping.products = [
+      { id: 1, name: "Riz", description: "", category: "food" },
+      { id: 2, name: "Œufs", description: "", category: "food", unitWeightG: 55 },
+    ];
+    purchaseStock(shopping, {
+      productId: 1,
+      store: "E.Leclerc",
+      unit: "paquet",
+      netQuantity: 1,
+      netUnit: "kg",
+      quantity: 1,
+      unitPrice: 2.5,
+      purchaseDate: "2026-12-28",
+      expiryDate: null,
+    });
+    purchaseStock(shopping, {
+      productId: 2,
+      store: "E.Leclerc",
+      unit: "boîte",
+      netQuantity: 6,
+      netUnit: "pièce",
+      quantity: 1,
+      unitPrice: 2.4,
+      purchaseDate: "2026-12-28",
+      expiryDate: null,
+    });
+    // Recette exprimée en grammes alors que le lot de riz est en kg !
+    shopping.recipes = [
+      {
+        id: 1,
+        name: "Riz sauté",
+        kind: "plat",
+        servings: 4,
+        description: "",
+        ingredients: [{ productId: 1, quantity: 400, unit: "g" }],
+      },
+    ];
+    shopping.menuSlots = [
+      {
+        weekStart: WEEK,
+        dayIndex: 0,
+        meal: "lunch",
+        status: "planned",
+        consumedAt: null,
+        portions: null,
+        items: [
+          { id: 1, kind: "recipe", recipeId: 1, plannedPortions: 2 }, // 2/4 * 400 g = 200 g = 0,2 kg
+          { id: 2, kind: "product", productId: 2, quantity: 2, unit: "pièce" },
+        ],
+      },
+    ];
+
+    const demand = menuDemand(shopping, WEEK);
+    expect(demand.get(1)).toBeCloseTo(0.2); // 0,2 kg
+    expect(demand.get(2)).toBeCloseTo(2); // 2 pièces
+
+    const validated = validateMenuSlot(shopping, WEEK, 0, "lunch", {
+      date: "2026-12-28",
+    });
+    expect(validated.ok).toBe(true);
+    expect(stockOf(shopping, 1)).toBeCloseTo(0.8);
+    expect(stockOf(shopping, 2)).toBeCloseTo(4);
+
+    const reopened = reopenMenuSlot(shopping, WEEK, 0, "lunch", {
+      date: "2026-12-28",
+    });
+    expect(reopened.ok).toBe(true);
+    expect(stockOf(shopping, 1)).toBeCloseTo(1);
+    expect(stockOf(shopping, 2)).toBeCloseTo(6);
+  });
 });

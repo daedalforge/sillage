@@ -175,6 +175,15 @@ pub struct ShoppingProduct {
     pub description: String,
     #[serde(default)]
     pub nutrition_id: Option<i64>,
+    /// Poids net comestible d’une pièce en grammes (ex. 55 g pour un œuf).
+    #[serde(default)]
+    pub unit_weight_g: Option<f64>,
+    /// Masse volumique en g/ml (ex. 0,92 pour l’huile, 1,03 pour le lait).
+    #[serde(default)]
+    pub density_g_per_ml: Option<f64>,
+    /// Part comestible dans (0, 1] lorsque l’ingrédient est pesé brut (ex. 0,70 pour un avocat).
+    #[serde(default)]
+    pub edible_ratio: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -188,6 +197,8 @@ pub struct NutritionEntry {
     pub quantity: String,
     pub group_name: String,
     pub basis: String,
+    #[serde(default = "default_food_state")]
+    pub food_state: String,
     pub energy_kcal: Option<f64>,
     pub energy_kj: Option<f64>,
     pub water_g: Option<f64>,
@@ -206,6 +217,59 @@ pub struct NutritionEntry {
     pub vitamin_e_mg: Option<f64>,
     pub vitamin_d_ug: Option<f64>,
     pub fetched_at: Option<String>,
+}
+
+fn default_food_state() -> String {
+    "unknown".to_string()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomNutritionInput {
+    #[serde(default)]
+    pub id: Option<i64>,
+    pub name: String,
+    #[serde(default)]
+    pub brand: String,
+    #[serde(default)]
+    pub quantity: String,
+    #[serde(default)]
+    pub group_name: String,
+    pub basis: String,
+    #[serde(default = "default_food_state")]
+    pub food_state: String,
+    #[serde(default)]
+    pub energy_kcal: Option<f64>,
+    #[serde(default)]
+    pub water_g: Option<f64>,
+    #[serde(default)]
+    pub protein_g: Option<f64>,
+    #[serde(default)]
+    pub carbohydrate_g: Option<f64>,
+    #[serde(default)]
+    pub fat_g: Option<f64>,
+    #[serde(default)]
+    pub sugars_g: Option<f64>,
+    #[serde(default)]
+    pub fiber_g: Option<f64>,
+    #[serde(default)]
+    pub salt_g: Option<f64>,
+    #[serde(default)]
+    pub sodium_mg: Option<f64>,
+    #[serde(default)]
+    pub calcium_mg: Option<f64>,
+    #[serde(default)]
+    pub iron_mg: Option<f64>,
+    #[serde(default)]
+    pub magnesium_mg: Option<f64>,
+    #[serde(default)]
+    pub potassium_mg: Option<f64>,
+    #[serde(default)]
+    pub vitamin_c_mg: Option<f64>,
+    #[serde(default)]
+    pub vitamin_e_mg: Option<f64>,
+    #[serde(default)]
+    pub vitamin_d_ug: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -229,15 +293,26 @@ pub struct ShoppingLot {
     pub purchase_date: String,
     #[serde(default)]
     pub expiry_date: Option<String>,
+    /// Surcharge nutritionnelle spécifique au lot (marque/gamme), prioritaire sur le produit.
+    #[serde(default)]
+    pub nutrition_id: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecipeIngredient {
     pub product_id: i64,
     pub quantity: f64,
     #[serde(default)]
     pub unit: String,
+    #[serde(default)]
+    pub cooking_method: Option<String>,
+    #[serde(default)]
+    pub weight_basis: Option<String>,
+    #[serde(default)]
+    pub yield_factor: Option<f64>,
+    #[serde(default)]
+    pub nutrition_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -253,19 +328,68 @@ pub struct Recipe {
     pub ingredients: Vec<RecipeIngredient>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuSlotItem {
+    pub id: i64,
+    pub kind: String,
+    #[serde(default)]
+    pub recipe_id: Option<i64>,
+    #[serde(default)]
+    pub planned_portions: Option<f64>,
+    #[serde(default)]
+    pub consumed_portions: Option<f64>,
+    #[serde(default)]
+    pub product_id: Option<i64>,
+    #[serde(default)]
+    pub quantity: Option<f64>,
+    #[serde(default)]
+    pub unit: Option<String>,
+    #[serde(default)]
+    pub cooking_method: Option<String>,
+    #[serde(default)]
+    pub weight_basis: Option<String>,
+    #[serde(default)]
+    pub yield_factor: Option<f64>,
+    #[serde(default)]
+    pub nutrition_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuSlot {
     pub week_start: String,
     pub day_index: i64,
     pub meal: String,
+    #[serde(default)]
     pub recipe_id: i64,
+    #[serde(default)]
+    pub planned_portions: Option<f64>,
+    #[serde(default)]
+    pub items: Vec<MenuSlotItem>,
     #[serde(default = "default_menu_status")]
     pub status: String,
     #[serde(default)]
     pub consumed_at: Option<String>,
     #[serde(default)]
     pub portions: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NutritionGoals {
+    #[serde(default)]
+    pub energy_kcal: Option<f64>,
+    #[serde(default)]
+    pub protein_g: Option<f64>,
+    #[serde(default)]
+    pub carbohydrate_g: Option<f64>,
+    #[serde(default)]
+    pub fat_g: Option<f64>,
+    #[serde(default)]
+    pub fiber_g: Option<f64>,
+    #[serde(default)]
+    pub salt_g: Option<f64>,
 }
 
 fn default_menu_status() -> String {
@@ -461,6 +585,10 @@ pub struct ShoppingState {
     pub stock_events: Vec<StockEvent>,
     #[serde(default = "default_category_configs")]
     pub category_configs: Vec<ShoppingCategoryConfig>,
+    #[serde(default)]
+    pub nutrition_goals: Option<NutritionGoals>,
+    #[serde(default)]
+    pub show_snacks: bool,
 }
 
 impl Default for ShoppingState {
@@ -478,6 +606,8 @@ impl Default for ShoppingState {
             default_order_account_id: None,
             stock_events: Vec::new(),
             category_configs: default_category_configs(),
+            nutrition_goals: None,
+            show_snacks: false,
         }
     }
 }

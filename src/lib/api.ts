@@ -6,6 +6,7 @@ import type {
   CategoryDeleteInput,
   CategoryInput,
   CreditInput,
+  CustomNutritionInput,
   EnvelopeFullInput,
   EnvelopeInput,
   GoalsInput,
@@ -60,8 +61,22 @@ export const api = {
     transactions: TransactionInput[]
   ): Promise<AppState> =>
     invoke("save_shopping_order", { orderId, shopping, transactions }),
-  searchNutrition: (query: string): Promise<NutritionEntry[]> =>
-    invoke("search_nutrition", { query }),
+  searchNutrition: (
+    query: string,
+    stateFilter?: string | null,
+    sourceFilter?: string | null
+  ): Promise<NutritionEntry[]> =>
+    invoke("search_nutrition", {
+      query,
+      stateFilter: stateFilter ?? null,
+      sourceFilter: sourceFilter ?? null,
+    }),
+  nutritionVariants: (entryId: number): Promise<NutritionEntry[]> =>
+    invoke("nutrition_variants", { entryId }),
+  saveCustomNutrition: (input: CustomNutritionInput): Promise<NutritionEntry> =>
+    invoke("save_custom_nutrition", { input }),
+  deleteCustomNutrition: (id: number): Promise<void> =>
+    invoke("delete_custom_nutrition", { id }),
   searchOpenFoodFacts: (query: string): Promise<NutritionEntry[]> =>
     invoke("search_openfoodfacts", { query }),
   exportBackup: (): Promise<string> => invoke("export_backup"),

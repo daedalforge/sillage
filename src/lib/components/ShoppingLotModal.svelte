@@ -4,13 +4,17 @@
   import { formatAmountInput, formatMoney, formatNumber, parseAmount } from "../domain";
   import {
     baseUnitOf,
+    isRecipeCategory,
     pluralUnit,
     pluralizeUnitName,
     purchaseStock,
     wasteStockLot,
   } from "../shopping";
+  import { compatibleUnitChoices } from "../units";
   import { app, closeModal, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
+  import type { NutritionEntry } from "../types";
   import BaseModal from "./BaseModal.svelte";
+  import NutritionPicker from "./NutritionPicker.svelte";
 
   let {
     lotId,
@@ -34,6 +38,11 @@
     unitPrice: lot ? formatAmountInput(lot.unitPrice) : "",
     purchaseDate: lot?.purchaseDate ?? data.today,
     expiryDate: lot?.expiryDate ?? "",
+    nutritionId: lot?.nutritionId ?? null,
+    selectedNutrition:
+      lot?.nutritionId != null
+        ? data.nutrition.find((entry) => entry.id === lot.nutritionId)
+        : undefined,
   }));
 
   let productId = $state(initial.productId);
@@ -46,9 +55,21 @@
   let unitPrice = $state(initial.unitPrice);
   let purchaseDate = $state(initial.purchaseDate);
   let expiryDate = $state(initial.expiryDate);
+  let nutritionId = $state<number | null>(initial.nutritionId);
+  let selectedNutrition = $state<NutritionEntry | undefined>(initial.selectedNutrition);
+  let showNutritionOverride = $state(Boolean(initial.nutritionId));
   let error = $state("");
 
   const product = $derived(shopping.products.find((item) => item.id === productId));
+  const productIsFood = $derived(
+    product ? isRecipeCategory(shopping, product.category) : false
+  );
+  const selectedLotNutrition = $derived(
+    selectedNutrition ??
+      (nutritionId !== null
+        ? data.nutrition.find((entry) => entry.id === nutritionId)
+        : undefined)
+  );
   const parsedQuantity = $derived(parseAmount(quantity));
   const parsedPrice = $derived(parseAmount(unitPrice));
   const parsedNetQuantity = $derived(parseAmount(netQuantity));
@@ -77,10 +98,11 @@
     return [...units].filter((entry) => entry.trim().length > 0);
   });
   const netUnitChoices = $derived.by(() => {
-    const units = new Set<string>(["g", "ml", "pièce"]);
-    for (const item of shopping.lots) {
-      if (item.productId === productId) units.add(item.netUnit);
+    const existingLot = shopping.lots.find((item) => item.productId === productId);
+    if (existingLot) {
+      return compatibleUnitChoices(existingLot.netUnit, product, netUnit);
     }
+    const units = new Set<string>(["g", "kg", "ml", "cl", "L", "pièce"]);
     if (netUnit) units.add(netUnit);
     return [...units].filter((entry) => entry.trim().length > 0);
   });
@@ -160,6 +182,7 @@
           target.unitPrice = parsedPrice;
           target.purchaseDate = purchaseDate;
           target.expiryDate = expiryDate || null;
+          target.nutritionId = productIsFood ? nutritionId ?? null : null;
         }
       });
       if (!ok) return;
@@ -183,7 +206,14 @@
         purchaseDate,
         expiryDate: expiryDate || null,
       });
-      if (!result.ok) failure = result.error ?? "L’achat n’a pas pu être enregistré.";
+      if (!result.ok) {
+        failure = result.error ?? "L’achat n’a pas pu être enregistré.";
+        return;
+      }
+      if (productIsFood && nutritionId !== null) {
+        const createdLot = next.lots[next.lots.length - 1];
+        if (createdLot) createdLot.nutritionId = nutritionId;
+      }
     });
     if (!ok) return;
     if (failure) {
@@ -376,6 +406,35 @@
         <span>Total du lot</span>
         <strong>{formatMoney(total, 2)}</strong>
       </div>
+
+      {#if productIsFood}
+        <details class="nutrition-lot-details" bind:open={showNutritionOverride}>
+          <summary>
+            Valeurs nutritionnelles spécifiques à ce lot <em>facultatif</em>
+            {#if selectedLotNutrition}
+              <span class="shop-pill shop-pill--ok">Associée</span>
+            {/if}
+          </summary>
+          <p class="form-help">
+            Utile si cette marque ou gamme diffère du produit générique (ex. steak haché
+            5 % vs 15 %, yaourt grec, marque OpenFoodFacts). Sinon la fiche du produit
+            s’applique automatiquement.
+          </p>
+          <NutritionPicker
+            selected={selectedLotNutrition}
+            defaultQuery={[product?.name ?? "", brand.trim()].filter(Boolean).join(" ")}
+            context="lot"
+            onSelect={(entry) => {
+              nutritionId = entry.id;
+              selectedNutrition = entry;
+            }}
+            onClear={() => {
+              nutritionId = null;
+              selectedNutrition = undefined;
+            }}
+          />
+        </details>
+      {/if}
 
       {#if error}
         <p class="form-error">{error}</p>

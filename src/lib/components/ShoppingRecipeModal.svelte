@@ -1,10 +1,41 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { ChefHat, Copy, Plus, Trash, X } from "@lucide/svelte";
-  import { formatMoney, parseAmount } from "../domain";
-  import { isRecipeCategory, recipeProducts, recommendation } from "../shopping";
-  import { app, closeModal, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
-  import type { RecipeKind } from "../types";
+  import { ChefHat, Copy, Flame, Plus, Trash, X } from "@lucide/svelte";
+  import { api } from "../api";
+  import { formatMoney, formatNumber, parseAmount } from "../domain";
+  import {
+    COOKING_METHODS,
+    cookingMethodShortLabel,
+    defaultYieldFactor,
+    foodStateLabel,
+    pickBestVariantForMethod,
+    recipeNutrition,
+  } from "../nutrition";
+  import {
+    baseUnitOf,
+    isRecipeCategory,
+    quantityInProductBase,
+    recipeProducts,
+    recommendation,
+    removeRecipeFromMenus,
+    slotUsesRecipe,
+  } from "../shopping";
+  import { compatibleUnitChoices, unitsCompatible } from "../units";
+  import {
+    app,
+    closeModal,
+    openModal,
+    requestConfirm,
+    showToast,
+    updateShopping,
+  } from "../store.svelte";
+  import type {
+    CookingMethod,
+    NutritionEntry,
+    Recipe,
+    RecipeKind,
+    WeightBasis,
+  } from "../types";
   import BaseModal from "./BaseModal.svelte";
 
   interface IngredientDraft {
@@ -12,6 +43,11 @@
     productId: number;
     quantity: string;
     unit: string;
+    cookingMethod: CookingMethod | "";
+    weightBasis: WeightBasis;
+    yieldFactor: string;
+    nutritionId: number | null;
+    cookingOpen: boolean;
   }
 
   let { recipeId }: { recipeId?: number } = $props();
@@ -25,10 +61,23 @@
   const editing = $derived(Boolean(recipe) && !copying);
   const availableProducts = $derived(recipeProducts(shopping));
   const recipeMenus = $derived(
-    recipe ? shopping.menuSlots.filter((slot) => slot.recipeId === recipe.id).length : 0
+    recipe ? shopping.menuSlots.filter((slot) => slotUsesRecipe(slot, recipe.id)).length : 0
   );
 
   let keySeed = 0;
+  let variantsByEntryId = $state<Record<number, NutritionEntry[]>>({});
+  let loadedVariantEntries = $state<NutritionEntry[]>([]);
+
+  const allNutritionEntries = $derived.by(() => {
+    const map = new Map<number, NutritionEntry>();
+    for (const entry of data.nutrition) map.set(entry.id, entry);
+    for (const entry of loadedVariantEntries) map.set(entry.id, entry);
+    return [...map.values()];
+  });
+
+  function ingredientProduct(productId: number) {
+    return shopping.products.find((item) => item.id === productId);
+  }
 
   function defaultUnit(productId: number, current = ""): string {
     const lot = shopping.lots.find((item) => item.productId === productId);
@@ -43,18 +92,22 @@
   }
 
   function unitChoices(productId: number, current: string): string[] {
-    const units = new Set<string>(["g", "ml", "pièce"]);
-    for (const lot of shopping.lots) {
-      if (lot.productId === productId) units.add(lot.netUnit);
-    }
-    if (current.trim()) units.add(current.trim());
-    return [...units].filter((entry) => entry.trim().length > 0);
+    if (!productId) return ["g", "kg", "ml", "cl", "L", "pièce"];
+    const product = ingredientProduct(productId);
+    const base = baseUnitOf(shopping, productId);
+    return compatibleUnitChoices(base, product, current);
   }
 
   function newIngredient(
     productId = 0,
     quantity = "1",
-    unit = ""
+    unit = "",
+    cooking?: {
+      cookingMethod?: CookingMethod | null;
+      weightBasis?: WeightBasis | null;
+      yieldFactor?: number | null;
+      nutritionId?: number | null;
+    }
   ): IngredientDraft {
     keySeed += 1;
     return {
@@ -62,6 +115,14 @@
       productId,
       quantity,
       unit: unit || (productId ? defaultUnit(productId) : ""),
+      cookingMethod: cooking?.cookingMethod ?? "",
+      weightBasis: cooking?.weightBasis ?? "raw",
+      yieldFactor:
+        cooking?.yieldFactor != null ? formatNumber(cooking.yieldFactor, 2) : "",
+      nutritionId: cooking?.nutritionId ?? null,
+      cookingOpen: Boolean(
+        cooking?.cookingMethod || cooking?.nutritionId || cooking?.weightBasis === "cooked"
+      ),
     };
   }
 
@@ -73,11 +134,12 @@
     ingredients:
       recipe && recipe.ingredients.length
         ? recipe.ingredients.map((ingredient) =>
-            newIngredient(
-              ingredient.productId,
-              String(ingredient.quantity),
-              ingredient.unit
-            )
+            newIngredient(ingredient.productId, String(ingredient.quantity), ingredient.unit, {
+              cookingMethod: ingredient.cookingMethod,
+              weightBasis: ingredient.weightBasis,
+              yieldFactor: ingredient.yieldFactor,
+              nutritionId: ingredient.nutritionId,
+            })
           )
         : [newIngredient()],
   }));
@@ -89,6 +151,54 @@
   let ingredients = $state<IngredientDraft[]>(initial.ingredients);
   let error = $state("");
 
+  async function ensureVariants(productId: number): Promise<NutritionEntry[]> {
+    const product = ingredientProduct(productId);
+    const entryId = product?.nutritionId;
+    if (!entryId) return [];
+    if (variantsByEntryId[entryId]) return variantsByEntryId[entryId];
+    try {
+      const list = await api.nutritionVariants(entryId);
+      variantsByEntryId = { ...variantsByEntryId, [entryId]: list };
+      if (list.length > 0) {
+        loadedVariantEntries = [...loadedVariantEntries, ...list];
+      }
+      return list;
+    } catch {
+      return [];
+    }
+  }
+
+  function variantsFor(productId: number): NutritionEntry[] {
+    const entryId = ingredientProduct(productId)?.nutritionId;
+    if (!entryId) return [];
+    return variantsByEntryId[entryId] ?? [];
+  }
+
+  async function toggleCooking(ingredient: IngredientDraft): Promise<void> {
+    ingredient.cookingOpen = !ingredient.cookingOpen;
+    if (ingredient.cookingOpen && ingredient.productId) {
+      await ensureVariants(ingredient.productId);
+    }
+  }
+
+  async function onCookingMethodChange(ingredient: IngredientDraft): Promise<void> {
+    const product = ingredientProduct(ingredient.productId);
+    if (!ingredient.cookingMethod || ingredient.cookingMethod === "raw") {
+      ingredient.nutritionId = null;
+      ingredient.yieldFactor = "";
+      return;
+    }
+    const baseEntry = product?.nutritionId
+      ? allNutritionEntries.find((e) => e.id === product.nutritionId)
+      : undefined;
+    const suggestedYield = defaultYieldFactor(ingredient.cookingMethod, product, baseEntry);
+    ingredient.yieldFactor = formatNumber(suggestedYield, 2);
+
+    const list = await ensureVariants(ingredient.productId);
+    const matched = pickBestVariantForMethod(list, ingredient.cookingMethod);
+    ingredient.nutritionId = matched ? matched.id : null;
+  }
+
   const estimatedCost = $derived(
     ingredients.reduce((total, ingredient) => {
       if (!ingredient.productId) return total;
@@ -96,14 +206,47 @@
       const price = recommendation(shopping, ingredient.productId);
       if (quantity === null || quantity <= 0 || !price) return total;
       const unit = ingredient.unit.trim() || defaultUnit(ingredient.productId);
-      if (unit.toLowerCase() !== price.netUnit.toLowerCase()) return total;
-      return total + quantity * price.unitPrice;
+      const parsedYield = ingredient.yieldFactor.trim()
+        ? parseAmount(ingredient.yieldFactor)
+        : null;
+      const qtyInBase = quantityInProductBase(shopping, ingredient.productId, quantity, unit, {
+        weightBasis: ingredient.weightBasis,
+        yieldFactor: parsedYield && parsedYield > 0 ? parsedYield : null,
+        cookingMethod: ingredient.cookingMethod || null,
+      });
+      return total + qtyInBase * price.unitPrice;
     }, 0)
   );
 
-  function ingredientProduct(productId: number) {
-    return shopping.products.find((item) => item.id === productId);
-  }
+  const previewNutrition = $derived.by(() => {
+    const parsedServings = parseAmount(servings);
+    const validIngredients = ingredients
+      .map((item) => {
+        const qty = parseAmount(item.quantity);
+        if (!item.productId || qty === null || qty <= 0) return null;
+        const parsedYield = item.yieldFactor.trim() ? parseAmount(item.yieldFactor) : null;
+        return {
+          productId: item.productId,
+          quantity: qty,
+          unit: item.unit.trim() || defaultUnit(item.productId),
+          cookingMethod: item.cookingMethod || null,
+          weightBasis: item.weightBasis,
+          yieldFactor: parsedYield && parsedYield > 0 ? parsedYield : null,
+          nutritionId: item.nutritionId,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+    if (validIngredients.length === 0) return null;
+    const draftRecipe: Recipe = {
+      id: 0,
+      name: name.trim() || "Brouillon",
+      kind,
+      servings: parsedServings && parsedServings > 0 ? parsedServings : 1,
+      description: "",
+      ingredients: validIngredients,
+    };
+    return recipeNutrition(draftRecipe, shopping.products, allNutritionEntries, shopping.lots);
+  });
 
   function addIngredient(): void {
     const used = new Set(ingredients.map((ingredient) => ingredient.productId));
@@ -113,6 +256,10 @@
 
   function syncUnit(ingredient: IngredientDraft): void {
     ingredient.unit = defaultUnit(ingredient.productId, ingredient.unit);
+    ingredient.nutritionId = null;
+    if (ingredient.cookingOpen && ingredient.productId) {
+      void ensureVariants(ingredient.productId);
+    }
   }
 
   function removeIngredient(key: number): void {
@@ -133,11 +280,12 @@
     description = recipe.description;
     ingredients = recipe.ingredients.length
       ? recipe.ingredients.map((ingredient) =>
-          newIngredient(
-            ingredient.productId,
-            String(ingredient.quantity),
-            ingredient.unit
-          )
+          newIngredient(ingredient.productId, String(ingredient.quantity), ingredient.unit, {
+            cookingMethod: ingredient.cookingMethod,
+            weightBasis: ingredient.weightBasis,
+            yieldFactor: ingredient.yieldFactor,
+            nutritionId: ingredient.nutritionId,
+          })
         )
       : [newIngredient()];
     copying = true;
@@ -152,7 +300,13 @@
       error = "Le nom de la recette est obligatoire.";
       return;
     }
-    if (shopping.recipes.some((item) => item.id !== recipeId && item.name.toLocaleLowerCase() === trimmedName.toLocaleLowerCase())) {
+    if (
+      shopping.recipes.some(
+        (item) =>
+          item.id !== (copying ? undefined : recipeId) &&
+          item.name.toLocaleLowerCase() === trimmedName.toLocaleLowerCase()
+      )
+    ) {
       error = "Une recette porte déjà ce nom.";
       return;
     }
@@ -166,7 +320,18 @@
       return;
     }
 
-    const merged = new Map<number, { quantity: number; unit: string }>();
+    const merged = new Map<
+      number,
+      {
+        quantity: number;
+        unit: string;
+        cookingMethod: CookingMethod | null;
+        weightBasis: WeightBasis | null;
+        yieldFactor: number | null;
+        nutritionId: number | null;
+      }
+    >();
+
     for (const ingredient of ingredients) {
       const product = ingredientProduct(ingredient.productId);
       if (!product) {
@@ -174,7 +339,8 @@
         return;
       }
       if (!isRecipeCategory(shopping, product.category)) {
-        error = "Les ingrédients d’une recette doivent appartenir à une catégorie autorisée dans les recettes.";
+        error =
+          "Les ingrédients d’une recette doivent appartenir à une catégorie autorisée dans les recettes.";
         return;
       }
       const quantity = parseAmount(ingredient.quantity);
@@ -188,28 +354,44 @@
         return;
       }
       const lot = shopping.lots.find((item) => item.productId === product.id);
-      if (lot && lot.netUnit.toLowerCase() !== unit.toLowerCase()) {
-        error = `L’unité de ${product.name} doit être « ${lot.netUnit} ».`;
+      if (lot && !unitsCompatible(lot.netUnit, unit, product)) {
+        error = `L’unité « ${unit} » de ${product.name} n’est pas compatible avec le stock (${lot.netUnit}). Renseignez le poids d’une pièce sur la fiche produit si nécessaire.`;
         return;
       }
+      let parsedYield: number | null = null;
+      if (ingredient.yieldFactor.trim()) {
+        const value = parseAmount(ingredient.yieldFactor);
+        if (value === null || value <= 0 || value > 10) {
+          error = `Le rendement de cuisson de ${product.name} doit être compris entre 0 et 10.`;
+          return;
+        }
+        parsedYield = value;
+      }
+
       const current = merged.get(product.id);
       if (current && current.unit.toLowerCase() !== unit.toLowerCase()) {
-        error = `Un même ingrédient doit utiliser une seule unité.`;
+        error = `Un même ingrédient (${product.name}) ne doit pas apparaître avec deux unités différentes.`;
         return;
       }
       merged.set(product.id, {
         quantity: (current?.quantity ?? 0) + quantity,
         unit,
+        cookingMethod: ingredient.cookingMethod || null,
+        weightBasis: ingredient.weightBasis === "cooked" ? "cooked" : null,
+        yieldFactor: parsedYield,
+        nutritionId: ingredient.nutritionId ?? null,
       });
     }
 
-    const nextIngredients = [...merged.entries()].map(
-      ([productId, value]) => ({
-        productId,
-        quantity: value.quantity,
-        unit: value.unit,
-      })
-    );
+    const nextIngredients = [...merged.entries()].map(([productId, value]) => ({
+      productId,
+      quantity: value.quantity,
+      unit: value.unit,
+      cookingMethod: value.cookingMethod,
+      weightBasis: value.weightBasis,
+      yieldFactor: value.yieldFactor,
+      nutritionId: value.nutritionId,
+    }));
     const ok = await updateShopping((next) => {
       const values = {
         name: trimmedName,
@@ -227,7 +409,9 @@
       }
     });
     if (!ok) return;
-    showToast(editing ? "Recette modifiée." : copying ? "Recette dupliquée." : "Recette ajoutée.");
+    showToast(
+      editing ? "Recette modifiée." : copying ? "Recette dupliquée." : "Recette ajoutée."
+    );
     closeModal();
   }
 
@@ -248,7 +432,7 @@
     }
     const ok = await updateShopping((next) => {
       next.recipes = next.recipes.filter((item) => item.id !== recipe.id);
-      next.menuSlots = next.menuSlots.filter((slot) => slot.recipeId !== recipe.id);
+      removeRecipeFromMenus(next, recipe.id);
     });
     if (!ok) return;
     showToast("Recette supprimée.");
@@ -262,7 +446,11 @@
       <div>
         <p class="eyebrow">Recette</p>
         <h2 id="shopping-recipe-modal-title">
-          {copying ? "Dupliquer la recette" : editing ? "Modifier la recette" : "Ajouter une recette"}
+          {copying
+            ? "Dupliquer la recette"
+            : editing
+              ? "Modifier la recette"
+              : "Ajouter une recette"}
         </h2>
       </div>
       <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
@@ -275,14 +463,24 @@
         <span class="empty-icon"><ChefHat size={17} strokeWidth={1.75} aria-hidden="true" /></span>
         <strong>Aucun produit alimentaire</strong>
         <span>Ajoutez un produit dans la catégorie Alimentation pour créer une recette.</span>
-        <button class="btn btn--primary btn--sm" type="button" onclick={() => openModal({ type: "shopping-product" })}>
+        <button
+          class="btn btn--primary btn--sm"
+          type="button"
+          onclick={() => openModal({ type: "shopping-product" })}
+        >
           <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter un produit
         </button>
       </div>
     {:else}
       <label class="field">
         <span>Nom de la recette</span>
-        <input type="text" required maxlength="90" placeholder="Ex. Pâtes à la tomate" bind:value={name} />
+        <input
+          type="text"
+          required
+          maxlength="90"
+          placeholder="Ex. Pâtes à la tomate"
+          bind:value={name}
+        />
       </label>
 
       <div class="form-grid">
@@ -296,7 +494,13 @@
         <label class="field">
           <span>Portions</span>
           <span class="input-suffix">
-            <input type="text" inputmode="numeric" required bind:value={servings} aria-label="Nombre de portions" />
+            <input
+              type="text"
+              inputmode="numeric"
+              required
+              bind:value={servings}
+              aria-label="Nombre de portions"
+            />
             <span>parts</span>
           </span>
         </label>
@@ -304,7 +508,11 @@
 
       <label class="field">
         <span>Description <em>facultatif</em></span>
-        <textarea rows="2" placeholder="Une idée simple à cuisiner cette semaine…" bind:value={description}></textarea>
+        <textarea
+          rows="2"
+          placeholder="Une idée simple à cuisiner cette semaine…"
+          bind:value={description}
+        ></textarea>
       </label>
 
       <fieldset class="shop-recipe-ingredients">
@@ -315,48 +523,129 @@
           <span></span>
         </div>
         {#each ingredients as ingredient, index (ingredient.key)}
-          <div class="shop-ingredient-row">
-            <label class="field">
-              <span class="sr-only">Ingrédient</span>
-              <select
-                bind:value={ingredient.productId}
-                aria-label="Ingrédient"
-                onchange={() => syncUnit(ingredient)}
-              >
-                <option value={0} disabled>Choisir un ingrédient</option>
-                {#each availableProducts as item (item.id)}
-                  <option value={item.id}>{item.name}</option>
-                {/each}
-              </select>
-            </label>
-            <label class="field">
-              <span class="sr-only">Quantité</span>
-              <span class="input-suffix">
-                <input
-                  type="text"
-                  inputmode="decimal"
-                  bind:value={ingredient.quantity}
-                  aria-label="Quantité de l’ingrédient"
-                />
+          {const product = $derived(ingredientProduct(ingredient.productId))}
+          {const variants = $derived(variantsFor(ingredient.productId))}
+          {const activeBadge = $derived(cookingMethodShortLabel(ingredient.cookingMethod || null))}
+          <div class="shop-ingredient-block">
+            <div class="shop-ingredient-row shop-ingredient-row--cooking">
+              <label class="field">
+                <span class="sr-only">Ingrédient</span>
                 <select
-                  bind:value={ingredient.unit}
-                  aria-label={`Unité de l’ingrédient ${index + 1}`}
+                  bind:value={ingredient.productId}
+                  aria-label="Ingrédient"
+                  onchange={() => syncUnit(ingredient)}
                 >
-                  {#each unitChoices(ingredient.productId, ingredient.unit) as choice (choice)}
-                    <option value={choice}>{choice}</option>
+                  <option value={0} disabled>Choisir un ingrédient</option>
+                  {#each availableProducts as item (item.id)}
+                    <option value={item.id}>{item.name}</option>
                   {/each}
                 </select>
-              </span>
-            </label>
-            <button
-              class="icon-button"
-              type="button"
-              aria-label="Retirer cet ingrédient"
-              disabled={ingredients.length <= 1}
-              onclick={() => removeIngredient(ingredient.key)}
-            >
-              <Trash size={15} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+              </label>
+              <label class="field">
+                <span class="sr-only">Quantité</span>
+                <span class="input-suffix">
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    bind:value={ingredient.quantity}
+                    aria-label="Quantité de l’ingrédient"
+                  />
+                  <select
+                    bind:value={ingredient.unit}
+                    aria-label={`Unité de l’ingrédient ${index + 1}`}
+                  >
+                    {#each unitChoices(ingredient.productId, ingredient.unit) as choice (choice)}
+                      <option value={choice}>{choice}</option>
+                    {/each}
+                  </select>
+                </span>
+              </label>
+              <div class="shop-ingredient-actions">
+                <button
+                  class={[
+                    "btn btn--sm",
+                    ingredient.cookingOpen || activeBadge ? "btn--soft" : "btn--outline",
+                  ]}
+                  type="button"
+                  title="Configurer la cuisson et la variante nutritionnelle"
+                  aria-label={`Cuisson pour l’ingrédient ${index + 1}`}
+                  disabled={!ingredient.productId}
+                  onclick={() => void toggleCooking(ingredient)}
+                >
+                  <Flame size={13} strokeWidth={1.8} aria-hidden="true" />
+                  <span>{activeBadge || "Cuisson"}</span>
+                </button>
+                <button
+                  class="icon-button"
+                  type="button"
+                  aria-label="Retirer cet ingrédient"
+                  disabled={ingredients.length <= 1}
+                  onclick={() => removeIngredient(ingredient.key)}
+                >
+                  <Trash size={15} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {#if ingredient.cookingOpen && product}
+              <div class="shop-ingredient-cooking">
+                <div class="shop-ingredient-cooking-grid">
+                  <label class="field">
+                    <span>Mode de cuisson</span>
+                    <select
+                      bind:value={ingredient.cookingMethod}
+                      onchange={() => void onCookingMethodChange(ingredient)}
+                    >
+                      <option value="">Par défaut (tel qu’acheté)</option>
+                      {#each COOKING_METHODS as method (method.id)}
+                        <option value={method.id}>{method.label}</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Base de pesée</span>
+                    <select bind:value={ingredient.weightBasis}>
+                      <option value="raw">Poids cru / acheté</option>
+                      <option value="cooked">Poids cuit</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Rendement cuit / cru</span>
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      placeholder="Ex. 1,0 ou 2,3"
+                      bind:value={ingredient.yieldFactor}
+                    />
+                  </label>
+                </div>
+                {#if product.nutritionId}
+                  <label class="field">
+                    <span>Fiche nutritionnelle cuite (CIQUAL)</span>
+                    <select
+                      value={ingredient.nutritionId === null ? "" : String(ingredient.nutritionId)}
+                      onchange={(event) => {
+                        const val = event.currentTarget.value;
+                        ingredient.nutritionId = val ? Number(val) : null;
+                      }}
+                    >
+                      <option value="">Fiche du produit par défaut</option>
+                      {#each variants as variant (variant.id)}
+                        <option value={String(variant.id)}>
+                          {variant.name}
+                          {foodStateLabel(variant.foodState)
+                            ? ` (${foodStateLabel(variant.foodState)})`
+                            : ""}
+                          {variant.energyKcal !== null
+                            ? ` · ${formatNumber(variant.energyKcal, 0)} kcal/100g`
+                            : ""}
+                        </option>
+                      {/each}
+                    </select>
+                  </label>
+                {/if}
+              </div>
+            {/if}
           </div>
         {/each}
         <button class="btn btn--soft btn--sm shop-recipe-add" type="button" onclick={addIngredient}>
@@ -365,10 +654,21 @@
       </fieldset>
 
       <div class="shop-lot-total">
-        <span>Coût estimé de la recette</span>
-        <strong>{formatMoney(estimatedCost, 2)}</strong>
+        <span>Coût estimé · Macros par portion</span>
+        <strong>
+          {formatMoney(estimatedCost, 2)}
+          {#if previewNutrition?.perPortion}
+            · {formatNumber(previewNutrition.perPortion.energyKcal, 0)} kcal
+            (P {formatNumber(previewNutrition.perPortion.proteinG, 0)}g · G
+            {formatNumber(previewNutrition.perPortion.carbohydrateG, 0)}g · L
+            {formatNumber(previewNutrition.perPortion.fatG, 0)}g)
+          {/if}
+        </strong>
       </div>
-      <p class="form-help">Le coût utilise le prix unitaire le plus bas connu pour chaque ingrédient.</p>
+      <p class="form-help">
+        Les matières grasses ajoutées (huile, beurre) se saisissent comme ingrédients à part
+        pour éviter tout double comptage.
+      </p>
 
       {#if error}
         <p class="form-error">{error}</p>
@@ -376,7 +676,12 @@
 
       <div class="dialog-actions">
         {#if editing}
-          <button class="btn btn--danger" type="button" disabled={app.saving} onclick={() => void remove()}>
+          <button
+            class="btn btn--danger"
+            type="button"
+            disabled={app.saving}
+            onclick={() => void remove()}
+          >
             <Trash size={15} strokeWidth={1.75} aria-hidden="true" />Supprimer
           </button>
           <button class="btn btn--soft" type="button" disabled={app.saving} onclick={duplicate}>

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { Plus, RotateCcw, Trash } from "@lucide/svelte";
-  import { cashAccounts } from "../domain";
+  import { cashAccounts, formatNumber, parseAmount } from "../domain";
+  import { slotUsesProduct, slotUsesRecipe } from "../shopping";
   import { app, updateShopping } from "../store.svelte";
-  import type { ShoppingCategoryConfig } from "../types";
+  import type { NutritionGoals, ShoppingCategoryConfig } from "../types";
 
   const data = $derived(app.data!);
   const shopping = $derived(data.shopping);
@@ -13,6 +14,57 @@
     untrack(() => shopping.categoryConfigs.map((category) => ({ ...category })))
   );
   let error = $state("");
+
+  const initialGoals = untrack(() => shopping.nutritionGoals ?? null);
+  let goalKcal = $state(initialGoals?.energyKcal != null ? formatNumber(initialGoals.energyKcal, 0) : "");
+  let goalProtein = $state(initialGoals?.proteinG != null ? formatNumber(initialGoals.proteinG, 0) : "");
+  let goalCarbs = $state(initialGoals?.carbohydrateG != null ? formatNumber(initialGoals.carbohydrateG, 0) : "");
+  let goalFat = $state(initialGoals?.fatG != null ? formatNumber(initialGoals.fatG, 0) : "");
+  let goalFiber = $state(initialGoals?.fiberG != null ? formatNumber(initialGoals.fiberG, 0) : "");
+  let goalSalt = $state(initialGoals?.saltG != null ? formatNumber(initialGoals.saltG, 1) : "");
+  let goalsError = $state("");
+
+  function parseGoal(raw: string, label: string): { ok: true; value: number | null } | { ok: false; error: string } {
+    const clean = raw.trim();
+    if (!clean) return { ok: true, value: null };
+    const value = parseAmount(clean);
+    if (value === null || value < 0) {
+      return { ok: false, error: `${label} doit être un nombre positif.` };
+    }
+    return { ok: true, value };
+  }
+
+  async function saveNutritionGoals(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    goalsError = "";
+    const energy = parseGoal(goalKcal, "L’objectif calorique");
+    const protein = parseGoal(goalProtein, "L’objectif de protéines");
+    const carbs = parseGoal(goalCarbs, "L’objectif de glucides");
+    const fat = parseGoal(goalFat, "L’objectif de lipides");
+    const fiber = parseGoal(goalFiber, "L’objectif de fibres");
+    const salt = parseGoal(goalSalt, "Le plafond de sel");
+    for (const check of [energy, protein, carbs, fat, fiber, salt]) {
+      if (!check.ok) {
+        goalsError = check.error;
+        return;
+      }
+    }
+    const goals: NutritionGoals = {
+      energyKcal: energy.ok ? energy.value : null,
+      proteinG: protein.ok ? protein.value : null,
+      carbohydrateG: carbs.ok ? carbs.value : null,
+      fatG: fat.ok ? fat.value : null,
+      fiberG: fiber.ok ? fiber.value : null,
+      saltG: salt.ok ? salt.value : null,
+    };
+    const anySet = Object.values(goals).some((v) => v !== null);
+    await updateShopping(
+      (state) => {
+        state.nutritionGoals = anySet ? goals : null;
+      },
+      anySet ? "Objectifs nutritionnels enregistrés." : "Objectifs nutritionnels effacés."
+    );
+  }
 
   function productCount(categoryId: string): number {
     return shopping.products.filter((product) => product.category === categoryId).length;
@@ -35,7 +87,16 @@
 
   function menuSlotCount(categoryId: string): number {
     const recipeIds = recipeIdsFor(categoryId);
-    return shopping.menuSlots.filter((slot) => recipeIds.has(slot.recipeId)).length;
+    const productIds = new Set(
+      shopping.products
+        .filter((product) => product.category === categoryId)
+        .map((product) => product.id)
+    );
+    return shopping.menuSlots.filter(
+      (slot) =>
+        [...recipeIds].some((id) => slotUsesRecipe(slot, id)) ||
+        [...productIds].some((id) => slotUsesProduct(shopping, slot, id))
+    ).length;
   }
 
   function addCategory(): void {
@@ -256,6 +317,73 @@
       </form>
     </article>
 
+    <article class="panel settings-panel">
+      <header class="section-head">
+        <div>
+          <h2 class="section-title">Objectifs nutritionnels journaliers</h2>
+          <p class="section-sub">
+            Repères facultatifs affichés dans le suivi des menus de la semaine. Laissez vide
+            un champ pour ne pas le suivre.
+          </p>
+        </div>
+      </header>
+
+      <form onsubmit={saveNutritionGoals}>
+        <div class="nutrition-goals-form-grid">
+          <label class="field">
+            <span>Énergie</span>
+            <span class="input-suffix">
+              <input type="text" inputmode="decimal" placeholder="Ex. 2000" bind:value={goalKcal} />
+              <span>kcal / j</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>Protéines</span>
+            <span class="input-suffix">
+              <input type="text" inputmode="decimal" placeholder="Ex. 100" bind:value={goalProtein} />
+              <span>g / j</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>Glucides</span>
+            <span class="input-suffix">
+              <input type="text" inputmode="decimal" placeholder="Ex. 230" bind:value={goalCarbs} />
+              <span>g / j</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>Lipides</span>
+            <span class="input-suffix">
+              <input type="text" inputmode="decimal" placeholder="Ex. 65" bind:value={goalFat} />
+              <span>g / j</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>Fibres</span>
+            <span class="input-suffix">
+              <input type="text" inputmode="decimal" placeholder="Ex. 30" bind:value={goalFiber} />
+              <span>g / j</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>Sel (plafond)</span>
+            <span class="input-suffix">
+              <input type="text" inputmode="decimal" placeholder="Ex. 5" bind:value={goalSalt} />
+              <span>g / j</span>
+            </span>
+          </label>
+        </div>
+        {#if goalsError}
+          <p class="form-error" role="alert">{goalsError}</p>
+        {/if}
+        <div class="category-save">
+          <button class="btn btn--dark" type="submit" disabled={app.saving}>
+            Enregistrer les objectifs
+          </button>
+        </div>
+      </form>
+    </article>
+
   </div>
 </section>
 
@@ -311,5 +439,11 @@
     display: flex;
     justify-content: flex-end;
     margin-top: 1rem;
+  }
+
+  .nutrition-goals-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 0.85rem;
   }
 </style>

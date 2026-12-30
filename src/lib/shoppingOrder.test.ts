@@ -258,6 +258,58 @@ describe("bon de commande hebdomadaire", () => {
     const order = getWeeklyOrder(shopping, "2026-12-26");
     expect(order.rows[0].need).toBe(0.334);
   });
+
+  it("arrondit au conditionnement entier pour les paquets et boîtes", () => {
+    const shopping = state({
+      products: [
+        product({ id: 1, name: "Pâtes" }),
+        product({ id: 2, name: "Œufs", unitWeightG: 55 }),
+      ],
+      lots: [
+        lot({
+          id: 1,
+          productId: 1,
+          unit: "paquet",
+          unitPlural: "paquets",
+          netQuantity: 500,
+          netUnit: "g",
+          quantity: 0,
+          unitPrice: 1.4,
+        }),
+        lot({
+          id: 2,
+          productId: 2,
+          unit: "boîte",
+          unitPlural: "boîtes",
+          netQuantity: 6,
+          netUnit: "pièce",
+          quantity: 0,
+          unitPrice: 2.5,
+        }),
+      ],
+      recipes: [
+        {
+          id: 1,
+          name: "Plat",
+          kind: "plat",
+          servings: 2,
+          description: "",
+          ingredients: [
+            { productId: 1, quantity: 300, unit: "g" },
+            { productId: 2, quantity: 7, unit: "pièce" },
+          ],
+        },
+      ],
+      menuSlots: [slot("2026-12-21", 5, 1)],
+    });
+    const order = getWeeklyOrder(shopping, "2026-12-26");
+    const pasta = order.rows.find((row) => row.product.id === 1);
+    const eggs = order.rows.find((row) => row.product.id === 2);
+    expect(pasta?.need).toBe(300);
+    expect(pasta?.quantity).toBe(1); // 1 paquet entier de 500 g au lieu de 0,6 paquet !
+    expect(eggs?.need).toBe(7);
+    expect(eggs?.quantity).toBe(2); // 2 boîtes de 6 œufs au lieu de 1,167 boîte !
+  });
 });
 
 describe("adaptations du bon de commande", () => {

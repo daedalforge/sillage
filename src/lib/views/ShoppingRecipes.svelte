@@ -1,12 +1,15 @@
 <script lang="ts">
   import { ChefHat, ChevronRight, Pencil, Plus, Scale, Trash, Users } from "@lucide/svelte";
-  import { formatMoney } from "../domain";
+  import { formatMoney, formatNumber } from "../domain";
+  import { recipeNutrition } from "../nutrition";
   import {
     recipeCostPerPortion,
     recipeKindLabel,
     recipeUsageCount,
+    removeRecipeFromMenus,
+    slotUsesRecipe,
   } from "../shopping";
-  import { openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
+  import { app, openModal, requestConfirm, showToast, updateShopping } from "../store.svelte";
   import type { Recipe, ShoppingState } from "../types";
 
   let {
@@ -17,8 +20,10 @@
     weekStart: string;
   } = $props();
 
+  const nutritionEntries = $derived(app.data?.nutrition ?? []);
+
   async function removeRecipe(recipe: Recipe): Promise<void> {
-    const used = shopping.menuSlots.filter((slot) => slot.recipeId === recipe.id).length;
+    const used = shopping.menuSlots.filter((slot) => slotUsesRecipe(slot, recipe.id)).length;
     const message = used
       ? `Supprimer « ${recipe.name} » et la retirer de ${used} ${used > 1 ? "menus" : "menu"} ?`
       : `Supprimer la recette « ${recipe.name} » ?`;
@@ -34,7 +39,7 @@
     }
     const ok = await updateShopping((next) => {
       next.recipes = next.recipes.filter((item) => item.id !== recipe.id);
-      next.menuSlots = next.menuSlots.filter((slot) => slot.recipeId !== recipe.id);
+      removeRecipeFromMenus(next, recipe.id);
     });
     if (!ok) return;
     showToast("Recette supprimée.");
@@ -78,6 +83,7 @@
       <div class="shop-recipes-grid">
         {#each shopping.recipes as recipe (recipe.id)}
           {const usage = $derived(recipeUsageCount(shopping, recipe.id, weekStart))}
+          {const nutrition = $derived(recipeNutrition(recipe, shopping.products, nutritionEntries, shopping.lots))}
           <article class="shop-recipe-card" aria-label={`Recette ${recipe.name}`}>
             <div class="shop-recipe-head">
               <span class="shop-recipe-icon">
@@ -92,7 +98,11 @@
             <div class="shop-recipe-meta">
               <span><Users size={13} strokeWidth={1.8} aria-hidden="true" />{recipe.servings} portion{recipe.servings > 1 ? "s" : ""}</span>
               <span><Scale size={13} strokeWidth={1.8} aria-hidden="true" />{formatMoney(recipeCostPerPortion(shopping, recipe), 2)} / portion</span>
-              <span>{recipe.ingredients.length} ingrédient{recipe.ingredients.length > 1 ? "s" : ""}</span>
+              {#if nutrition.perPortion}
+                <span>{formatNumber(nutrition.perPortion.energyKcal, 0)} kcal / part</span>
+              {:else}
+                <span>{recipe.ingredients.length} ingrédient{recipe.ingredients.length > 1 ? "s" : ""}</span>
+              {/if}
             </div>
             <div class="shop-recipe-foot">
               <span class="shop-recipe-use">

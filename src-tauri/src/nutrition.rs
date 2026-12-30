@@ -1,11 +1,11 @@
-use crate::models::{NutritionEntry, ShoppingProduct, ShoppingState};
+use crate::models::{CustomNutritionInput, NutritionEntry, ShoppingState};
 use anyhow::{anyhow, bail, Context, Result};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
@@ -27,22 +27,205 @@ fn openfoodfacts_client() -> Result<&'static reqwest::Client> {
     Ok(HTTP_CLIENT.get_or_init(|| client))
 }
 
-pub const CIQUAL_VERSION: &str = "2025-11-03+micronutrients";
+pub const CIQUAL_VERSION: &str = "2025-11-03+state-v2";
 const CIQUAL_DATA: &str = include_str!("../data/ciqual.tsv");
 const OPENFOODFACTS_ENDPOINT: &str = "https://world.openfoodfacts.org/cgi/search.pl";
-const ENTRY_COLUMNS: &str = "id, source, source_id, name, brand, quantity, group_name, basis, energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g, sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg, potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, fetched_at";
+const ENTRY_COLUMNS: &str = "id, source, source_id, name, brand, quantity, group_name, basis, food_state, energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g, sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg, potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, fetched_at";
 
-const DEMO_NUTRITION: &[(&str, &str, f64, &str)] = &[
-    ("Café en grains 500 g", "18003", 500.0, "g"),
-    ("Lait demi-écrémé 1 L", "19041", 1000.0, "ml"),
-    ("Pâtes complètes 500 g", "9870", 500.0, "g"),
-    ("Riz basmati 1 kg", "9119", 1000.0, "g"),
-    ("Huile d’olive vierge 75 cl", "17270", 750.0, "ml"),
-    ("Tomates concassées 400 g", "20169", 400.0, "g"),
-    ("Beurre doux 250 g", "16400", 250.0, "g"),
-    ("Œufs plein air × 6", "22000", 300.0, "g"),
-    ("Yaourts nature 125 g", "19593", 125.0, "g"),
+struct DemoNutritionSeed {
+    name: &'static str,
+    code: &'static str,
+    net_content: f64,
+    net_unit: &'static str,
+    unit_weight_g: Option<f64>,
+    density_g_per_ml: Option<f64>,
+}
+
+const DEMO_NUTRITION: &[DemoNutritionSeed] = &[
+    DemoNutritionSeed {
+        name: "Café en grains 500 g",
+        code: "18003",
+        net_content: 500.0,
+        net_unit: "g",
+        unit_weight_g: None,
+        density_g_per_ml: None,
+    },
+    DemoNutritionSeed {
+        name: "Lait demi-écrémé 1 L",
+        code: "19041",
+        net_content: 1000.0,
+        net_unit: "ml",
+        unit_weight_g: None,
+        density_g_per_ml: Some(1.03),
+    },
+    DemoNutritionSeed {
+        name: "Pâtes complètes 500 g",
+        code: "9870",
+        net_content: 500.0,
+        net_unit: "g",
+        unit_weight_g: None,
+        density_g_per_ml: None,
+    },
+    DemoNutritionSeed {
+        name: "Riz basmati 1 kg",
+        code: "9119",
+        net_content: 1000.0,
+        net_unit: "g",
+        unit_weight_g: None,
+        density_g_per_ml: None,
+    },
+    DemoNutritionSeed {
+        name: "Huile d’olive vierge 75 cl",
+        code: "17270",
+        net_content: 750.0,
+        net_unit: "ml",
+        unit_weight_g: None,
+        density_g_per_ml: Some(0.92),
+    },
+    DemoNutritionSeed {
+        name: "Tomates concassées 400 g",
+        code: "20169",
+        net_content: 400.0,
+        net_unit: "g",
+        unit_weight_g: None,
+        density_g_per_ml: None,
+    },
+    DemoNutritionSeed {
+        name: "Beurre doux 250 g",
+        code: "16400",
+        net_content: 250.0,
+        net_unit: "g",
+        unit_weight_g: None,
+        density_g_per_ml: None,
+    },
+    DemoNutritionSeed {
+        name: "Œufs plein air × 6",
+        code: "22000",
+        net_content: 6.0,
+        net_unit: "pièce",
+        unit_weight_g: Some(55.0),
+        density_g_per_ml: None,
+    },
+    DemoNutritionSeed {
+        name: "Yaourts nature 125 g",
+        code: "19593",
+        net_content: 125.0,
+        net_unit: "g",
+        unit_weight_g: None,
+        density_g_per_ml: None,
+    },
 ];
+
+pub fn infer_food_state(name: &str, group_name: &str, source: &str) -> &'static str {
+    let norm_name = normalize_search(name);
+    let norm_group = normalize_search(group_name);
+    let name_words: Vec<&str> = norm_name.split_whitespace().collect();
+    let has_word = |words: &[&str], target: &str| words.contains(&target);
+    let has_any = |words: &[&str], targets: &[&str]| targets.iter().any(|t| words.contains(t));
+
+    if has_any(
+        &name_words,
+        &[
+            "cuit",
+            "cuite",
+            "cuits",
+            "cuites",
+            "bouilli",
+            "bouillie",
+            "bouillis",
+            "bouillies",
+            "vapeur",
+            "grille",
+            "grillee",
+            "grilles",
+            "grillees",
+            "poele",
+            "poelee",
+            "poeles",
+            "poelees",
+            "roti",
+            "rotie",
+            "rotis",
+            "roties",
+            "frit",
+            "frite",
+            "frits",
+            "frites",
+            "braise",
+            "braisee",
+            "mijote",
+            "mijotee",
+            "saute",
+            "sautee",
+            "poche",
+            "pochee",
+            "brouille",
+            "brouillee",
+            "brouilles",
+            "omelette",
+            "puree",
+            "rechauffe",
+            "rechauffee",
+        ],
+    ) || norm_name.contains("oeuf dur")
+        || norm_name.contains("a la coque")
+        || norm_name.contains("au plat")
+        || norm_name.contains("au four")
+        || norm_name.contains("a l eau")
+        || norm_group.contains("viandes cuites")
+        || norm_group.contains("poissons cuits")
+        || norm_group.contains("legumes cuits")
+        || norm_group.contains("oeufs cuits")
+        || norm_group.contains("cereales cuits")
+    {
+        return "cooked";
+    }
+
+    if has_any(
+        &name_words,
+        &[
+            "cru", "crue", "crus", "crues", "seche", "seches", "sec", "secs",
+        ],
+    ) || norm_group.contains("viandes crues")
+        || norm_group.contains("poissons crus")
+        || norm_group.contains("legumes crus")
+        || norm_group.contains("fruits crus")
+        || norm_group.contains("oeufs crus")
+        || norm_group.contains("cereales crus")
+        || norm_group.contains("farines")
+        || norm_group.contains("huiles")
+        || norm_group.contains("beurres")
+        || norm_group.contains("sucres")
+        || norm_group.contains("epices")
+        || norm_group.contains("herbes")
+        || norm_group.contains("sels")
+    {
+        return "raw";
+    }
+
+    if source == "openfoodfacts"
+        || has_word(&name_words, "preemballe")
+        || has_word(&name_words, "preemballee")
+        || has_word(&name_words, "appertise")
+        || has_word(&name_words, "appertisee")
+        || has_word(&name_words, "uht")
+        || norm_group.contains("produits laitiers")
+        || norm_group.contains("boissons")
+        || norm_group.contains("pains")
+        || norm_group.contains("fromages")
+        || norm_group.contains("charcuteries")
+        || norm_group.contains("produits sucres")
+        || norm_group.contains("sauces")
+        || norm_group.contains("plats composes")
+        || norm_group.contains("salades composees")
+        || norm_group.contains("confitures")
+        || norm_group.contains("compotes")
+    {
+        return "ready";
+    }
+
+    "unknown"
+}
 
 pub fn normalize_search(value: &str) -> String {
     let mut normalized = String::with_capacity(value.len());
@@ -98,24 +281,25 @@ fn row_to_entry(row: &Row<'_>) -> rusqlite::Result<NutritionEntry> {
         quantity: row.get(5)?,
         group_name: row.get(6)?,
         basis: row.get(7)?,
-        energy_kcal: row.get(8)?,
-        energy_kj: row.get(9)?,
-        water_g: row.get(10)?,
-        protein_g: row.get(11)?,
-        carbohydrate_g: row.get(12)?,
-        fat_g: row.get(13)?,
-        sugars_g: row.get(14)?,
-        fiber_g: row.get(15)?,
-        salt_g: row.get(16)?,
-        sodium_mg: row.get(17)?,
-        calcium_mg: row.get(18)?,
-        iron_mg: row.get(19)?,
-        magnesium_mg: row.get(20)?,
-        potassium_mg: row.get(21)?,
-        vitamin_c_mg: row.get(22)?,
-        vitamin_e_mg: row.get(23)?,
-        vitamin_d_ug: row.get(24)?,
-        fetched_at: row.get(25)?,
+        food_state: row.get(8)?,
+        energy_kcal: row.get(9)?,
+        energy_kj: row.get(10)?,
+        water_g: row.get(11)?,
+        protein_g: row.get(12)?,
+        carbohydrate_g: row.get(13)?,
+        fat_g: row.get(14)?,
+        sugars_g: row.get(15)?,
+        fiber_g: row.get(16)?,
+        salt_g: row.get(17)?,
+        sodium_mg: row.get(18)?,
+        calcium_mg: row.get(19)?,
+        iron_mg: row.get(20)?,
+        magnesium_mg: row.get(21)?,
+        potassium_mg: row.get(22)?,
+        vitamin_c_mg: row.get(23)?,
+        vitamin_e_mg: row.get(24)?,
+        vitamin_d_ug: row.get(25)?,
+        fetched_at: row.get(26)?,
     })
 }
 
@@ -165,14 +349,14 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
     {
         let mut statement = tx.prepare(
             "INSERT INTO nutrition_entries(
-               source, source_id, name, search_name, brand, quantity, group_name, basis,
+               source, source_id, name, search_name, brand, quantity, group_name, basis, food_state,
                energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g,
                sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg,
                potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, details, fetched_at
              ) VALUES (
-               'ciqual', ?1, ?2, ?3, '', '', ?4, 'g',
-               ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-               ?15, ?16, ?17, ?18, ?19, ?20, ?21, '{}', NULL
+               'ciqual', ?1, ?2, ?3, '', '', ?4, 'g', ?5,
+               ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+               ?16, ?17, ?18, ?19, ?20, ?21, ?22, '{}', NULL
              )
              ON CONFLICT(source, source_id) DO UPDATE SET
                name = excluded.name,
@@ -181,6 +365,7 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
                quantity = excluded.quantity,
                group_name = excluded.group_name,
                basis = excluded.basis,
+               food_state = excluded.food_state,
                energy_kcal = excluded.energy_kcal,
                energy_kj = excluded.energy_kj,
                water_g = excluded.water_g,
@@ -222,6 +407,7 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
             }
             let group_name = fields[2].trim();
             let search_name = normalize_search(&format!("{name} {group_name}"));
+            let food_state = infer_food_state(name, group_name, "ciqual");
             let energy_kj = parse_tsv_number(fields[3], line_number, "energy_kj")?;
             let energy_kcal = parse_tsv_number(fields[4], line_number, "energy_kcal")?;
             let water_g = parse_tsv_number(fields[5], line_number, "water_g")?;
@@ -244,6 +430,7 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
                 name,
                 search_name,
                 group_name,
+                food_state,
                 energy_kcal,
                 energy_kj,
                 water_g,
@@ -273,49 +460,518 @@ pub fn seed_ciqual(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-pub fn search(conn: &Connection, query: &str) -> Result<Vec<NutritionEntry>> {
+fn word_matches(word: &str, token: &str) -> u8 {
+    if word == token || word.trim_end_matches('s') == token.trim_end_matches('s') {
+        0
+    } else if word.starts_with(token) {
+        1
+    } else if word.contains(token) {
+        2
+    } else {
+        3
+    }
+}
+
+fn search_rank(
+    entry: &NutritionEntry,
+    normalized_query: &str,
+    tokens: &[&str],
+) -> (u8, u8, u8, usize, String) {
+    let norm_name = normalize_search(&entry.name);
+    let norm_brand = normalize_search(&entry.brand);
+    let name_words: Vec<&str> = norm_name.split_whitespace().collect();
+    let brand_words: Vec<&str> = norm_brand.split_whitespace().collect();
+
+    let mut worst_name_match: u8 = 0;
+    let mut all_in_name = true;
+    for token in tokens {
+        let best = name_words
+            .iter()
+            .chain(brand_words.iter())
+            .map(|word| word_matches(word, token))
+            .min()
+            .unwrap_or(3);
+        if best == 3 {
+            all_in_name = false;
+            worst_name_match = 3;
+        } else if best > worst_name_match {
+            worst_name_match = best;
+        }
+    }
+
+    let tier = if norm_name == normalized_query {
+        0
+    } else if all_in_name && worst_name_match == 0 {
+        if name_words
+            .first()
+            .is_some_and(|first| word_matches(first, tokens[0]) == 0)
+        {
+            1
+        } else {
+            2
+        }
+    } else if all_in_name && worst_name_match == 1 {
+        if name_words
+            .first()
+            .is_some_and(|first| word_matches(first, tokens[0]) <= 1)
+        {
+            3
+        } else {
+            4
+        }
+    } else if all_in_name {
+        5
+    } else {
+        6
+    };
+
+    let compound_penalty = if norm_name.contains("preemballe") || norm_name.contains("avec sauce") {
+        1
+    } else {
+        0
+    };
+    let source_priority = match entry.source.as_str() {
+        "custom" => 0,
+        "ciqual" => 1,
+        _ => 2,
+    };
+    (
+        tier,
+        compound_penalty,
+        source_priority,
+        entry.name.len(),
+        entry.name.clone(),
+    )
+}
+
+pub fn search_filtered(
+    conn: &Connection,
+    query: &str,
+    state_filter: Option<&str>,
+    source_filter: Option<&str>,
+) -> Result<Vec<NutritionEntry>> {
     let normalized = normalize_search(query);
     if normalized.chars().count() < 2 {
         return Ok(Vec::new());
     }
-    let tokens: Vec<String> = normalized
-        .split_whitespace()
+    let raw_tokens: Vec<&str> = normalized.split_whitespace().collect();
+    let mut clauses: Vec<String> = raw_tokens
+        .iter()
+        .map(|_| "search_name LIKE ? ESCAPE '\\'".to_string())
+        .collect();
+    let mut parameters: Vec<String> = raw_tokens
+        .iter()
         .map(|token| format!("%{}%", escape_like(token)))
         .collect();
-    let clauses = vec!["search_name LIKE ? ESCAPE '\\'"; tokens.len()].join(" AND ");
+
+    if let Some(state) = state_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "all")
+    {
+        if matches!(state, "raw" | "cooked" | "ready" | "unknown") {
+            clauses.push("food_state = ?".to_string());
+            parameters.push(state.to_string());
+        }
+    }
+    if let Some(source) = source_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "all")
+    {
+        if matches!(source, "ciqual" | "openfoodfacts" | "custom") {
+            clauses.push("source = ?".to_string());
+            parameters.push(source.to_string());
+        }
+    }
+
     let sql = format!(
-        "SELECT {ENTRY_COLUMNS} FROM nutrition_entries
-         WHERE {clauses}
-         ORDER BY
-           CASE WHEN search_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
-           length(name), source, name
-         LIMIT 20"
+        "SELECT {ENTRY_COLUMNS} FROM nutrition_entries WHERE {}",
+        clauses.join(" AND ")
     );
-    let mut parameters: Vec<String> = tokens;
-    parameters.push(format!("{}%", escape_like(&normalized)));
     let mut statement = conn.prepare(&sql)?;
-    let entries = statement
+    let mut entries = statement
         .query_map(params_from_iter(parameters.iter()), row_to_entry)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    entries.sort_by(|left, right| {
+        search_rank(left, &normalized, &raw_tokens).cmp(&search_rank(
+            right,
+            &normalized,
+            &raw_tokens,
+        ))
+    });
+    entries.truncate(30);
     Ok(entries)
+}
+
+#[allow(dead_code)]
+pub fn search(conn: &Connection, query: &str) -> Result<Vec<NutritionEntry>> {
+    search_filtered(conn, query, None, None)
+}
+
+const COOKING_STOPWORDS: &[&str] = &[
+    "cru",
+    "crue",
+    "crus",
+    "crues",
+    "cuit",
+    "cuite",
+    "cuits",
+    "cuites",
+    "dur",
+    "dure",
+    "poche",
+    "pochee",
+    "coque",
+    "plat",
+    "brouille",
+    "brouillee",
+    "grille",
+    "grillee",
+    "poele",
+    "poelee",
+    "roti",
+    "rotie",
+    "bouilli",
+    "bouillie",
+    "vapeur",
+    "frit",
+    "frite",
+    "four",
+    "eau",
+    "sans",
+    "avec",
+    "sel",
+    "ajoute",
+    "ajoutee",
+    "matiere",
+    "grasse",
+    "aliment",
+    "moyen",
+    "bio",
+    "label",
+    "rouge",
+    "de",
+    "du",
+    "des",
+    "la",
+    "le",
+    "les",
+    "a",
+    "au",
+    "aux",
+    "en",
+    "et",
+    "ou",
+    "l",
+    "d",
+    "standard",
+    "surgele",
+    "surgelee",
+    "appertise",
+    "appertisee",
+    "egoutte",
+    "egouttee",
+    "croquante",
+    "fondante",
+];
+
+fn root_tokens(name: &str) -> Vec<String> {
+    normalize_search(name)
+        .split_whitespace()
+        .filter(|word| word.len() >= 2 && !COOKING_STOPWORDS.contains(word))
+        .map(|word| word.trim_end_matches('s').to_string())
+        .collect()
+}
+
+/// Propose les variantes de cuisson/préparation présentes en base pour une entrée donnée.
+pub fn variants(conn: &Connection, entry_id: i64) -> Result<Vec<NutritionEntry>> {
+    let Some(base) = get_entry(conn, entry_id)? else {
+        return Ok(Vec::new());
+    };
+    let roots = root_tokens(&base.name);
+    let Some(primary) = roots.first() else {
+        return Ok(Vec::new());
+    };
+    let top_group = base
+        .group_name
+        .split('›')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    let mut sql = format!(
+        "SELECT {ENTRY_COLUMNS} FROM nutrition_entries
+         WHERE id != ?1 AND search_name LIKE ?2 ESCAPE '\\'"
+    );
+    let mut parameters = vec![entry_id.to_string(), format!("%{}%", escape_like(primary))];
+    if !top_group.is_empty() {
+        sql.push_str(" AND group_name LIKE ?3 ESCAPE '\\'");
+        parameters.push(format!("{}%", escape_like(&top_group)));
+    }
+    let mut statement = conn.prepare(&sql)?;
+    let candidates = statement
+        .query_map(params_from_iter(parameters.iter()), row_to_entry)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let root_set: HashSet<&str> = roots.iter().map(String::as_str).collect();
+    let mut scored: Vec<(usize, u8, usize, NutritionEntry)> = Vec::new();
+    for candidate in candidates {
+        let cand_roots = root_tokens(&candidate.name);
+        if cand_roots.first().map(String::as_str) != Some(primary.as_str()) {
+            continue;
+        }
+        let norm_cand = normalize_search(&candidate.name);
+        if norm_cand.contains("preemballe") || norm_cand.contains("en poudre") {
+            continue;
+        }
+        let overlap = cand_roots
+            .iter()
+            .filter(|word| root_set.contains(word.as_str()))
+            .count();
+        let extra = cand_roots.len().saturating_sub(overlap);
+        if extra > 2 {
+            continue;
+        }
+        let state_bonus = if candidate.food_state == "cooked" && base.food_state != "cooked" {
+            0
+        } else if candidate.food_state != base.food_state {
+            1
+        } else {
+            2
+        };
+        scored.push((overlap, state_bonus, candidate.name.len(), candidate));
+    }
+
+    scored.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then(left.1.cmp(&right.1))
+            .then(left.2.cmp(&right.2))
+            .then(left.3.name.cmp(&right.3.name))
+    });
+    Ok(scored
+        .into_iter()
+        .take(15)
+        .map(|(_, _, _, entry)| entry)
+        .collect())
+}
+
+fn validate_optional_non_negative(value: Option<f64>, label: &str) -> Result<Option<f64>> {
+    match value {
+        None => Ok(None),
+        Some(v) if v.is_finite() && v >= 0.0 => Ok(Some(v)),
+        Some(_) => bail!("{label} doit être un nombre positif ou nul."),
+    }
+}
+
+pub fn save_custom(conn: &mut Connection, input: CustomNutritionInput) -> Result<NutritionEntry> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        bail!("Le nom de la fiche nutritionnelle est obligatoire.");
+    }
+    let basis = input.basis.trim().to_lowercase();
+    if !matches!(basis.as_str(), "g" | "ml") {
+        bail!("La base nutritionnelle doit être « g » ou « ml ».");
+    }
+    let food_state = input.food_state.trim().to_lowercase();
+    let food_state = if matches!(food_state.as_str(), "raw" | "cooked" | "ready" | "unknown") {
+        food_state
+    } else {
+        "unknown".to_string()
+    };
+
+    let energy_kcal = validate_optional_non_negative(input.energy_kcal, "L’énergie")?;
+    let energy_kj = energy_kcal.map(|kcal| kcal * 4.184);
+    let water_g = validate_optional_non_negative(input.water_g, "L’eau")?;
+    let protein_g = validate_optional_non_negative(input.protein_g, "Les protéines")?;
+    let carbohydrate_g = validate_optional_non_negative(input.carbohydrate_g, "Les glucides")?;
+    let fat_g = validate_optional_non_negative(input.fat_g, "Les lipides")?;
+    let sugars_g = validate_optional_non_negative(input.sugars_g, "Les sucres")?;
+    let fiber_g = validate_optional_non_negative(input.fiber_g, "Les fibres")?;
+    let salt_g = validate_optional_non_negative(input.salt_g, "Le sel")?;
+    let sodium_mg = validate_optional_non_negative(input.sodium_mg, "Le sodium")?
+        .or_else(|| salt_g.map(|salt| (salt * 400.0 * 100.0).round() / 100.0));
+    let calcium_mg = validate_optional_non_negative(input.calcium_mg, "Le calcium")?;
+    let iron_mg = validate_optional_non_negative(input.iron_mg, "Le fer")?;
+    let magnesium_mg = validate_optional_non_negative(input.magnesium_mg, "Le magnésium")?;
+    let potassium_mg = validate_optional_non_negative(input.potassium_mg, "Le potassium")?;
+    let vitamin_c_mg = validate_optional_non_negative(input.vitamin_c_mg, "La vitamine C")?;
+    let vitamin_e_mg = validate_optional_non_negative(input.vitamin_e_mg, "La vitamine E")?;
+    let vitamin_d_ug = validate_optional_non_negative(input.vitamin_d_ug, "La vitamine D")?;
+
+    if energy_kcal.is_none() && protein_g.is_none() && carbohydrate_g.is_none() && fat_g.is_none() {
+        bail!("Renseignez au moins l’énergie ou un macronutriment.");
+    }
+
+    let brand = input.brand.trim().to_string();
+    let quantity = input.quantity.trim().to_string();
+    let group_name = input.group_name.trim().to_string();
+    let search_name = normalize_search(&format!("{name} {brand} {group_name}"));
+
+    let id = if let Some(existing_id) = input.id {
+        let source: Option<String> = conn
+            .query_row(
+                "SELECT source FROM nutrition_entries WHERE id = ?1",
+                params![existing_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if source.as_deref() != Some("custom") {
+            bail!("Seules les fiches personnalisées peuvent être modifiées.");
+        }
+        conn.execute(
+            "UPDATE nutrition_entries SET
+               name = ?1, search_name = ?2, brand = ?3, quantity = ?4, group_name = ?5,
+               basis = ?6, food_state = ?7, energy_kcal = ?8, energy_kj = ?9, water_g = ?10,
+               protein_g = ?11, carbohydrate_g = ?12, fat_g = ?13, sugars_g = ?14,
+               fiber_g = ?15, salt_g = ?16, sodium_mg = ?17, calcium_mg = ?18, iron_mg = ?19,
+               magnesium_mg = ?20, potassium_mg = ?21, vitamin_c_mg = ?22, vitamin_e_mg = ?23,
+               vitamin_d_ug = ?24, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?25",
+            params![
+                name,
+                search_name,
+                brand,
+                quantity,
+                group_name,
+                basis,
+                food_state,
+                energy_kcal,
+                energy_kj,
+                water_g,
+                protein_g,
+                carbohydrate_g,
+                fat_g,
+                sugars_g,
+                fiber_g,
+                salt_g,
+                sodium_mg,
+                calcium_mg,
+                iron_mg,
+                magnesium_mg,
+                potassium_mg,
+                vitamin_c_mg,
+                vitamin_e_mg,
+                vitamin_d_ug,
+                existing_id
+            ],
+        )?;
+        existing_id
+    } else {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let source_id = format!("custom-{stamp}");
+        conn.execute(
+            "INSERT INTO nutrition_entries(
+               source, source_id, name, search_name, brand, quantity, group_name, basis, food_state,
+               energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g,
+               sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg,
+               potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, details, fetched_at
+             ) VALUES (
+               'custom', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+               ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+               ?19, ?20, ?21, ?22, ?23, ?24, ?25, '{}', NULL
+             )",
+            params![
+                source_id,
+                name,
+                search_name,
+                brand,
+                quantity,
+                group_name,
+                basis,
+                food_state,
+                energy_kcal,
+                energy_kj,
+                water_g,
+                protein_g,
+                carbohydrate_g,
+                fat_g,
+                sugars_g,
+                fiber_g,
+                salt_g,
+                sodium_mg,
+                calcium_mg,
+                iron_mg,
+                magnesium_mg,
+                potassium_mg,
+                vitamin_c_mg,
+                vitamin_e_mg,
+                vitamin_d_ug
+            ],
+        )?;
+        conn.last_insert_rowid()
+    };
+
+    get_entry(conn, id)?
+        .ok_or_else(|| anyhow!("Fiche personnalisée introuvable après enregistrement."))
+}
+
+pub fn delete_custom(conn: &mut Connection, id: i64, shopping: &ShoppingState) -> Result<()> {
+    let source: Option<String> = conn
+        .query_row(
+            "SELECT source FROM nutrition_entries WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if source.as_deref() != Some("custom") {
+        bail!("Seules les fiches personnalisées peuvent être supprimées.");
+    }
+    if collect_referenced_ids(shopping).contains(&id) {
+        bail!("Cette fiche nutritionnelle est encore associée à un produit, un lot, une recette ou un menu.");
+    }
+    conn.execute("DELETE FROM nutrition_entries WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+fn collect_referenced_ids(shopping: &ShoppingState) -> HashSet<i64> {
+    let mut ids = HashSet::new();
+    for product in &shopping.products {
+        if let Some(id) = product.nutrition_id {
+            ids.insert(id);
+        }
+    }
+    for lot in &shopping.lots {
+        if let Some(id) = lot.nutrition_id {
+            ids.insert(id);
+        }
+    }
+    for recipe in &shopping.recipes {
+        for ingredient in &recipe.ingredients {
+            if let Some(id) = ingredient.nutrition_id {
+                ids.insert(id);
+            }
+        }
+    }
+    for slot in &shopping.menu_slots {
+        for item in &slot.items {
+            if let Some(id) = item.nutrition_id {
+                ids.insert(id);
+            }
+        }
+    }
+    ids
 }
 
 pub fn query_referenced_entries(
     conn: &Connection,
-    products: &[ShoppingProduct],
+    shopping: &ShoppingState,
 ) -> Result<Vec<NutritionEntry>> {
-    let ids: Vec<i64> = products
-        .iter()
-        .filter_map(|product| product.nutrition_id)
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    let mut ids = ids;
+    let mut ids: Vec<i64> = collect_referenced_ids(shopping).into_iter().collect();
     ids.sort_unstable();
     query_entries_by_ids(conn, &ids)
 }
 
 pub fn validate_product_links(conn: &Connection, shopping: &ShoppingState) -> Result<()> {
+    let product_by_id: BTreeMap<i64, &crate::models::ShoppingProduct> = shopping
+        .products
+        .iter()
+        .map(|product| (product.id, product))
+        .collect();
     let mut linked_ids: Vec<i64> = Vec::new();
     let mut seen: HashSet<i64> = HashSet::new();
     for product in &shopping.products {
@@ -331,6 +987,39 @@ pub fn validate_product_links(conn: &Connection, shopping: &ShoppingState) -> Re
             }
         }
     }
+    for lot in &shopping.lots {
+        if let Some(nutrition_id) = lot.nutrition_id {
+            if let Some(product) = product_by_id.get(&lot.product_id) {
+                if !shopping.category_used_in_recipes(&product.category) {
+                    bail!(
+                        "Seuls les lots d’un produit alimentaire peuvent avoir des valeurs nutritionnelles ({}).",
+                        product.name
+                    );
+                }
+            }
+            if seen.insert(nutrition_id) {
+                linked_ids.push(nutrition_id);
+            }
+        }
+    }
+    for recipe in &shopping.recipes {
+        for ingredient in &recipe.ingredients {
+            if let Some(nutrition_id) = ingredient.nutrition_id {
+                if seen.insert(nutrition_id) {
+                    linked_ids.push(nutrition_id);
+                }
+            }
+        }
+    }
+    for slot in &shopping.menu_slots {
+        for item in &slot.items {
+            if let Some(nutrition_id) = item.nutrition_id {
+                if seen.insert(nutrition_id) {
+                    linked_ids.push(nutrition_id);
+                }
+            }
+        }
+    }
     if linked_ids.is_empty() {
         return Ok(());
     }
@@ -340,25 +1029,20 @@ pub fn validate_product_links(conn: &Connection, shopping: &ShoppingState) -> Re
     let existing: HashSet<i64> = statement
         .query_map(params_from_iter(linked_ids.iter()), |row| row.get(0))?
         .collect::<rusqlite::Result<HashSet<i64>>>()?;
-    for product in &shopping.products {
-        if let Some(nutrition_id) = product.nutrition_id {
-            if !existing.contains(&nutrition_id) {
-                bail!(
-                    "La référence nutritionnelle de « {} » est introuvable.",
-                    product.name
-                );
-            }
+    for id in &linked_ids {
+        if !existing.contains(id) {
+            bail!("Une référence nutritionnelle (#{id}) est introuvable.");
         }
     }
     Ok(())
 }
 
 pub fn apply_demo_nutrition(conn: &Connection, shopping: &mut ShoppingState) -> Result<()> {
-    for (name, code, net_content, net_unit) in DEMO_NUTRITION {
+    for seed in DEMO_NUTRITION {
         let product_id = shopping
             .products
             .iter()
-            .find(|product| product.name == *name)
+            .find(|product| product.name == seed.name)
             .map(|product| product.id);
         let Some(product_id) = product_id else {
             continue;
@@ -376,7 +1060,7 @@ pub fn apply_demo_nutrition(conn: &Connection, shopping: &mut ShoppingState) -> 
             .query_row(
                 "SELECT id FROM nutrition_entries
                  WHERE source = 'ciqual' AND source_id = ?1",
-                params![code],
+                params![seed.code],
                 |row| row.get(0),
             )
             .optional()?;
@@ -387,14 +1071,20 @@ pub fn apply_demo_nutrition(conn: &Connection, shopping: &mut ShoppingState) -> 
                 .find(|product| product.id == product_id)
             {
                 product.nutrition_id = Some(entry_id);
+                if seed.unit_weight_g.is_some() {
+                    product.unit_weight_g = seed.unit_weight_g;
+                }
+                if seed.density_g_per_ml.is_some() {
+                    product.density_g_per_ml = seed.density_g_per_ml;
+                }
             }
             for lot in shopping
                 .lots
                 .iter_mut()
                 .filter(|lot| lot.product_id == product_id)
             {
-                lot.net_quantity = *net_content;
-                lot.net_unit = (*net_unit).to_string();
+                lot.net_quantity = seed.net_content;
+                lot.net_unit = seed.net_unit.to_string();
             }
             for recipe in shopping.recipes.iter_mut() {
                 for ingredient in recipe
@@ -402,8 +1092,8 @@ pub fn apply_demo_nutrition(conn: &Connection, shopping: &mut ShoppingState) -> 
                     .iter_mut()
                     .filter(|ingredient| ingredient.product_id == product_id)
                 {
-                    ingredient.quantity *= *net_content;
-                    ingredient.unit = (*net_unit).to_string();
+                    ingredient.quantity *= seed.net_content;
+                    ingredient.unit = seed.net_unit.to_string();
                 }
             }
         }
@@ -693,14 +1383,14 @@ pub fn upsert_openfoodfacts(
     {
         let mut upsert = tx.prepare(
             "INSERT INTO nutrition_entries(
-               source, source_id, name, search_name, brand, quantity, group_name, basis,
+               source, source_id, name, search_name, brand, quantity, group_name, basis, food_state,
                energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g,
                sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg,
                potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, details, fetched_at
              ) VALUES (
-               'openfoodfacts', ?1, ?2, ?3, ?4, ?5, '', ?6,
-               ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-               ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25
+               'openfoodfacts', ?1, ?2, ?3, ?4, ?5, '', ?6, ?7,
+               ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+               ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
              )
              ON CONFLICT(source, source_id) DO UPDATE SET
                name = excluded.name,
@@ -709,6 +1399,7 @@ pub fn upsert_openfoodfacts(
                quantity = excluded.quantity,
                group_name = excluded.group_name,
                basis = excluded.basis,
+               food_state = excluded.food_state,
                energy_kcal = excluded.energy_kcal,
                energy_kj = excluded.energy_kj,
                water_g = excluded.water_g,
@@ -736,6 +1427,7 @@ pub fn upsert_openfoodfacts(
         )?;
         for candidate in &candidates {
             let search_name = normalize_search(&format!("{} {}", candidate.name, candidate.brand));
+            let food_state = infer_food_state(&candidate.name, "", "openfoodfacts");
             upsert.execute(params![
                 candidate.source_id,
                 candidate.name,
@@ -743,6 +1435,7 @@ pub fn upsert_openfoodfacts(
                 candidate.brand,
                 candidate.quantity,
                 candidate.basis,
+                food_state,
                 candidate.energy_kcal,
                 candidate.energy_kj,
                 candidate.water_g,
@@ -787,7 +1480,7 @@ mod tests {
             "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              CREATE TABLE nutrition_entries (
                id INTEGER PRIMARY KEY AUTOINCREMENT,
-               source TEXT NOT NULL CHECK (source IN ('ciqual', 'openfoodfacts')),
+               source TEXT NOT NULL CHECK (source IN ('ciqual', 'openfoodfacts', 'custom')),
                source_id TEXT NOT NULL,
                name TEXT NOT NULL,
                search_name TEXT NOT NULL,
@@ -795,6 +1488,7 @@ mod tests {
                quantity TEXT NOT NULL DEFAULT '',
                group_name TEXT NOT NULL DEFAULT '',
                basis TEXT NOT NULL DEFAULT 'g' CHECK (basis IN ('g', 'ml')),
+               food_state TEXT NOT NULL DEFAULT 'unknown' CHECK (food_state IN ('raw', 'cooked', 'ready', 'unknown')),
                energy_kcal REAL, energy_kj REAL, water_g REAL, protein_g REAL,
                carbohydrate_g REAL, fat_g REAL, sugars_g REAL, fiber_g REAL,
                salt_g REAL, sodium_mg REAL, calcium_mg REAL, iron_mg REAL,
@@ -953,12 +1647,13 @@ mod tests {
     fn refuse_un_produit_non_alimentaire_avec_nutrition() {
         let conn = memory_connection();
         let shopping = ShoppingState {
-            products: vec![ShoppingProduct {
+            products: vec![crate::models::ShoppingProduct {
                 id: 1,
                 name: "Savon".to_string(),
                 category: "hygiene".to_string(),
                 description: String::new(),
                 nutrition_id: Some(1),
+                ..crate::models::ShoppingProduct::default()
             }],
             ..ShoppingState::default()
         };
@@ -969,15 +1664,114 @@ mod tests {
     fn refuse_une_reference_nutritionnelle_inconnue() {
         let conn = memory_connection();
         let shopping = ShoppingState {
-            products: vec![ShoppingProduct {
+            products: vec![crate::models::ShoppingProduct {
                 id: 1,
                 name: "Pâtes".to_string(),
                 category: "food".to_string(),
                 description: String::new(),
                 nutrition_id: Some(999),
+                ..crate::models::ShoppingProduct::default()
             }],
             ..ShoppingState::default()
         };
         assert!(validate_product_links(&conn, &shopping).is_err());
+    }
+
+    #[test]
+    fn classe_l_etat_alimentaire_et_propose_les_variantes_d_oeuf() {
+        let mut conn = memory_connection();
+        seed_ciqual(&mut conn).unwrap();
+        let lait = search(&conn, "lait").unwrap();
+        assert!(!lait.is_empty());
+        assert!(
+            lait[0].name.to_lowercase().starts_with("lait ")
+                || lait[0].name.to_lowercase().starts_with("lait,"),
+            "premier résultat pour lait inattendu : {}",
+            lait[0].name
+        );
+
+        let egg_raw = search_filtered(&conn, "oeuf cru", Some("raw"), Some("ciqual"))
+            .unwrap()
+            .into_iter()
+            .find(|entry| entry.source_id == "22000")
+            .expect("Oeuf cru introuvable");
+        assert_eq!(egg_raw.food_state, "raw");
+
+        let egg_variants = variants(&conn, egg_raw.id).unwrap();
+        assert!(egg_variants.iter().any(|entry| entry.source_id == "22010")); // Oeuf dur
+        assert!(egg_variants.iter().any(|entry| entry.source_id == "22014")); // Oeuf à la coque
+        assert!(egg_variants.iter().any(|entry| entry.source_id == "22011")); // Oeuf poché
+    }
+
+    #[test]
+    fn cree_modifie_et_supprime_une_fiche_personnalisee() {
+        let mut conn = memory_connection();
+        let created = save_custom(
+            &mut conn,
+            CustomNutritionInput {
+                id: None,
+                name: "Pain complet boulangerie".to_string(),
+                brand: "Maison".to_string(),
+                quantity: "400 g".to_string(),
+                group_name: "Pains".to_string(),
+                basis: "g".to_string(),
+                food_state: "ready".to_string(),
+                energy_kcal: Some(250.0),
+                water_g: None,
+                protein_g: Some(9.5),
+                carbohydrate_g: Some(46.0),
+                fat_g: Some(2.0),
+                sugars_g: Some(2.5),
+                fiber_g: Some(7.0),
+                salt_g: Some(1.1),
+                sodium_mg: None,
+                calcium_mg: None,
+                iron_mg: None,
+                magnesium_mg: None,
+                potassium_mg: None,
+                vitamin_c_mg: None,
+                vitamin_e_mg: None,
+                vitamin_d_ug: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(created.source, "custom");
+        assert_eq!(created.food_state, "ready");
+        assert_eq!(created.sodium_mg, Some(440.0));
+
+        let updated = save_custom(
+            &mut conn,
+            CustomNutritionInput {
+                id: Some(created.id),
+                name: "Pain complet bio".to_string(),
+                brand: "Maison".to_string(),
+                quantity: "400 g".to_string(),
+                group_name: "Pains".to_string(),
+                basis: "g".to_string(),
+                food_state: "ready".to_string(),
+                energy_kcal: Some(245.0),
+                water_g: None,
+                protein_g: Some(10.0),
+                carbohydrate_g: Some(44.0),
+                fat_g: Some(2.2),
+                sugars_g: None,
+                fiber_g: Some(8.0),
+                salt_g: Some(1.0),
+                sodium_mg: None,
+                calcium_mg: None,
+                iron_mg: None,
+                magnesium_mg: None,
+                potassium_mg: None,
+                vitamin_c_mg: None,
+                vitamin_e_mg: None,
+                vitamin_d_ug: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.id, created.id);
+        assert_eq!(updated.name, "Pain complet bio");
+
+        delete_custom(&mut conn, created.id, &ShoppingState::default()).unwrap();
+        assert!(get_entry(&conn, created.id).unwrap().is_none());
     }
 }

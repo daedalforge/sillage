@@ -1,4 +1,5 @@
 import { addDaysIso, round2 } from "./domain";
+import { convertQuantity, isDiscretePackUnit } from "./units";
 import {
   baseUnitOf,
   plannedMenuDemand,
@@ -87,10 +88,23 @@ function preciseNeed(raw: number): number {
   return Math.ceil(raw * 1000 - 1e-9) / 1000;
 }
 
-function packagesForNeed(need: number, netQuantity: number): number {
+function packagesForNeed(
+  need: number,
+  netQuantity: number,
+  packUnit: string,
+  netUnit: string,
+  baseUnit: string,
+  product?: ShoppingProduct
+): number {
   if (need <= 0) return 0;
-  const content = netQuantity > 0 ? netQuantity : 1;
-  return Math.ceil((need / content) * 1000 - 1e-9) / 1000;
+  const rawContent = netQuantity > 0 ? netQuantity : 1;
+  const converted = convertQuantity(rawContent, netUnit, baseUnit, product);
+  const content = converted && converted.value > 0 ? converted.value : rawContent;
+  const exact = need / content;
+  if (isDiscretePackUnit(packUnit)) {
+    return Math.max(1, Math.ceil(exact - 1e-9));
+  }
+  return Math.ceil(exact * 1000 - 1e-9) / 1000;
 }
 
 function normalizedStore(store: string | null | undefined): string | null {
@@ -270,7 +284,14 @@ export function getWeeklyOrder(
       quantity = roundQuantity(override.quantity);
     } else {
       if (added) continue;
-      quantity = packagesForNeed(autoNeed, packaging.netQuantity);
+      quantity = packagesForNeed(
+        autoNeed,
+        packaging.netQuantity,
+        packaging.unit,
+        packaging.netUnit,
+        baseUnit,
+        product
+      );
     }
     if (quantity <= 0) continue;
 

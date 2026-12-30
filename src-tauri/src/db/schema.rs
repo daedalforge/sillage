@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 1;
+pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS settings (
@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS shopping_state (
 
 CREATE TABLE IF NOT EXISTS nutrition_entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  source TEXT NOT NULL CHECK (source IN ('ciqual', 'openfoodfacts')),
+  source TEXT NOT NULL CHECK (source IN ('ciqual', 'openfoodfacts', 'custom')),
   source_id TEXT NOT NULL,
   name TEXT NOT NULL,
   search_name TEXT NOT NULL,
@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS nutrition_entries (
   quantity TEXT NOT NULL DEFAULT '',
   group_name TEXT NOT NULL DEFAULT '',
   basis TEXT NOT NULL DEFAULT 'g' CHECK (basis IN ('g', 'ml')),
+  food_state TEXT NOT NULL DEFAULT 'unknown' CHECK (food_state IN ('raw', 'cooked', 'ready', 'unknown')),
   energy_kcal REAL,
   energy_kj REAL,
   water_g REAL,

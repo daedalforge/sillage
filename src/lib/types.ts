@@ -4,10 +4,23 @@ export type TransactionKind = "expense" | "income" | "transfer";
 export type EnvelopeKind = "pea" | "av" | "cto" | "other" | "provision";
 export type RecurrenceFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
 export type ShoppingCategory = string;
-export type NutritionSource = "ciqual" | "openfoodfacts";
+export type NutritionSource = "ciqual" | "openfoodfacts" | "custom";
 export type NutritionBasis = "g" | "ml";
+export type NutritionFoodState = "raw" | "cooked" | "ready" | "unknown";
+export type CookingMethod =
+  | "raw"
+  | "boiled"
+  | "steamed"
+  | "pan"
+  | "oven"
+  | "fried"
+  | "hard_boiled"
+  | "soft_boiled"
+  | "poached"
+  | "scrambled";
+export type WeightBasis = "raw" | "cooked";
 export type RecipeKind = "plat" | "dessert";
-export type MenuMeal = "breakfast" | "lunch" | "dinner";
+export type MenuMeal = "breakfast" | "lunch" | "snack" | "dinner";
 export type MenuSlotStatus = "planned" | "done" | "skipped";
 export type StockEventKind =
   | "purchase"
@@ -159,6 +172,12 @@ export interface ShoppingProduct {
   description: string;
   category: ShoppingCategory;
   nutritionId?: number | null;
+  /** Poids net comestible d’une pièce en grammes (ex. 55 g pour un œuf). */
+  unitWeightG?: number | null;
+  /** Masse volumique en g/ml (ex. 0,92 pour l’huile, 1,03 pour le lait). */
+  densityGPerMl?: number | null;
+  /** Part comestible dans (0, 1] lorsque l’aliment est pesé brut. */
+  edibleRatio?: number | null;
 }
 
 export interface NutritionEntry {
@@ -170,6 +189,7 @@ export interface NutritionEntry {
   quantity: string;
   groupName: string;
   basis: NutritionBasis;
+  foodState?: NutritionFoodState;
   energyKcal: number | null;
   energyKj: number | null;
   waterG: number | null;
@@ -190,6 +210,32 @@ export interface NutritionEntry {
   fetchedAt: string | null;
 }
 
+export interface CustomNutritionInput {
+  id?: number | null;
+  name: string;
+  brand?: string;
+  quantity?: string;
+  groupName?: string;
+  basis: NutritionBasis;
+  foodState: NutritionFoodState;
+  energyKcal: number | null;
+  waterG?: number | null;
+  proteinG: number | null;
+  carbohydrateG: number | null;
+  fatG: number | null;
+  sugarsG?: number | null;
+  fiberG?: number | null;
+  saltG?: number | null;
+  sodiumMg?: number | null;
+  calciumMg?: number | null;
+  ironMg?: number | null;
+  magnesiumMg?: number | null;
+  potassiumMg?: number | null;
+  vitaminCMg?: number | null;
+  vitaminEMg?: number | null;
+  vitaminDUg?: number | null;
+}
+
 export interface ShoppingLot {
   id: number;
   productId: number;
@@ -207,12 +253,18 @@ export interface ShoppingLot {
   unitPrice: number;
   purchaseDate: string;
   expiryDate: string | null;
+  /** Surcharge nutritionnelle spécifique au lot (marque/gamme). */
+  nutritionId?: number | null;
 }
 
 export interface RecipeIngredient {
   productId: number;
   quantity: number;
   unit: string;
+  cookingMethod?: CookingMethod | null;
+  weightBasis?: WeightBasis | null;
+  yieldFactor?: number | null;
+  nutritionId?: number | null;
 }
 
 export interface Recipe {
@@ -224,14 +276,40 @@ export interface Recipe {
   ingredients: RecipeIngredient[];
 }
 
+export interface MenuSlotItem {
+  id: number;
+  kind: "recipe" | "product";
+  recipeId?: number | null;
+  plannedPortions?: number | null;
+  consumedPortions?: number | null;
+  productId?: number | null;
+  quantity?: number | null;
+  unit?: string | null;
+  cookingMethod?: CookingMethod | null;
+  weightBasis?: WeightBasis | null;
+  yieldFactor?: number | null;
+  nutritionId?: number | null;
+}
+
 export interface MenuSlot {
   weekStart: string;
   dayIndex: number;
   meal: MenuMeal;
-  recipeId: number;
+  recipeId?: number | null;
+  plannedPortions?: number | null;
+  items?: MenuSlotItem[];
   status: MenuSlotStatus;
   consumedAt: string | null;
   portions: number | null;
+}
+
+export interface NutritionGoals {
+  energyKcal: number | null;
+  proteinG: number | null;
+  carbohydrateG: number | null;
+  fatG: number | null;
+  fiberG: number | null;
+  saltG: number | null;
 }
 
 export interface MenuSlotRef {
@@ -335,6 +413,8 @@ export interface ShoppingState {
   orders: ShoppingOrder[];
   stockEvents: StockEvent[];
   categoryConfigs: ShoppingCategoryConfig[];
+  nutritionGoals?: NutritionGoals | null;
+  showSnacks?: boolean;
 }
 
 export interface AppState {

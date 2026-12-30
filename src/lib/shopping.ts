@@ -1,7 +1,10 @@
 import { addDaysIso, daysInMonth, formatMoney, parseDate, round2 } from "./domain";
+import { normalizedSlotItems, rawQuantityForStock } from "./nutrition";
+import { convertQuantity } from "./units";
 import type {
   MenuMeal,
   MenuSlot,
+  MenuSlotItem,
   MenuSlotStatus,
   Recipe,
   RecipeKind,
@@ -105,7 +108,8 @@ export interface StockConsumptionPlan {
 }
 
 export interface MenuConsumptionPlan {
-  recipe: Recipe;
+  recipe?: Recipe;
+  label: string;
   portions: number;
   lines: StockConsumptionLine[];
   shortages: StockShortage[];
@@ -250,7 +254,28 @@ const knownStoreColors: Record<string, string> = {
 };
 
 export const MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "dinner"];
+export const ALL_MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "snack", "dinner"];
 export const STOCK_EPSILON = 1e-9;
+
+export function visibleMenuMeals(state: ShoppingState): MenuMeal[] {
+  const hasSnack =
+    Boolean(state.showSnacks) ||
+    state.menuSlots.some((slot) => slot.meal === "snack");
+  return hasSnack ? ALL_MENU_MEALS : MENU_MEALS;
+}
+
+export function mealLabelOf(meal: MenuMeal): string {
+  switch (meal) {
+    case "breakfast":
+      return "Matin";
+    case "lunch":
+      return "Midi";
+    case "snack":
+      return "Collation";
+    case "dinner":
+      return "Soir";
+  }
+}
 
 export function emptyShoppingState(): ShoppingState {
   return {
@@ -357,9 +382,218 @@ export function baseUnitOf(state: ShoppingState, productId: number): string {
   return product && isRecipeCategory(state, product.category) ? "g" : "pièce";
 }
 
+/** Contenance d’un lot exprimée dans l’unité de base canonique du produit. */
+export function lotContentInBase(state: ShoppingState, lot: ShoppingLot): number {
+  const raw = lotContent(lot);
+  const product = productById(state, lot.productId);
+  const target = baseUnitOf(state, lot.productId);
+  const converted = convertQuantity(raw, lotBaseUnit(lot), target, product);
+  return converted ? converted.value : raw;
+}
+
+/** Prix au conditionnement rapporté à l’unité de base canonique du produit. */
+export function lotPricePerBaseIn(state: ShoppingState, lot: ShoppingLot): number {
+  const content = lotContentInBase(state, lot);
+  return content > 0 ? lot.unitPrice / content : lot.unitPrice;
+}
+
 /** Prix au conditionnement rapporté à l’unité de base (€/g, €/pc…). */
 export function lotPricePerBase(lot: ShoppingLot): number {
   return lot.unitPrice / lotContent(lot);
+}
+
+/** Quantité d’un ingrédient / produit direct convertie en quantité crue dans l’unité de base du stock. */
+export function quantityInProductBase(
+  state: ShoppingState,
+  productId: number,
+  quantity: number,
+  unit: string,
+  options?: {
+    weightBasis?: "raw" | "cooked" | null;
+    yieldFactor?: number | null;
+    cookingMethod?: MenuSlotItem["cookingMethod"];
+  }
+): number {
+  if (!Number.isFinite(quantity) || quantity <= 0) return 0;
+  const product = productById(state, productId);
+  const rawQty = rawQuantityForStock(quantity, {
+    weightBasis: options?.weightBasis,
+    yieldFactor: options?.yieldFactor,
+    cookingMethod: options?.cookingMethod,
+    product,
+  });
+  const baseUnit = baseUnitOf(state, productId);
+  const converted = convertQuantity(rawQty, unit, baseUnit, product);
+  return converted ? converted.value : rawQty;
+}
+
+export function slotItems(state: ShoppingState, slot: MenuSlot): MenuSlotItem[] {
+  const recipesById = new Map(state.recipes.map((recipe) => [recipe.id, recipe]));
+  return normalizedSlotItems(slot, recipesById).filter((item) => {
+    if (item.kind === "recipe") {
+      return Boolean(item.recipeId && recipesById.has(item.recipeId));
+    }
+    return Boolean(
+      item.productId &&
+        productById(state, item.productId) &&
+        item.quantity &&
+        item.quantity > 0
+    );
+  });
+}
+
+export function slotHasContent(state: ShoppingState, slot: MenuSlot | undefined): boolean {
+  return Boolean(slot && slotItems(state, slot).length > 0);
+}
+
+export function slotUsesRecipe(slot: MenuSlot, recipeId: number): boolean {
+  if (slot.items && slot.items.length > 0) {
+    return slot.items.some((item) => item.kind === "recipe" && item.recipeId === recipeId);
+  }
+  return slot.recipeId === recipeId;
+}
+
+export function slotUsesProduct(
+  state: ShoppingState,
+  slot: MenuSlot,
+  productId: number
+): boolean {
+  return slotItems(state, slot).some((item) => {
+    if (item.kind === "product") return item.productId === productId;
+    if (item.kind === "recipe" && item.recipeId) {
+      const recipe = recipeById(state, item.recipeId);
+      return Boolean(recipe?.ingredients.some((ing) => ing.productId === productId));
+    }
+    return false;
+  });
+}
+
+export function removeRecipeFromMenus(state: ShoppingState, recipeId: number): void {
+  const next: MenuSlot[] = [];
+  for (const slot of state.menuSlots) {
+    if (slot.items && slot.items.length > 0) {
+      const remaining = slot.items.filter(
+        (item) => !(item.kind === "recipe" && item.recipeId === recipeId)
+      );
+      if (remaining.length > 0) {
+        slot.items = remaining;
+        if (slot.recipeId === recipeId) {
+          const firstRecipe = remaining.find((item) => item.kind === "recipe");
+          slot.recipeId = firstRecipe?.recipeId ?? 0;
+        }
+        next.push(slot);
+      }
+    } else if (slot.recipeId !== recipeId) {
+      next.push(slot);
+    }
+  }
+  state.menuSlots = next;
+}
+
+export function slotLabel(state: ShoppingState, slot: MenuSlot): string {
+  const names: string[] = [];
+  for (const item of slotItems(state, slot)) {
+    if (item.kind === "recipe" && item.recipeId) {
+      const recipe = recipeById(state, item.recipeId);
+      if (recipe) names.push(recipe.name);
+    } else if (item.kind === "product" && item.productId) {
+      const product = productById(state, item.productId);
+      if (product) names.push(product.name);
+    }
+  }
+  return names.join(" + ") || "Repas";
+}
+
+export function slotCost(state: ShoppingState, slot: MenuSlot): number {
+  let total = 0;
+  for (const item of slotItems(state, slot)) {
+    if (item.kind === "recipe" && item.recipeId) {
+      const recipe = recipeById(state, item.recipeId);
+      if (!recipe || recipe.servings <= 0) continue;
+      const portions =
+        slot.status === "done"
+          ? item.consumedPortions ?? slot.portions ?? item.plannedPortions ?? recipe.servings
+          : item.plannedPortions ?? recipe.servings;
+      total += recipeCostPerPortion(state, recipe) * portions;
+    } else if (item.kind === "product" && item.productId && item.quantity && item.unit) {
+      const best = recommendation(state, item.productId);
+      if (!best) continue;
+      const qtyInBase = quantityInProductBase(
+        state,
+        item.productId,
+        item.quantity,
+        item.unit,
+        {
+          weightBasis: item.weightBasis,
+          yieldFactor: item.yieldFactor,
+          cookingMethod: item.cookingMethod,
+        }
+      );
+      total += qtyInBase * best.unitPrice;
+    }
+  }
+  return total;
+}
+
+function addSlotDemand(
+  state: ShoppingState,
+  slot: MenuSlot,
+  demand: Map<number, number>,
+  overrides?: {
+    portions?: number;
+    itemPortions?: Record<number, number>;
+  }
+): void {
+  const items = slotItems(state, slot);
+  for (const item of items) {
+    if (item.kind === "recipe" && item.recipeId) {
+      const recipe = recipeById(state, item.recipeId);
+      if (!recipe || recipe.servings <= 0) continue;
+      const overridePortion = overrides?.itemPortions?.[item.id];
+      const wanted =
+        overridePortion !== undefined
+          ? overridePortion
+          : overrides?.portions !== undefined && items.length === 1
+            ? overrides.portions
+            : item.plannedPortions ?? recipe.servings;
+      if (!Number.isFinite(wanted) || wanted <= STOCK_EPSILON) continue;
+      const ratio = wanted / recipe.servings;
+      for (const ingredient of recipe.ingredients) {
+        if (!productById(state, ingredient.productId)) continue;
+        const baseQty =
+          quantityInProductBase(
+            state,
+            ingredient.productId,
+            ingredient.quantity,
+            ingredient.unit,
+            {
+              weightBasis: ingredient.weightBasis,
+              yieldFactor: ingredient.yieldFactor,
+              cookingMethod: ingredient.cookingMethod,
+            }
+          ) * ratio;
+        if (baseQty > STOCK_EPSILON) {
+          demand.set(
+            ingredient.productId,
+            (demand.get(ingredient.productId) ?? 0) + baseQty
+          );
+        }
+      }
+    } else if (item.kind === "product" && item.productId && item.quantity && item.unit) {
+      if (!productById(state, item.productId)) continue;
+      const overrideQty = overrides?.itemPortions?.[item.id];
+      const qty = overrideQty !== undefined ? overrideQty : item.quantity;
+      if (!Number.isFinite(qty) || qty <= STOCK_EPSILON) continue;
+      const baseQty = quantityInProductBase(state, item.productId, qty, item.unit, {
+        weightBasis: item.weightBasis,
+        yieldFactor: item.yieldFactor,
+        cookingMethod: item.cookingMethod,
+      });
+      if (baseQty > STOCK_EPSILON) {
+        demand.set(item.productId, (demand.get(item.productId) ?? 0) + baseQty);
+      }
+    }
+  }
 }
 
 export function lotById(state: ShoppingState, id: number): ShoppingLot | undefined {
@@ -474,7 +708,7 @@ function pushStockEvent(
 export function stockOf(state: ShoppingState, productId: number): number {
   return state.lots
     .filter((lot) => lot.productId === productId)
-    .reduce((total, lot) => total + lotBaseQuantity(lot), 0);
+    .reduce((total, lot) => total + lot.quantity * lotContentInBase(state, lot), 0);
 }
 
 export function stockValueOf(state: ShoppingState, productId: number): number {
@@ -496,8 +730,7 @@ function roundedNeed(raw: number): number {
 
 /**
  * Ingrédients des repas prévus (statut « À venir ») dont la date tombe dans
- * l’intervalle demandé. Chaque créneau planifié compte une fois la recette
- * complète.
+ * l’intervalle demandé, proportionnels aux portions planifiées et produits directs.
  */
 export function plannedMenuDemand(
   state: ShoppingState,
@@ -509,15 +742,7 @@ export function plannedMenuDemand(
     if (slot.status !== "planned") continue;
     const date = addDaysIso(slot.weekStart, slot.dayIndex);
     if (date < startDate || date > endDate) continue;
-    const recipe = recipeById(state, slot.recipeId);
-    if (!recipe) continue;
-    for (const ingredient of recipe.ingredients) {
-      if (!productById(state, ingredient.productId)) continue;
-      demand.set(
-        ingredient.productId,
-        (demand.get(ingredient.productId) ?? 0) + ingredient.quantity
-      );
-    }
+    addSlotDemand(state, slot, demand);
   }
   return demand;
 }
@@ -532,9 +757,7 @@ export function monthMenuDemand(
 
 /**
  * Jours calendaires couverts par les repas prévus du mois : du premier au
- * dernier jour portant un créneau « À venir » dont la recette existe encore,
- * bornes incluses. Permet de calculer une consommation moyenne quotidienne
- * sans supposer que le plan couvre tout le mois.
+ * dernier jour portant un créneau « À venir » actif, bornes incluses.
  */
 export function monthMenuPlanDays(state: ShoppingState, month: string): number {
   const monthStart = `${month}-01`;
@@ -544,7 +767,7 @@ export function monthMenuPlanDays(state: ShoppingState, month: string): number {
   let last: string | null = null;
   for (const slot of state.menuSlots) {
     if (slot.status !== "planned") continue;
-    if (!recipeById(state, slot.recipeId)) continue;
+    if (!slotHasContent(state, slot)) continue;
     const date = addDaysIso(slot.weekStart, slot.dayIndex);
     if (date < monthStart || date > monthEnd) continue;
     if (first === null || date < first) first = date;
@@ -579,7 +802,7 @@ export function storePrices(state: ShoppingState, productId: number): StorePrice
   const prices = new Map<string, StorePrice>();
   for (const lot of state.lots) {
     if (lot.productId !== productId) continue;
-    const unitPrice = lotPricePerBase(lot);
+    const unitPrice = lotPricePerBaseIn(state, lot);
     const current = prices.get(lot.store);
     if (current === undefined || unitPrice < current.unitPrice) {
       prices.set(lot.store, {
@@ -622,7 +845,7 @@ export function planStockConsumption(
     const items: StockEventItem[] = [];
     for (const lot of fefoLots(state, productId)) {
       if (remaining <= STOCK_EPSILON) break;
-      const content = lotContent(lot);
+      const content = lotContentInBase(state, lot);
       const available = lot.quantity * content;
       const take = Math.min(remaining, available);
       if (take <= STOCK_EPSILON) continue;
@@ -828,7 +1051,19 @@ export function groupPlanRowsByStore(rows: ShoppingPlanRow[]): PlanStoreGroup[] 
 export function recipeCost(state: ShoppingState, recipe: Recipe): number {
   return recipe.ingredients.reduce((total, ingredient) => {
     const best = recommendation(state, ingredient.productId);
-    return total + (best ? ingredient.quantity * best.unitPrice : 0);
+    if (!best) return total;
+    const qtyInBase = quantityInProductBase(
+      state,
+      ingredient.productId,
+      ingredient.quantity,
+      ingredient.unit,
+      {
+        weightBasis: ingredient.weightBasis,
+        yieldFactor: ingredient.yieldFactor,
+        cookingMethod: ingredient.cookingMethod,
+      }
+    );
+    return total + qtyInBase * best.unitPrice;
   }, 0);
 }
 
@@ -843,7 +1078,7 @@ export function recipeUsageCount(
   weekStart: string
 ): number {
   return state.menuSlots.filter(
-    (slot) => slot.weekStart === weekStart && slot.recipeId === recipeId
+    (slot) => slot.weekStart === weekStart && slotUsesRecipe(slot, recipeId)
   ).length;
 }
 
@@ -851,15 +1086,7 @@ export function menuDemand(state: ShoppingState, weekStart: string): Map<number,
   const demand = new Map<number, number>();
   for (const slot of state.menuSlots) {
     if (slot.weekStart !== weekStart || slot.status !== "planned") continue;
-    const recipe = recipeById(state, slot.recipeId);
-    if (!recipe) continue;
-    for (const ingredient of recipe.ingredients) {
-      if (!productById(state, ingredient.productId)) continue;
-      demand.set(
-        ingredient.productId,
-        (demand.get(ingredient.productId) ?? 0) + ingredient.quantity
-      );
-    }
+    addSlotDemand(state, slot, demand);
   }
   return demand;
 }
@@ -869,29 +1096,60 @@ export function planMenuConsumption(
   weekStart: string,
   dayIndex: number,
   meal: MenuMeal,
-  portions?: number
+  portionsOrItems?: number | Record<number, number>
 ): MenuConsumptionPlan | null {
   const slot = menuSlotFor(state, weekStart, dayIndex, meal);
   if (!slot || slot.status !== "planned") return null;
-  const recipe = recipeById(state, slot.recipeId);
-  if (!recipe) return null;
-  const wanted = portions ?? recipe.servings;
-  if (
-    !Number.isFinite(wanted) ||
-    wanted <= STOCK_EPSILON ||
-    wanted > recipe.servings + STOCK_EPSILON
-  ) {
-    return null;
+  const items = slotItems(state, slot);
+  if (items.length === 0) return null;
+
+  const isNumeric = typeof portionsOrItems === "number";
+  const singleRecipe =
+    items.length === 1 && items[0].kind === "recipe" && items[0].recipeId
+      ? recipeById(state, items[0].recipeId)
+      : undefined;
+
+  if (isNumeric && singleRecipe) {
+    const wanted = portionsOrItems;
+    if (
+      !Number.isFinite(wanted) ||
+      wanted <= STOCK_EPSILON ||
+      wanted > singleRecipe.servings + STOCK_EPSILON
+    ) {
+      return null;
+    }
   }
+
   const demand = new Map<number, number>();
-  for (const ingredient of recipe.ingredients) {
-    demand.set(
-      ingredient.productId,
-      (demand.get(ingredient.productId) ?? 0) + (ingredient.quantity * wanted) / recipe.servings
-    );
-  }
+  addSlotDemand(
+    state,
+    slot,
+    demand,
+    isNumeric
+      ? { portions: portionsOrItems }
+      : portionsOrItems
+        ? { itemPortions: portionsOrItems }
+        : undefined
+  );
   const plan = planStockConsumption(state, demand);
-  return { recipe, portions: wanted, lines: plan.lines, shortages: plan.shortages };
+  const totalPortions = isNumeric
+    ? portionsOrItems
+    : items.reduce((sum, item) => {
+        if (item.kind === "recipe") {
+          const override = !isNumeric && portionsOrItems ? portionsOrItems[item.id] : undefined;
+          const recipe = item.recipeId ? recipeById(state, item.recipeId) : undefined;
+          return sum + (override ?? item.plannedPortions ?? recipe?.servings ?? 1);
+        }
+        return sum + 1;
+      }, 0);
+
+  return {
+    recipe: singleRecipe,
+    label: slotLabel(state, slot),
+    portions: totalPortions,
+    lines: plan.lines,
+    shortages: plan.shortages,
+  };
 }
 
 export function planMenuDayConsumption(
@@ -900,18 +1158,10 @@ export function planMenuDayConsumption(
   dayIndex: number
 ): StockConsumptionPlan {
   const demand = new Map<number, number>();
-  for (const meal of MENU_MEALS) {
+  for (const meal of ALL_MENU_MEALS) {
     const slot = menuSlotFor(state, weekStart, dayIndex, meal);
     if (!slot || slot.status !== "planned") continue;
-    const recipe = recipeById(state, slot.recipeId);
-    if (!recipe) continue;
-    for (const ingredient of recipe.ingredients) {
-      if (!productById(state, ingredient.productId)) continue;
-      demand.set(
-        ingredient.productId,
-        (demand.get(ingredient.productId) ?? 0) + ingredient.quantity
-      );
-    }
+    addSlotDemand(state, slot, demand);
   }
   return planStockConsumption(state, demand);
 }
@@ -950,7 +1200,7 @@ export function getMenuSummary(state: ShoppingState, weekStart: string): MenuSum
   const demand = menuDemand(state, weekStart);
   const missingItems = getMenuGaps(state, weekStart);
   const weekSlots = state.menuSlots.filter(
-    (slot) => slot.weekStart === weekStart && recipeById(state, slot.recipeId)
+    (slot) => slot.weekStart === weekStart && slotHasContent(state, slot)
   );
   const plannedCount = weekSlots.length;
   const doneCount = weekSlots.filter((slot) => slot.status === "done").length;
@@ -971,7 +1221,7 @@ export function getMenuSummary(state: ShoppingState, weekStart: string): MenuSum
     doneCount,
     skippedCount,
     remainingCount,
-    totalSlots: MENU_MEALS.length * 7,
+    totalSlots: visibleMenuMeals(state).length * 7,
     totalCost: round2(totalCost),
     missingItems,
     missingCount: missingItems.length,
@@ -1021,7 +1271,12 @@ export function validateMenuSlot(
   weekStart: string,
   dayIndex: number,
   meal: MenuMeal,
-  options: { date: string; portions?: number; allowMissing?: boolean }
+  options: {
+    date: string;
+    portions?: number;
+    itemPortions?: Record<number, number>;
+    allowMissing?: boolean;
+  }
 ): MenuValidationResult {
   const slot = menuSlotFor(state, weekStart, dayIndex, meal);
   if (!slot) {
@@ -1036,26 +1291,41 @@ export function validateMenuSlot(
   if (!options.date) {
     return { ok: false, error: "La date du repas est obligatoire.", events: [], shortages: [] };
   }
-  const recipe = recipeById(state, slot.recipeId);
-  if (!recipe) {
+  const items = slotItems(state, slot);
+  if (items.length === 0) {
     return { ok: false, error: "La recette de ce repas est introuvable.", events: [], shortages: [] };
   }
-  const wanted = options.portions ?? recipe.servings;
-  if (
-    !Number.isFinite(wanted) ||
-    wanted <= STOCK_EPSILON ||
-    wanted > recipe.servings + STOCK_EPSILON
-  ) {
-    return {
-      ok: false,
-      error: `Le nombre de portions doit être compris entre 0 et ${formatQuantity(recipe.servings)}.`,
-      recipe,
-      portions: wanted,
-      events: [],
-      shortages: [],
-    };
+
+  const singleRecipe =
+    items.length === 1 && items[0].kind === "recipe" && items[0].recipeId
+      ? recipeById(state, items[0].recipeId)
+      : undefined;
+
+  if (options.portions !== undefined && singleRecipe) {
+    const wanted = options.portions;
+    if (
+      !Number.isFinite(wanted) ||
+      wanted <= STOCK_EPSILON ||
+      wanted > singleRecipe.servings + STOCK_EPSILON
+    ) {
+      return {
+        ok: false,
+        error: `Le nombre de portions doit être compris entre 0 et ${formatQuantity(singleRecipe.servings)}.`,
+        recipe: singleRecipe,
+        portions: wanted,
+        events: [],
+        shortages: [],
+      };
+    }
   }
-  const plan = planMenuConsumption(state, weekStart, dayIndex, meal, wanted);
+
+  const plan = planMenuConsumption(
+    state,
+    weekStart,
+    dayIndex,
+    meal,
+    options.itemPortions ?? options.portions
+  );
   if (!plan) {
     return { ok: false, error: "Impossible de calculer les ingrédients de ce repas.", events: [], shortages: [] };
   }
@@ -1063,26 +1333,44 @@ export function validateMenuSlot(
     return {
       ok: false,
       error: `Stock insuffisant : ${shortageDetail(state, plan.shortages)}.`,
-      recipe,
-      portions: wanted,
+      recipe: singleRecipe,
+      portions: plan.portions,
       events: [],
       shortages: plan.shortages,
     };
   }
   const menu = { weekStart, dayIndex, meal };
+  const label = slotLabel(state, slot);
   const events: StockEvent[] = [];
   for (const line of plan.lines) {
     if (line.items.length === 0) continue;
     applyEventItems(state, line.items);
-    events.push(createMenuEvent(state, recipe.name, line.product.id, line.items, menu, options.date));
+    events.push(createMenuEvent(state, label, line.product.id, line.items, menu, options.date));
   }
   slot.status = "done";
   slot.consumedAt = options.date;
-  slot.portions = wanted;
+  if (slot.items && slot.items.length > 0) {
+    for (const item of slot.items) {
+      if (item.kind === "recipe") {
+        const recipe = item.recipeId ? recipeById(state, item.recipeId) : undefined;
+        item.consumedPortions =
+          options.itemPortions?.[item.id] ??
+          (slot.items.length === 1 && options.portions !== undefined ? options.portions : undefined) ??
+          item.plannedPortions ??
+          recipe?.servings ??
+          1;
+      } else if (item.kind === "product" && options.itemPortions?.[item.id] !== undefined) {
+        item.quantity = options.itemPortions[item.id];
+      }
+    }
+    slot.portions = singleRecipe ? plan.portions : null;
+  } else {
+    slot.portions = plan.portions;
+  }
   return {
     ok: true,
-    recipe,
-    portions: wanted,
+    recipe: singleRecipe,
+    portions: plan.portions,
     events,
     shortages: plan.shortages,
   };
@@ -1099,7 +1387,7 @@ export function validateMenuDay(
       slot.weekStart === weekStart &&
       slot.dayIndex === dayIndex &&
       slot.status === "planned" &&
-      Boolean(recipeById(state, slot.recipeId))
+      slotHasContent(state, slot)
   );
   if (slots.length === 0) {
     return { ok: true, validated: 0, events: [], shortages: [] };
@@ -1118,11 +1406,8 @@ export function validateMenuDay(
   const shortages: StockShortage[] = [];
   let validated = 0;
   for (const slot of slots) {
-    const recipe = recipeById(state, slot.recipeId);
-    if (!recipe) continue;
     const result = validateMenuSlot(state, weekStart, dayIndex, slot.meal, {
       date: options.date,
-      portions: recipe.servings,
       allowMissing: true,
     });
     if (result.ok) {
@@ -1145,6 +1430,9 @@ export function skipMenuSlot(
   slot.status = "skipped";
   slot.consumedAt = null;
   slot.portions = null;
+  if (slot.items) {
+    for (const item of slot.items) item.consumedPortions = null;
+  }
   return true;
 }
 
@@ -1198,6 +1486,9 @@ export function reopenMenuSlot(
   slot.status = "planned";
   slot.consumedAt = null;
   slot.portions = null;
+  if (slot.items) {
+    for (const item of slot.items) item.consumedPortions = null;
+  }
   return { ok: true, restoredLots, missingLots, events };
 }
 
@@ -1253,7 +1544,7 @@ export function groupMenuGapsByStore(items: MenuGap[]): MenuStoreGroup[] {
 
 export function assignedSlotCount(state: ShoppingState, weekStart: string): number {
   return state.menuSlots.filter(
-    (slot) => slot.weekStart === weekStart && recipeById(state, slot.recipeId)
+    (slot) => slot.weekStart === weekStart && slotHasContent(state, slot)
   ).length;
 }
 
@@ -1593,7 +1884,7 @@ export function recordInventory(
   const items = [
     {
       lotId: targetLot.id,
-      delta: cleanQuantity((wanted - current) / lotContent(targetLot)),
+      delta: cleanQuantity((wanted - current) / lotContentInBase(state, targetLot)),
     },
   ];
   applyEventItems(state, items);

@@ -4,11 +4,13 @@
   import { formatNumber, parseAmount } from "../domain";
   import {
     baseUnitOf,
-    formatQuantity,
-    lotContent,
+    lotContentInBase,
+    mealLabelOf,
     menuSlotFor,
     planMenuConsumption,
     quantityLabel,
+    slotItems,
+    slotLabel,
     stockOf,
     validateMenuSlot,
     weekDaysFor,
@@ -27,37 +29,58 @@
   const shopping = $derived(data.shopping);
   const day = $derived(weekDaysFor(weekStart)[dayIndex]);
   const slot = $derived(menuSlotFor(shopping, weekStart, dayIndex, meal));
-  const recipe = $derived(slot ? shopping.recipes.find((item) => item.id === slot.recipeId) : undefined);
-  const mealLabel = $derived(
-    meal === "breakfast" ? "Matin" : meal === "lunch" ? "Midi" : "Soir"
-  );
+  const items = $derived(slot ? slotItems(shopping, slot) : []);
+  const mealLabel = $derived(mealLabelOf(meal));
+  const titleLabel = $derived(slot ? slotLabel(shopping, slot) : "");
 
-  const initial = untrack(() => ({
-    portions: recipe ? formatNumber(recipe.servings, 2) : "1",
-    date: data.today,
-  }));
+  const initial = untrack(() => {
+    const map: Record<number, string> = {};
+    for (const item of items) {
+      if (item.kind === "recipe") {
+        const recipe = item.recipeId
+          ? shopping.recipes.find((r) => r.id === item.recipeId)
+          : undefined;
+        map[item.id] = formatNumber(item.plannedPortions ?? recipe?.servings ?? 1, 2);
+      } else {
+        map[item.id] = formatNumber(item.quantity ?? 1, 2);
+      }
+    }
+    return {
+      itemValues: map,
+      date: data.today,
+    };
+  });
 
-  let portions = $state(initial.portions);
+  let itemValues = $state<Record<number, string>>(initial.itemValues);
   let date = $state(initial.date);
   let allowMissing = $state(false);
   let error = $state("");
 
-  const parsed = $derived(parseAmount(portions));
+  const parsedMap = $derived.by(() => {
+    const result: Record<number, number> = {};
+    let valid = true;
+    for (const item of items) {
+      const parsed = parseAmount(itemValues[item.id] ?? "");
+      if (parsed === null || parsed <= 0) {
+        valid = false;
+      } else {
+        result[item.id] = parsed;
+      }
+    }
+    return { valid, values: result };
+  });
+
   const plan = $derived(
-    parsed !== null && parsed > 0
-      ? planMenuConsumption(shopping, weekStart, dayIndex, meal, parsed)
+    parsedMap.valid
+      ? planMenuConsumption(shopping, weekStart, dayIndex, meal, parsedMap.values)
       : null
-  );
-  const invalidPortions = $derived(
-    recipe !== undefined &&
-      (parsed === null || parsed <= 0 || parsed > recipe.servings + 1e-9)
   );
 
   function lineNeed(line: { items: { lotId: number; delta: number }[]; shortage: number }): number {
     let total = line.shortage;
     for (const item of line.items) {
       const lot = shopping.lots.find((entry) => entry.id === item.lotId);
-      if (lot) total += -item.delta * lotContent(lot);
+      if (lot) total += -item.delta * lotContentInBase(shopping, lot);
     }
     return total;
   }
@@ -65,12 +88,12 @@
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     error = "";
-    if (!recipe) {
-      error = "La recette de ce repas est introuvable.";
+    if (!slot || items.length === 0) {
+      error = "Aucun élément planifié sur ce créneau.";
       return;
     }
-    if (parsed === null || invalidPortions) {
-      error = `Le nombre de portions doit être compris entre 0 et ${formatQuantity(recipe.servings)}.`;
+    if (!parsedMap.valid) {
+      error = "Toutes les portions et quantités doivent être strictement positives.";
       return;
     }
     if (!date) {
@@ -87,7 +110,7 @@
     const ok = await updateShopping((next) => {
       const result = validateMenuSlot(next, weekStart, dayIndex, meal, {
         date,
-        portions: parsed,
+        itemPortions: parsedMap.values,
         allowMissing,
       });
       if (!result.ok) failure = result.error ?? "Le repas n’a pas pu être validé.";
@@ -118,43 +141,58 @@
       </button>
     </header>
 
-    {#if !recipe}
+    {#if items.length === 0}
       <div class="empty-state">
         <span class="empty-icon"><ChefHat size={17} strokeWidth={1.75} aria-hidden="true" /></span>
-        <strong>Aucune recette planifiée</strong>
-        <span>Choisissez une recette dans ce créneau avant de valider le repas.</span>
+        <strong>Aucun repas planifié</strong>
+        <span>Ajoutez une recette ou un produit dans ce créneau avant de valider.</span>
       </div>
     {:else}
       <p class="form-help">
-        <strong>{recipe.name}</strong> prévoit {formatQuantity(recipe.servings)}
-        portion{recipe.servings > 1 ? "s" : ""}. La validation crée un événement
-        par ingrédient et déduit les lots par DLC la plus proche.
+        <strong>{titleLabel}</strong>. La validation crée un événement par ingrédient et
+        déduit les lots par DLC la plus proche.
       </p>
 
-      <div class="form-grid">
-        <label class="field">
-          <span>Portions consommées</span>
-          <span class="input-suffix">
-            <input
-              type="text"
-              inputmode="decimal"
-              required
-              bind:value={portions}
-              aria-label="Portions consommées"
-            />
-            <span>portions</span>
-          </span>
-        </label>
-        <label class="field">
-          <span>Date</span>
-          <input type="date" required bind:value={date} />
-        </label>
+      <div class="shop-meal-items-inputs">
+        {#each items as item (item.id)}
+          {const recipe = $derived(
+            item.kind === "recipe" && item.recipeId
+              ? shopping.recipes.find((r) => r.id === item.recipeId)
+              : undefined
+          )}
+          {const product = $derived(
+            item.kind === "product" && item.productId
+              ? shopping.products.find((p) => p.id === item.productId)
+              : undefined
+          )}
+          <label class="field">
+            <span>
+              {#if recipe}
+                {recipe.name} <em>(recette de {recipe.servings} parts)</em>
+              {:else if product}
+                {product.name}
+              {/if}
+            </span>
+            <span class="input-suffix">
+              <input
+                type="text"
+                inputmode="decimal"
+                required
+                bind:value={itemValues[item.id]}
+              />
+              <span>{recipe ? "portions" : item.unit ?? ""}</span>
+            </span>
+          </label>
+        {/each}
       </div>
 
-      {#if invalidPortions}
-        <p class="form-error">
-          Saisissez entre 0 et {formatQuantity(recipe.servings)} portions.
-        </p>
+      <label class="field">
+        <span>Date</span>
+        <input type="date" required bind:value={date} />
+      </label>
+
+      {#if !parsedMap.valid}
+        <p class="form-error">Saisissez des quantités strictement positives.</p>
       {/if}
 
       {#if plan && plan.lines.length > 0}
@@ -206,7 +244,7 @@
           class="btn btn--primary"
           type="submit"
           disabled={app.saving ||
-            invalidPortions ||
+            !parsedMap.valid ||
             ((plan?.shortages.length ?? 0) > 0 && !allowMissing)}
         >
           Valider le repas

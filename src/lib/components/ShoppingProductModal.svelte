@@ -1,12 +1,22 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { Search, Trash, X } from "@lucide/svelte";
-  import { api } from "../api";
-  import { formatNumber } from "../domain";
-  import { productHasStockHistory, shoppingCategoryLabel } from "../shopping";
-  import { app, closeModal, errorMessage, requestConfirm, showToast, updateShopping } from "../store.svelte";
+  import { Trash, X } from "@lucide/svelte";
+  import { formatNumber, parseAmount } from "../domain";
+  import {
+    productHasStockHistory,
+    shoppingCategoryLabel,
+    slotUsesProduct,
+  } from "../shopping";
+  import {
+    app,
+    closeModal,
+    requestConfirm,
+    showToast,
+    updateShopping,
+  } from "../store.svelte";
   import type { NutritionEntry, ShoppingCategory } from "../types";
   import BaseModal from "./BaseModal.svelte";
+  import NutritionPicker from "./NutritionPicker.svelte";
 
   let { productId }: { productId?: number } = $props();
 
@@ -23,6 +33,11 @@
         )
       : []
   );
+  const usedByMenusDirect = $derived(
+    product
+      ? shopping.menuSlots.filter((slot) => slotUsesProduct(shopping, slot, product.id))
+      : []
+  );
   const hasStockHistory = $derived(
     product ? productHasStockHistory(shopping, product.id) : false
   );
@@ -36,7 +51,14 @@
       product?.nutritionId != null
         ? data.nutrition.find((entry) => entry.id === product.nutritionId)
         : undefined,
-    searchQuery: product?.name ?? "",
+    unitWeightG:
+      product?.unitWeightG != null ? formatNumber(product.unitWeightG, 1) : "",
+    densityGPerMl:
+      product?.densityGPerMl != null ? formatNumber(product.densityGPerMl, 2) : "",
+    ediblePercent:
+      product?.edibleRatio != null && product.edibleRatio < 1
+        ? formatNumber(product.edibleRatio * 100, 0)
+        : "",
   }));
 
   let name = $state(initial.name);
@@ -44,10 +66,9 @@
   let category = $state<ShoppingCategory>(initial.category);
   let nutritionId = $state<number | null>(initial.nutritionId);
   let selectedNutrition = $state<NutritionEntry | undefined>(initial.selectedNutrition);
-  let searchQuery = $state(initial.searchQuery);
-  let nutritionResults = $state<NutritionEntry[]>([]);
-  let nutritionSearching = $state<"local" | "off" | null>(null);
-  let nutritionMessage = $state("");
+  let unitWeightG = $state(initial.unitWeightG);
+  let densityGPerMl = $state(initial.densityGPerMl);
+  let ediblePercent = $state(initial.ediblePercent);
   let error = $state("");
 
   const selected = $derived(
@@ -70,74 +91,10 @@
     }
     return options;
   });
-  function sourceLabel(entry: NutritionEntry): string {
-    return entry.source === "ciqual" ? "CIQUAL" : "OpenFoodFacts";
-  }
-
-  function entryMeta(entry: NutritionEntry): string {
-    return [entry.brand, entry.quantity, entry.groupName].filter(Boolean).join(" · ");
-  }
-
-  function per100Label(entry: NutritionEntry): string {
-    const energy =
-      entry.energyKcal === null ? "—" : `${formatNumber(entry.energyKcal, 0)} kcal`;
-    const protein =
-      entry.proteinG === null ? "—" : `${formatNumber(entry.proteinG, 1)} g`;
-    const carbohydrate =
-      entry.carbohydrateG === null ? "—" : `${formatNumber(entry.carbohydrateG, 1)} g`;
-    const fat = entry.fatG === null ? "—" : `${formatNumber(entry.fatG, 1)} g`;
-    return `${energy} · P ${protein} · G ${carbohydrate} · L ${fat}`;
-  }
-
-  function nutritionQuery(): string {
-    const query = (searchQuery.trim() || name.trim()).trim();
-    if (query.length < 2) {
-      nutritionMessage = "Saisissez au moins deux caractères.";
-      return "";
-    }
-    return query;
-  }
-
-  async function searchLocal(): Promise<void> {
-    const query = nutritionQuery();
-    if (!query) return;
-    nutritionSearching = "local";
-    nutritionMessage = "";
-    try {
-      nutritionResults = await api.searchNutrition(query);
-      if (nutritionResults.length === 0) {
-        nutritionMessage =
-          "Aucun aliment ne correspond dans CIQUAL ni dans le cache local.";
-      }
-    } catch (searchError) {
-      nutritionMessage = errorMessage(searchError);
-    } finally {
-      nutritionSearching = null;
-    }
-  }
-
-  async function searchOff(): Promise<void> {
-    const query = nutritionQuery();
-    if (!query) return;
-    nutritionSearching = "off";
-    nutritionMessage = "";
-    try {
-      nutritionResults = await api.searchOpenFoodFacts(query);
-      if (nutritionResults.length === 0) {
-        nutritionMessage = "Aucun résultat exploitable trouvé sur OpenFoodFacts.";
-      }
-    } catch (searchError) {
-      nutritionMessage = errorMessage(searchError);
-    } finally {
-      nutritionSearching = null;
-    }
-  }
 
   function chooseNutrition(entry: NutritionEntry): void {
     nutritionId = entry.id;
     selectedNutrition = entry;
-    nutritionResults = [];
-    nutritionMessage = "";
   }
 
   function clearNutrition(): void {
@@ -153,16 +110,57 @@
       error = "Le nom du produit est obligatoire.";
       return;
     }
-    if (shopping.products.some((item) => item.id !== productId && item.name.toLocaleLowerCase() === trimmedName.toLocaleLowerCase())) {
+    if (
+      shopping.products.some(
+        (item) =>
+          item.id !== productId &&
+          item.name.toLocaleLowerCase() === trimmedName.toLocaleLowerCase()
+      )
+    ) {
       error = "Un produit porte déjà ce nom.";
       return;
     }
     if (usedByRecipes.length > 0 && !categoryInRecipes) {
-      error = "Ce produit est utilisé dans des recettes : il doit rester dans une catégorie autorisée dans les recettes.";
+      error =
+        "Ce produit est utilisé dans des recettes : il doit rester dans une catégorie autorisée dans les recettes.";
       return;
     }
+
+    let parsedUnitWeight: number | null = null;
+    if (unitWeightG.trim()) {
+      const value = parseAmount(unitWeightG);
+      if (value === null || value <= 0) {
+        error = "Le poids d’une pièce doit être un nombre strictement positif (en g).";
+        return;
+      }
+      parsedUnitWeight = value;
+    }
+
+    let parsedDensity: number | null = null;
+    if (densityGPerMl.trim()) {
+      const value = parseAmount(densityGPerMl);
+      if (value === null || value <= 0) {
+        error = "La densité doit être un nombre strictement positif (en g/ml).";
+        return;
+      }
+      parsedDensity = value;
+    }
+
+    let parsedEdibleRatio: number | null = null;
+    if (ediblePercent.trim()) {
+      const value = parseAmount(ediblePercent);
+      if (value === null || value <= 0 || value > 100) {
+        error = "La part comestible doit être comprise entre 1 et 100 %.";
+        return;
+      }
+      parsedEdibleRatio = value < 100 ? value / 100 : null;
+    }
+
     const nutritionValues = {
       nutritionId: categoryInRecipes ? nutritionId ?? null : null,
+      unitWeightG: categoryInRecipes ? parsedUnitWeight : null,
+      densityGPerMl: categoryInRecipes ? parsedDensity : null,
+      edibleRatio: categoryInRecipes ? parsedEdibleRatio : null,
     };
 
     const ok = await updateShopping((next) => {
@@ -188,7 +186,13 @@
   async function remove(): Promise<void> {
     if (!product) return;
     if (usedByRecipes.length > 0) {
-      error = "Ce produit est utilisé dans des recettes : retirez-le des recettes avant de le supprimer.";
+      error =
+        "Ce produit est utilisé dans des recettes : retirez-le des recettes avant de le supprimer.";
+      return;
+    }
+    if (usedByMenusDirect.length > 0) {
+      error =
+        "Ce produit est utilisé dans des menus : retirez-le des menus avant de le supprimer.";
       return;
     }
     if (hasStockHistory) {
@@ -230,7 +234,9 @@
     <header class="dialog-head">
       <div>
         <p class="eyebrow">Produit</p>
-        <h2 id="shopping-product-modal-title">{editing ? "Modifier le produit" : "Ajouter un produit"}</h2>
+        <h2 id="shopping-product-modal-title">
+          {editing ? "Modifier le produit" : "Ajouter un produit"}
+        </h2>
       </div>
       <button class="icon-button" type="button" aria-label="Fermer" onclick={closeModal}>
         <X size={17} strokeWidth={1.75} aria-hidden="true" />
@@ -239,7 +245,13 @@
 
     <label class="field">
       <span>Nom du produit</span>
-      <input type="text" required maxlength="90" placeholder="Ex. Pâtes blanches" bind:value={name} />
+      <input
+        type="text"
+        required
+        maxlength="90"
+        placeholder="Ex. Œufs, Pâtes complètes, Filet de poulet"
+        bind:value={name}
+      />
     </label>
 
     <label class="field">
@@ -247,7 +259,7 @@
       <textarea
         rows="2"
         maxlength="240"
-        placeholder="Ex. Pâtes alimentaires de blé dur."
+        placeholder="Ex. Produit générique : la marque, le format et le prix sont portés par chaque lot."
         bind:value={description}
       ></textarea>
     </label>
@@ -262,117 +274,81 @@
         </select>
       </label>
     </div>
-    <p class="form-help">
-      Le produit reste volontairement générique : le conditionnement, la contenance et le
-      prix sont portés par chaque lot.
-    </p>
 
     {#if categoryInRecipes}
       <fieldset class="nutrition-section">
-        <legend>Nutrition</legend>
+        <legend>Repères d’unités &amp; conversions</legend>
         <p class="form-help">
-          La contenance nette se renseigne sur chaque lot. Les valeurs ci-dessous restent
-          exprimées pour 100 g ou 100 ml.
+          Permet d’utiliser des pièces (œufs, fruits…) ou des volumes en recettes tout en
+          calculant les valeurs nutritionnelles avec précision.
         </p>
-
-        {#if selected}
-          <div class="nutrition-selected">
-            <div>
-              <span class="shop-pill shop-pill--muted">{sourceLabel(selected)}</span>
-              <strong>{selected.name}</strong>
-              {#if entryMeta(selected)}
-                <small>{entryMeta(selected)}</small>
-              {/if}
-              <small>
-                {per100Label(selected)} pour 100 {selected.basis === "ml" ? "ml" : "g"}
-              </small>
-            </div>
-            <button class="btn btn--soft btn--sm" type="button" onclick={clearNutrition}>
-              Retirer
-            </button>
-          </div>
-        {/if}
-
-        <div class="nutrition-search">
+        <div class="nutrition-metrics-grid">
           <label class="field">
-            <span>Rechercher une référence</span>
-            <input
-              type="search"
-              placeholder="Ex. céleri branche"
-              aria-label="Rechercher des valeurs nutritionnelles"
-              bind:value={searchQuery}
-              onkeydown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void searchLocal();
-                }
-              }}
-            />
+            <span>Poids net d’une pièce <em>facultatif</em></span>
+            <span class="input-suffix">
+              <input
+                type="text"
+                inputmode="decimal"
+                placeholder="Ex. 55"
+                aria-label="Poids net comestible d’une pièce en grammes"
+                bind:value={unitWeightG}
+              />
+              <span>g / pièce</span>
+            </span>
           </label>
-          <div class="nutrition-search-actions">
-            <button
-              class="btn btn--soft btn--sm"
-              type="button"
-              disabled={nutritionSearching !== null}
-              onclick={() => void searchLocal()}
-            >
-              <Search size={14} strokeWidth={1.8} aria-hidden="true" />
-              {nutritionSearching === "local" ? "Recherche…" : "Rechercher localement"}
-            </button>
-            <button
-              class="btn btn--outline btn--sm"
-              type="button"
-              disabled={nutritionSearching !== null}
-              onclick={() => void searchOff()}
-            >
-              {nutritionSearching === "off" ? "Recherche OpenFoodFacts…" : "OpenFoodFacts"}
-            </button>
-          </div>
+          <label class="field">
+            <span>Densité <em>facultatif</em></span>
+            <span class="input-suffix">
+              <input
+                type="text"
+                inputmode="decimal"
+                placeholder="Ex. 0,92"
+                aria-label="Densité en grammes par millilitre"
+                bind:value={densityGPerMl}
+              />
+              <span>g / ml</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>Part comestible <em>facultatif</em></span>
+            <span class="input-suffix">
+              <input
+                type="text"
+                inputmode="decimal"
+                placeholder="100"
+                aria-label="Part comestible en pourcentage"
+                bind:value={ediblePercent}
+              />
+              <span>%</span>
+            </span>
+          </label>
         </div>
+      </fieldset>
+
+      <fieldset class="nutrition-section">
+        <legend>Valeurs nutritionnelles par défaut (tel qu’acheté)</legend>
         <p class="form-help">
-          CIQUAL 2025 (ANSES) est embarqué ; les recherches OpenFoodFacts sont téléchargées
-          à la demande puis conservées localement.
+          Associez de préférence la fiche <strong>crue / sèche</strong> correspondant au
+          produit stocké. Le mode de cuisson (dur, mollet, vapeur, grillé…) se choisit
+          ensuite dans chaque recette ou repas, et un lot peut surcharger la fiche si une
+          marque diffère.
         </p>
-        {#if nutritionMessage}
-          <p class="form-error">{nutritionMessage}</p>
-        {/if}
-        {#if nutritionResults.length > 0}
-          <div class="nutrition-results" aria-label="Résultats nutritionnels">
-            {#each nutritionResults as result (result.id)}
-              <button
-                class="nutrition-result"
-                type="button"
-                onclick={() => chooseNutrition(result)}
-              >
-                <span class="nutrition-result-main">
-                  <span class="nutrition-result-title">
-                    <strong>{result.name}</strong>
-                    <span class="shop-pill shop-pill--muted">{sourceLabel(result)}</span>
-                  </span>
-                  {#if entryMeta(result)}
-                    <small>{entryMeta(result)}</small>
-                  {/if}
-                  <small>
-                    {per100Label(result)} pour 100 {result.basis === "ml" ? "ml" : "g"}
-                  </small>
-                </span>
-                <span class="nutrition-result-action">Choisir</span>
-              </button>
-            {/each}
-          </div>
-        {/if}
+
+        <NutritionPicker
+          {selected}
+          defaultQuery={name}
+          context="product"
+          onSelect={chooseNutrition}
+          onClear={clearNutrition}
+        />
       </fieldset>
     {/if}
 
-    <p class="form-help">
-      Le besoin d’un produit est calculé à partir des recettes des repas prévus dans les
-      menus. Il n’y a ni consommation ni seuil à saisir ici.
-    </p>
-
     {#if usedByRecipes.length > 0}
       <p class="form-help">
-        Ce produit est utilisé dans {usedByRecipes.length} {usedByRecipes.length > 1 ? "recettes" : "recette"}.
-        Il doit rester alimentaire et ne peut pas être supprimé pour le moment.
+        Ce produit est utilisé dans {usedByRecipes.length}
+        {usedByRecipes.length > 1 ? "recettes" : "recette"}. Il doit rester alimentaire et ne
+        peut pas être supprimé pour le moment.
       </p>
     {/if}
     {#if hasStockHistory}
@@ -391,7 +367,10 @@
         <button
           class="btn btn--danger"
           type="button"
-          disabled={app.saving || usedByRecipes.length > 0 || hasStockHistory}
+          disabled={app.saving ||
+            usedByRecipes.length > 0 ||
+            usedByMenusDirect.length > 0 ||
+            hasStockHistory}
           onclick={() => void remove()}
         >
           <Trash size={15} strokeWidth={1.75} aria-hidden="true" />Supprimer

@@ -236,6 +236,7 @@ fn shopping_state_round_trips_and_is_validated() {
         status: "planned".to_string(),
         consumed_at: None,
         portions: None,
+        ..MenuSlot::default()
     });
     assert!(save_shopping(&mut conn, duplicate_slot).is_err());
 }
@@ -578,6 +579,7 @@ fn shopping_menu_accepts_breakfast_and_rejects_unknown_meal() {
         status: "planned".to_string(),
         consumed_at: None,
         portions: None,
+        ..MenuSlot::default()
     });
     save_shopping(&mut conn, shopping.clone()).unwrap();
     assert_eq!(
@@ -598,6 +600,7 @@ fn shopping_menu_accepts_breakfast_and_rejects_unknown_meal() {
         status: "planned".to_string(),
         consumed_at: None,
         portions: None,
+        ..MenuSlot::default()
     });
     assert!(save_shopping(&mut conn, shopping).is_err());
 }
@@ -627,6 +630,7 @@ fn shopping_stock_events_guard_lot_quantity() {
         unit_price: 2.0,
         purchase_date: "2026-12-28".to_string(),
         expiry_date: None,
+        nutrition_id: None,
     });
     let next_event_id = shopping
         .stock_events
@@ -2486,4 +2490,92 @@ fn restore_backup_migrates_legacy_backup_on_restore() {
     assert_eq!(schema_version(&current).unwrap(), CURRENT_SCHEMA_VERSION);
 
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn shopping_supports_compatible_units_multi_item_menus_and_nutrition_goals() {
+    let mut conn = seeded_connection();
+    let mut shopping = state_of(&conn).shopping;
+
+    // Les œufs de la démo ont un poids unitaire de 55 g/pièce : une recette peut les utiliser en grammes !
+    let egg = shopping
+        .products
+        .iter()
+        .find(|product| product.name.contains("Œufs"))
+        .unwrap()
+        .clone();
+    assert_eq!(egg.unit_weight_g, Some(55.0));
+
+    shopping.recipes.push(Recipe {
+        id: 99,
+        name: "Omelette pesée".to_string(),
+        kind: "plat".to_string(),
+        servings: 2.0,
+        description: String::new(),
+        ingredients: vec![RecipeIngredient {
+            product_id: egg.id,
+            quantity: 110.0,
+            unit: "g".to_string(),
+            cooking_method: Some("scrambled".to_string()),
+            weight_basis: Some("raw".to_string()),
+            yield_factor: Some(0.95),
+            nutrition_id: None,
+        }],
+    });
+
+    shopping.menu_slots.push(MenuSlot {
+        week_start: current_week_start(),
+        day_index: 4,
+        meal: "snack".to_string(),
+        recipe_id: 0,
+        planned_portions: None,
+        items: vec![
+            MenuSlotItem {
+                id: 1,
+                kind: "recipe".to_string(),
+                recipe_id: Some(99),
+                planned_portions: Some(1.0),
+                ..MenuSlotItem::default()
+            },
+            MenuSlotItem {
+                id: 2,
+                kind: "product".to_string(),
+                product_id: Some(egg.id),
+                quantity: Some(2.0),
+                unit: Some("pièce".to_string()),
+                cooking_method: Some("soft_boiled".to_string()),
+                ..MenuSlotItem::default()
+            },
+        ],
+        status: "planned".to_string(),
+        consumed_at: None,
+        portions: None,
+    });
+
+    shopping.nutrition_goals = Some(NutritionGoals {
+        energy_kcal: Some(2100.0),
+        protein_g: Some(110.0),
+        carbohydrate_g: Some(230.0),
+        fat_g: Some(70.0),
+        fiber_g: Some(30.0),
+        salt_g: Some(5.0),
+    });
+    shopping.show_snacks = true;
+
+    save_shopping(&mut conn, shopping).unwrap();
+    let reloaded = state_of(&conn).shopping;
+    assert!(reloaded.show_snacks);
+    assert_eq!(
+        reloaded
+            .nutrition_goals
+            .as_ref()
+            .and_then(|g| g.energy_kcal),
+        Some(2100.0)
+    );
+    let snack_slot = reloaded
+        .menu_slots
+        .iter()
+        .find(|slot| slot.meal == "snack" && slot.day_index == 4)
+        .unwrap();
+    assert_eq!(snack_slot.items.len(), 2);
 }

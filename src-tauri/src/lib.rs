@@ -5,9 +5,9 @@ mod nutrition;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
-    EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, NutritionEntry,
-    RecurrenceInput, ResetInput, RestoreBackupResult, SettingsInput, ShoppingState,
-    TransactionInput,
+    CustomNutritionInput, EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput,
+    MonthGoalsInput, NutritionEntry, RecurrenceInput, ResetInput, RestoreBackupResult,
+    SettingsInput, ShoppingState, TransactionInput,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -304,9 +304,45 @@ fn save_shopping_order(
 }
 
 #[tauri::command]
-fn search_nutrition(query: String, db: State<'_, DbState>) -> Result<Vec<NutritionEntry>, String> {
+fn search_nutrition(
+    query: String,
+    state_filter: Option<String>,
+    source_filter: Option<String>,
+    db: State<'_, DbState>,
+) -> Result<Vec<NutritionEntry>, String> {
     let conn = lock_connection(&db)?;
-    nutrition::search(&conn, &query).map_err(|error| error.to_string())
+    nutrition::search_filtered(
+        &conn,
+        &query,
+        state_filter.as_deref(),
+        source_filter.as_deref(),
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn nutrition_variants(
+    entry_id: i64,
+    db: State<'_, DbState>,
+) -> Result<Vec<NutritionEntry>, String> {
+    let conn = lock_connection(&db)?;
+    nutrition::variants(&conn, entry_id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn save_custom_nutrition(
+    input: CustomNutritionInput,
+    db: State<'_, DbState>,
+) -> Result<NutritionEntry, String> {
+    let mut conn = lock_connection(&db)?;
+    nutrition::save_custom(&mut conn, input).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn delete_custom_nutrition(id: i64, db: State<'_, DbState>) -> Result<(), String> {
+    let mut conn = lock_connection(&db)?;
+    let shopping = db::query_shopping_state(&conn).map_err(|error| error.to_string())?;
+    nutrition::delete_custom(&mut conn, id, &shopping).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -381,6 +417,9 @@ pub fn run() {
             save_shopping,
             save_shopping_order,
             search_nutrition,
+            nutrition_variants,
+            save_custom_nutrition,
+            delete_custom_nutrition,
             search_openfoodfacts,
             export_backup,
             restore_backup,

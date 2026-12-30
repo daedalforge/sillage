@@ -1095,6 +1095,7 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 unit_price,
                 purchase_date: purchase_date.to_string(),
                 expiry_date: expiry_date.map(str::to_string),
+                nutrition_id: None,
             }
         },
     )
@@ -1107,9 +1108,9 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Un plat de semaine simple, avec des tomates concassées et un filet d’huile d’olive.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string() },
-                RecipeIngredient { product_id: 6, quantity: 1.0, unit: demo_product_unit(6).0.to_string() },
-                RecipeIngredient { product_id: 5, quantity: 0.05, unit: demo_product_unit(5).0.to_string() },
+                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 6, quantity: 1.0, unit: demo_product_unit(6).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 5, quantity: 0.05, unit: demo_product_unit(5).0.to_string(), ..RecipeIngredient::default() },
             ],
         },
         Recipe {
@@ -1119,9 +1120,9 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Un riz crémeux cuit directement avec les tomates et un peu d’huile.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 4, quantity: 0.5, unit: demo_product_unit(4).0.to_string() },
-                RecipeIngredient { product_id: 6, quantity: 0.75, unit: demo_product_unit(6).0.to_string() },
-                RecipeIngredient { product_id: 5, quantity: 0.05, unit: demo_product_unit(5).0.to_string() },
+                RecipeIngredient { product_id: 4, quantity: 0.5, unit: demo_product_unit(4).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 6, quantity: 0.75, unit: demo_product_unit(6).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 5, quantity: 0.05, unit: demo_product_unit(5).0.to_string(), ..RecipeIngredient::default() },
             ],
         },
         Recipe {
@@ -1131,8 +1132,8 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Trois œufs et une noix de beurre, prêts en quelques minutes.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 8, quantity: 0.5, unit: demo_product_unit(8).0.to_string() },
-                RecipeIngredient { product_id: 7, quantity: 0.3, unit: demo_product_unit(7).0.to_string() },
+                RecipeIngredient { product_id: 8, quantity: 0.5, unit: demo_product_unit(8).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 7, quantity: 0.3, unit: demo_product_unit(7).0.to_string(), ..RecipeIngredient::default() },
             ],
         },
         Recipe {
@@ -1142,10 +1143,10 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Des pâtes fondantes au lait, avec tomates et beurre pour un dîner réconfortant.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string() },
-                RecipeIngredient { product_id: 2, quantity: 1.0, unit: demo_product_unit(2).0.to_string() },
-                RecipeIngredient { product_id: 7, quantity: 0.3, unit: demo_product_unit(7).0.to_string() },
-                RecipeIngredient { product_id: 6, quantity: 0.5, unit: demo_product_unit(6).0.to_string() },
+                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 2, quantity: 1.0, unit: demo_product_unit(2).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 7, quantity: 0.3, unit: demo_product_unit(7).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 6, quantity: 0.5, unit: demo_product_unit(6).0.to_string(), ..RecipeIngredient::default() },
             ],
         },
         Recipe {
@@ -1155,8 +1156,8 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Le classique du placard, sans viande et sans détour.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string() },
-                RecipeIngredient { product_id: 7, quantity: 0.4, unit: demo_product_unit(7).0.to_string() },
+                RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 7, quantity: 0.4, unit: demo_product_unit(7).0.to_string(), ..RecipeIngredient::default() },
             ],
         },
         Recipe {
@@ -1166,9 +1167,9 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
             servings: 2.0,
             description: "Un dessert doux à base de riz, de lait et d’une noix de beurre.".to_string(),
             ingredients: vec![
-                RecipeIngredient { product_id: 4, quantity: 0.25, unit: demo_product_unit(4).0.to_string() },
-                RecipeIngredient { product_id: 2, quantity: 2.0, unit: demo_product_unit(2).0.to_string() },
-                RecipeIngredient { product_id: 7, quantity: 0.2, unit: demo_product_unit(7).0.to_string() },
+                RecipeIngredient { product_id: 4, quantity: 0.25, unit: demo_product_unit(4).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 2, quantity: 2.0, unit: demo_product_unit(2).0.to_string(), ..RecipeIngredient::default() },
+                RecipeIngredient { product_id: 7, quantity: 0.2, unit: demo_product_unit(7).0.to_string(), ..RecipeIngredient::default() },
             ],
         },
     ];
@@ -1191,6 +1192,7 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 status: "planned".to_string(),
                 consumed_at: None,
                 portions: None,
+                ..MenuSlot::default()
             });
         }
         if let Some(recipe_id) = dinner {
@@ -1202,6 +1204,7 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 status: "planned".to_string(),
                 consumed_at: None,
                 portions: None,
+                ..MenuSlot::default()
             });
         }
     }
