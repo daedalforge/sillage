@@ -1,7 +1,7 @@
 # Sillage — cadrage du projet
 
 > Finances personnelles sous Linux, sans connexion bancaire.
-> **État : la v1 est implémentée (v0.39.0).** Voir [`README.md`](README.md) pour la lancer,
+> **État : la v1 est implémentée (v0.40.0).** Voir [`README.md`](README.md) pour la lancer,
 > la tester et construire les paquets. Les captures de l’application réalisée sont dans
 > [`captures/`](captures/).
 > La maquette interactive se trouve dans [`maquette/index.html`](maquette/index.html).
