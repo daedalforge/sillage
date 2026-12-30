@@ -4,7 +4,28 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
+use std::sync::OnceLock;
 use std::time::Duration;
+
+static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+fn openfoodfacts_client() -> Result<&'static reqwest::Client> {
+    if let Some(client) = HTTP_CLIENT.get() {
+        return Ok(client);
+    }
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let user_agent = format!(
+        "Sillage/{} (https://github.com/daedalforge/sillage)",
+        env!("CARGO_PKG_VERSION")
+    );
+    let client = reqwest::Client::builder()
+        .user_agent(user_agent)
+        .timeout(Duration::from_secs(15))
+        .build()
+        .context("Initialisation du client OpenFoodFacts impossible")?;
+    Ok(HTTP_CLIENT.get_or_init(|| client))
+}
 
 pub const CIQUAL_VERSION: &str = "2025-11-03+micronutrients";
 const CIQUAL_DATA: &str = include_str!("../data/ciqual.tsv");
@@ -295,6 +316,8 @@ pub fn query_referenced_entries(
 }
 
 pub fn validate_product_links(conn: &Connection, shopping: &ShoppingState) -> Result<()> {
+    let mut linked_ids: Vec<i64> = Vec::new();
+    let mut seen: HashSet<i64> = HashSet::new();
     for product in &shopping.products {
         if let Some(nutrition_id) = product.nutrition_id {
             if !shopping.category_used_in_recipes(&product.category) {
@@ -303,12 +326,23 @@ pub fn validate_product_links(conn: &Connection, shopping: &ShoppingState) -> Re
                     product.name
                 );
             }
-            let exists: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM nutrition_entries WHERE id = ?1",
-                params![nutrition_id],
-                |row| row.get(0),
-            )?;
-            if exists == 0 {
+            if seen.insert(nutrition_id) {
+                linked_ids.push(nutrition_id);
+            }
+        }
+    }
+    if linked_ids.is_empty() {
+        return Ok(());
+    }
+    let placeholders = vec!["?"; linked_ids.len()].join(", ");
+    let sql = format!("SELECT id FROM nutrition_entries WHERE id IN ({placeholders})");
+    let mut statement = conn.prepare(&sql)?;
+    let existing: HashSet<i64> = statement
+        .query_map(params_from_iter(linked_ids.iter()), |row| row.get(0))?
+        .collect::<rusqlite::Result<HashSet<i64>>>()?;
+    for product in &shopping.products {
+        if let Some(nutrition_id) = product.nutrition_id {
+            if !existing.contains(&nutrition_id) {
                 bail!(
                     "La référence nutritionnelle de « {} » est introuvable.",
                     product.name
@@ -610,17 +644,7 @@ pub async fn fetch_openfoodfacts(query: &str) -> Result<Vec<NutritionCandidate>>
     if query.chars().count() < 2 {
         bail!("Saisissez au moins deux caractères pour chercher dans OpenFoodFacts.");
     }
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let user_agent = format!(
-        "Sillage/{} (https://github.com/daedalforge/sillage)",
-        env!("CARGO_PKG_VERSION")
-    );
-    let client = reqwest::Client::builder()
-        .user_agent(user_agent)
-        .timeout(Duration::from_secs(15))
-        .build()
-        .context("Initialisation du client OpenFoodFacts impossible")?;
+    let client = openfoodfacts_client()?;
     let mut url =
         reqwest::Url::parse(OPENFOODFACTS_ENDPOINT).context("Adresse OpenFoodFacts invalide")?;
     {

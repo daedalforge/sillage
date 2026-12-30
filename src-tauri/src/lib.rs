@@ -6,7 +6,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
     EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, NutritionEntry,
-    RecurrenceInput, ResetInput, SettingsInput, ShoppingState, SupportInput, TransactionInput,
+    RecurrenceInput, ResetInput, SettingsInput, ShoppingState, TransactionInput,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -115,16 +115,6 @@ fn save_envelope_full(
 #[tauri::command]
 fn delete_envelope(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
     run_mutation(&db, |conn| db::delete_envelope(conn, id))
-}
-
-#[tauri::command]
-fn save_support(input: SupportInput, db: State<'_, DbState>) -> Result<AppState, String> {
-    run_mutation(&db, |conn| db::save_support(conn, input))
-}
-
-#[tauri::command]
-fn delete_support(id: i64, db: State<'_, DbState>) -> Result<AppState, String> {
-    run_mutation(&db, |conn| db::delete_support(conn, id))
 }
 
 #[tauri::command]
@@ -359,8 +349,6 @@ pub fn run() {
             save_envelope,
             save_envelope_full,
             delete_envelope,
-            save_support,
-            delete_support,
             save_transaction,
             delete_transaction,
             import_transactions,

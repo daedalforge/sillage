@@ -3204,25 +3204,6 @@ fn count_envelope_usage(conn: &Connection, id: i64) -> Result<i64> {
     )?)
 }
 
-fn fetch_support(conn: &Connection, id: i64) -> Result<Support> {
-    conn.query_row(
-        "SELECT id, envelope_id, name, value, color, is_cash FROM supports WHERE id = ?1",
-        params![id],
-        |row| {
-            Ok(Support {
-                id: row.get(0)?,
-                envelope_id: row.get(1)?,
-                name: row.get(2)?,
-                value: row.get(3)?,
-                color: row.get(4)?,
-                is_cash: row.get::<_, i64>(5)? != 0,
-            })
-        },
-    )
-    .optional()?
-    .with_context(|| format!("support introuvable : {id}"))
-}
-
 fn ensure_cash_support(conn: &Connection, envelope_id: i64) -> Result<i64> {
     conn.query_row(
         "SELECT id FROM supports WHERE envelope_id = ?1 AND is_cash = 1 ORDER BY id LIMIT 1",
@@ -3959,52 +3940,6 @@ pub fn delete_envelope(conn: &mut Connection, id: i64) -> Result<()> {
         );
     }
     tx.execute("DELETE FROM envelopes WHERE id = ?1", params![id])?;
-    refresh_current_snapshot(&tx)?;
-    tx.commit()?;
-    Ok(())
-}
-
-pub fn save_support(conn: &mut Connection, input: SupportInput) -> Result<()> {
-    let name = input.name.trim();
-    if name.is_empty() {
-        bail!("Le nom du support est obligatoire.");
-    }
-    validate_finite(input.value, "La valeur")?;
-    let color = if input.color.trim().is_empty() {
-        "#5f8771"
-    } else {
-        input.color.trim()
-    };
-
-    let tx = conn.transaction()?;
-    conn_envelope_guard(&tx, input.envelope_id)?;
-    if let Some(id) = input.id {
-        let existing = fetch_support(&tx, id)?;
-        if existing.envelope_id != input.envelope_id {
-            bail!("Ce support n’appartient pas à cette enveloppe.");
-        }
-        tx.execute(
-            "UPDATE supports SET name = ?1, value = ?2, color = ?3 WHERE id = ?4",
-            params![name, round2(input.value), color, id],
-        )?;
-    } else {
-        tx.execute(
-            "INSERT INTO supports(envelope_id, name, value, color, is_cash) VALUES (?1, ?2, ?3, ?4, 0)",
-            params![input.envelope_id, name, round2(input.value), color],
-        )?;
-    }
-    refresh_current_snapshot(&tx)?;
-    tx.commit()?;
-    Ok(())
-}
-
-pub fn delete_support(conn: &mut Connection, id: i64) -> Result<()> {
-    let tx = conn.transaction()?;
-    let support = fetch_support(&tx, id)?;
-    if support.is_cash {
-        bail!("La poche de liquidités est liée aux transferts et ne peut pas être supprimée.");
-    }
-    tx.execute("DELETE FROM supports WHERE id = ?1", params![id])?;
     refresh_current_snapshot(&tx)?;
     tx.commit()?;
     Ok(())

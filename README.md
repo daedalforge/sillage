@@ -130,7 +130,8 @@ depuis les réglages.
 
 Les versions publiées sont disponibles sur les
 [releases GitHub](https://github.com/daedalforge/sillage/releases). Pour Linux x86_64 :
-AppImage, paquet Debian, paquet Arch (`sillage-bin`) et archive binaire.
+AppImage et paquet Debian (`.deb`). Le paquet Arch (`sillage-bin`) peut être construit
+localement via la cible `pacman`.
 
 ## Stack
 
@@ -195,9 +196,6 @@ Le paquet obtenu s’appelle `sillage-bin-<version>-1-x86_64.pkg.tar.zst` et s�
 conflit avec un éventuel paquet du même nom. La recette générée utilise les valeurs par défaut
 de Tauri pour la licence, l’URL et le mainteneur ; ces champs sont à compléter avant une
 publication sur l’AUR. Le format RPM peut être demandé de la même manière avec `--bundles rpm`.
-
-En attendant la publication AUR, le paquet Arch est distribué dans les releases GitHub. Il
-s’installe sans AUR avec `sudo pacman -U`.
 
 ## Importer un relevé Société Générale
 
@@ -271,10 +269,7 @@ bancaires. Les tests Rust couvrent le jeu de démonstration, les soldes initiaux
 les transferts vers une enveloppe, les budgets, les récurrences, l’import, la réaffectation de
 catégorie et la sauvegarde.
 
-`svelte-check` ne remonte aucune erreur. Svelte 5 signale encore des avertissements de
-dépréciation sur les directives `class:` et `{@const}`, ainsi que des avertissements
-d’initialisation locale dans les modales ; ils n’affectent pas le fonctionnement de
-l’application.
+`svelte-check` ne remonte aucune erreur ni aucun avertissement.
 
 ## Intégration continue et releases
 

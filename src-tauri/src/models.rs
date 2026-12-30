@@ -580,16 +580,6 @@ pub struct EnvelopeInput {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SupportInput {
-    pub id: Option<i64>,
-    pub envelope_id: i64,
-    pub name: String,
-    pub value: f64,
-    pub color: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct EnvelopeSupportInput {
     pub name: String,
     pub value: f64,

@@ -108,15 +108,6 @@
           <CategoriesView />
         {:else if app.view === "settings"}
           <SettingsView />
-        {:else}
-          <section class="view is-active">
-            <article class="panel">
-              <div class="empty-state empty-state--panel">
-                <strong>Cette vue arrive dans la prochaine étape du développement.</strong>
-                <span>Les opérations, budgets, comptes et patrimoine sont déjà disponibles dans la maquette validée.</span>
-              </div>
-            </article>
-          </section>
         {/if}
       </main>
     </div>
