@@ -7,6 +7,7 @@
     ClipboardList,
     Copy,
     FileDown,
+    GripVertical,
     Plus,
     RotateCcw,
     Trash,
@@ -62,6 +63,10 @@
   let addQuantity = $state("1");
   let addPrice = $state("");
   let addError = $state("");
+
+  let dragProductId = $state<number | null>(null);
+  let dragStore = $state<string | null>(null);
+  let dropTargetStore = $state<string | null>(null);
 
   const orders = $derived(
     [...(shopping.orders ?? [])].sort((left, right) => right.id - left.id)
@@ -279,6 +284,73 @@
     void updateShopping(
       (next) => removeOrderLine(next, orderId, row.product.id),
       "Ligne supprimée du bon."
+    );
+  }
+
+  function moveTargets(store: string): string[] {
+    return knownStores.filter((candidate) => candidate !== store);
+  }
+
+  function handleLineDragStart(event: DragEvent, row: WeeklyOrderRow): void {
+    if (!orderEditable || app.saving || validating || order.groups.length < 2) {
+      event.preventDefault();
+      return;
+    }
+    dragProductId = row.product.id;
+    dragStore = row.store ?? null;
+    dropTargetStore = null;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", String(row.product.id));
+    }
+  }
+
+  function handleLineDragEnd(): void {
+    dragProductId = null;
+    dragStore = null;
+    dropTargetStore = null;
+  }
+
+  function handleStoreDragOver(event: DragEvent, targetStore: string): void {
+    if (!orderEditable || app.saving || validating) return;
+    if (dragProductId === null || dragStore === null || dragStore === targetStore) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    if (dropTargetStore !== targetStore) dropTargetStore = targetStore;
+  }
+
+  function handleStoreDragLeave(event: DragEvent, targetStore: string): void {
+    const current = event.currentTarget;
+    const related = event.relatedTarget;
+    if (current instanceof Node && related instanceof Node && current.contains(related)) return;
+    if (dropTargetStore === targetStore) dropTargetStore = null;
+  }
+
+  function handleStoreDrop(event: DragEvent, targetStore: string): void {
+    if (!orderEditable || app.saving || validating) return;
+    if (dragProductId === null || dragStore === null) return;
+    event.preventDefault();
+    const productId = dragProductId;
+    const sourceStore = dragStore;
+    dragProductId = null;
+    dragStore = null;
+    dropTargetStore = null;
+    if (sourceStore === targetStore) return;
+    void setLine(
+      productId,
+      { store: targetStore },
+      `Ligne déplacée vers ${targetStore}.`
+    );
+  }
+
+  function moveLineToStore(row: WeeklyOrderRow, store: string): void {
+    if (!orderEditable || app.saving || validating) return;
+    const targetStore = store.trim();
+    if (!targetStore || targetStore === row.store) return;
+    void setLine(
+      row.product.id,
+      { store: targetStore },
+      `Ligne déplacée vers ${targetStore}.`
     );
   }
 
@@ -811,6 +883,12 @@
                 enseigne avant de valider.
               {/if}
             </p>
+            {#if orderEditable && order.groups.length > 1}
+              <p class="shop-order-drag-hint">
+                <GripVertical size={13} strokeWidth={1.8} aria-hidden="true" />
+                Glissez la poignée d’une ligne vers une autre enseigne ou utilisez « Déplacer… ».
+              </p>
+            {/if}
           </div>
           <span class:status--good={selectedOrder?.validatedAt != null} class="status">
             <ClipboardList size={13} strokeWidth={1.8} aria-hidden="true" />
@@ -825,7 +903,14 @@
         </div>
 
         {#each order.groups as group (group.store)}
-          <section class="shop-order-store" aria-label={`Commandes pour ${group.store}`}>
+          <section
+            class="shop-order-store"
+            class:is-drop-target={dropTargetStore === group.store}
+            aria-label={`Commandes pour ${group.store}`}
+            ondragover={(event) => handleStoreDragOver(event, group.store)}
+            ondragleave={(event) => handleStoreDragLeave(event, group.store)}
+            ondrop={(event) => handleStoreDrop(event, group.store)}
+          >
             <div class="shop-order-store-head">
               <strong>
                 <span class="shop-store" style={`--store:${storeColor(group.store)}`}>{group.store}</span>
@@ -856,6 +941,9 @@
               <table class="shop-table shop-order-table">
                 <thead>
                   <tr>
+                    <th scope="col" class="shop-order-drag-col">
+                      <span class="sr-only">Déplacer</span>
+                    </th>
                     <th scope="col">Produit</th>
                     <th scope="col" class="num">Stock</th>
                     <th scope="col" class="num">Besoin 7 j</th>
@@ -867,7 +955,24 @@
                 </thead>
                 <tbody>
                   {#each group.items as item (item.product.id)}
-                    <tr>
+                    <tr class:is-dragging={dragProductId === item.product.id}>
+                      <td class="shop-order-drag-cell">
+                        {#if orderEditable && order.groups.length > 1}
+                          <button
+                            class="shop-order-drag-handle"
+                            type="button"
+                            tabindex="-1"
+                            aria-hidden="true"
+                            title="Glisser pour changer d’enseigne"
+                            draggable={!app.saving && !validating}
+                            disabled={app.saving || validating}
+                            ondragstart={(event) => handleLineDragStart(event, item)}
+                            ondragend={handleLineDragEnd}
+                          >
+                            <GripVertical size={14} strokeWidth={1.8} aria-hidden="true" />
+                          </button>
+                        {/if}
+                      </td>
                       <td>
                         <div class="shop-order-product">
                           <strong>{item.product.name}</strong>
@@ -917,18 +1022,39 @@
                         {/if}
                       </td>
                       <td>
-                        {#if orderEditable}
-                          <button
-                            class="icon-button icon-button--tiny"
-                            type="button"
-                            aria-label={`Supprimer ${item.product.name} du bon`}
-                            title="Supprimer la ligne"
-                            disabled={app.saving || validating}
-                            onclick={() => deleteLine(item)}
-                          >
-                            <Trash size={14} strokeWidth={1.8} aria-hidden="true" />
-                          </button>
-                        {/if}
+                        <div class="shop-order-row-actions">
+                          {#if orderEditable && moveTargets(group.store).length > 0}
+                            <select
+                              class="shop-order-move"
+                              value=""
+                              aria-label={`Déplacer ${item.product.name} vers une autre enseigne`}
+                              disabled={app.saving || validating}
+                              onchange={(event) => {
+                                const picker = event.currentTarget;
+                                const targetStore = picker.value;
+                                picker.value = "";
+                                if (targetStore) moveLineToStore(item, targetStore);
+                              }}
+                            >
+                              <option value="">Déplacer…</option>
+                              {#each moveTargets(group.store) as targetStore (targetStore)}
+                                <option value={targetStore}>{targetStore}</option>
+                              {/each}
+                            </select>
+                          {/if}
+                          {#if orderEditable}
+                            <button
+                              class="icon-button icon-button--tiny"
+                              type="button"
+                              aria-label={`Supprimer ${item.product.name} du bon`}
+                              title="Supprimer la ligne"
+                              disabled={app.saving || validating}
+                              onclick={() => deleteLine(item)}
+                            >
+                              <Trash size={14} strokeWidth={1.8} aria-hidden="true" />
+                            </button>
+                          {/if}
+                        </div>
                       </td>
                     </tr>
                   {/each}

@@ -525,6 +525,24 @@ describe("adaptations du bon de commande", () => {
     expect(getOrder(shopping, order.id)).toBeUndefined();
   });
 
+  it("transfère une ligne vers une autre enseigne sans la supprimer", () => {
+    const shopping = orderState();
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    const initial = getOrderSummary(shopping, order);
+    const source = initial.rows.find((row) => row.product.id === 1);
+    expect(source?.store).toBe("E.Leclerc");
+
+    setOrderLine(shopping, order.id, 1, { store: "Carrefour Market" });
+    const adapted = getOrderSummary(shopping, order);
+    const moved = adapted.rows.find((row) => row.product.id === 1);
+
+    expect(moved?.store).toBe("Carrefour Market");
+    expect(moved?.need).toBe(source?.need);
+    expect(moved?.unitPrice).toBe(source?.unitPrice);
+    expect(adapted.rows).toHaveLength(initial.rows.length);
+    expect(adapted.itemCount).toBe(initial.itemCount);
+  });
+
   it("valide un bon en créant les achats rattachés au bon", () => {
     const shopping = orderState();
     const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");

@@ -8103,6 +8103,85 @@ svg {
   font-size: 10.5px;
 }
 
+.shop-order-drag-col,
+.shop-order-drag-cell {
+  width: 30px;
+  padding-right: 0;
+  text-align: center;
+}
+
+.shop-order-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 30px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: grab;
+}
+
+.shop-order-drag-handle:hover {
+  color: var(--ink);
+  background: var(--surface-muted);
+}
+
+.shop-order-drag-handle:active {
+  cursor: grabbing;
+}
+
+.shop-order-drag-handle:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.shop-order-drag-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.shop-order-table tr.is-dragging {
+  opacity: 0.45;
+}
+
+.shop-order-store.is-drop-target {
+  background: var(--lime-soft);
+  border-radius: 10px;
+  outline: 2px dashed var(--focus);
+  outline-offset: 6px;
+}
+
+.shop-order-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.shop-order-move {
+  height: 30px;
+  max-width: 142px;
+  padding: 0 8px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.shop-order-move:focus-visible,
+.shop-order-drag-handle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .shop-order-total {
   display: flex;
   align-items: center;
