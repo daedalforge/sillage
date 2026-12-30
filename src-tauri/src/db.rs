@@ -1924,6 +1924,27 @@ fn query_shopping(conn: &Connection) -> Result<ShoppingState> {
 }
 
 fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
+    let mut category_ids = HashSet::new();
+    let mut category_names = HashSet::new();
+    for category in &shopping.category_configs {
+        if category.id.trim().is_empty()
+            || category.id != category.id.trim()
+            || !category_ids.insert(category.id.clone())
+        {
+            bail!("Un identifiant de catégorie de produit est invalide ou en double.");
+        }
+        let name = category.name.trim();
+        if name.is_empty() {
+            bail!("Le nom d’une catégorie de produit est obligatoire.");
+        }
+        if !category_names.insert(name.to_lowercase()) {
+            bail!("Deux catégories de produit portent le même nom.");
+        }
+    }
+    if category_ids.is_empty() {
+        bail!("Il faut au moins une catégorie de produit.");
+    }
+
     let mut product_ids = HashSet::new();
     let mut product_names = HashSet::new();
     for product in &shopping.products {
@@ -1937,10 +1958,7 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if !product_names.insert(name.to_lowercase()) {
             bail!("Deux produits portent le même nom.");
         }
-        if !matches!(
-            product.category.as_str(),
-            "food" | "hygiene" | "home" | "chat"
-        ) {
+        if !category_ids.contains(&product.category) {
             bail!("Catégorie de produit inconnue.");
         }
     }
@@ -2017,8 +2035,8 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
             let Some(product) = product_by_id.get(&ingredient.product_id) else {
                 bail!("Un ingrédient de recette référence un produit inconnu.");
             };
-            if product.category != "food" {
-                bail!("Les ingrédients d’une recette doivent être des produits alimentaires.");
+            if !shopping.category_used_in_recipes(&product.category) {
+                bail!("Les ingrédients d’une recette doivent appartenir à une catégorie autorisée dans les recettes.");
             }
             if !ingredient_products.insert(ingredient.product_id) {
                 bail!("Un ingrédient est présent deux fois dans une recette.");
@@ -2053,6 +2071,11 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         .iter()
         .map(|recipe| (recipe.id, recipe.servings))
         .collect();
+    let recipe_by_id: BTreeMap<i64, &Recipe> = shopping
+        .recipes
+        .iter()
+        .map(|recipe| (recipe.id, recipe))
+        .collect();
 
     let mut menu_keys = HashSet::new();
     for slot in &shopping.menu_slots {
@@ -2069,6 +2092,16 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         }
         if !recipe_ids.contains(&slot.recipe_id) {
             bail!("Un menu référence une recette inconnue.");
+        }
+        if let Some(recipe) = recipe_by_id.get(&slot.recipe_id) {
+            for ingredient in &recipe.ingredients {
+                let Some(product) = product_by_id.get(&ingredient.product_id) else {
+                    continue;
+                };
+                if !shopping.category_used_in_menus(&product.category) {
+                    bail!("Un menu utilise une recette avec un produit d’une catégorie non autorisée dans les menus.");
+                }
+            }
         }
         if !matches!(slot.status.as_str(), "planned" | "done" | "skipped") {
             bail!("Statut de menu inconnu.");
@@ -2932,6 +2965,7 @@ fn demo_shopping_state() -> ShoppingState {
         order_discounts: Vec::new(),
         orders: Vec::new(),
         stock_events: Vec::new(),
+        ..ShoppingState::default()
     };
     seed_initial_stock_events(&mut shopping);
     shopping
@@ -7116,6 +7150,9 @@ mod tests {
           }]
         }"#;
         let state = migrate_shopping_payload(legacy).unwrap();
+        assert_eq!(state.category_configs.len(), 4);
+        assert!(state.category_used_in_recipes("food"));
+        assert!(!state.category_used_in_menus("chat"));
         let product = state.products.first().unwrap();
         assert_eq!(product.description, "");
         let lot = state.lots.first().unwrap();
@@ -7133,5 +7170,47 @@ mod tests {
         assert_eq!(line.net_quantity, 500.0);
         assert_eq!(line.quantity, 1.0);
         validate_shopping(&state).unwrap();
+    }
+
+    #[test]
+    fn shopping_category_configs_are_seeded_and_validated() {
+        let mut conn = seeded_connection();
+        let shopping = state_of(&conn).shopping;
+        assert_eq!(shopping.category_configs.len(), 4);
+        assert!(shopping.category_used_in_recipes("food"));
+        assert!(!shopping.category_used_in_menus("chat"));
+
+        let mut custom = shopping.clone();
+        custom
+            .category_configs
+            .push(crate::models::ShoppingCategoryConfig {
+                id: "custom".to_string(),
+                name: "Custom".to_string(),
+                color: "#123456".to_string(),
+                used_in_recipes: true,
+                used_in_menus: false,
+            });
+        save_shopping(&mut conn, custom).unwrap();
+        let loaded = state_of(&conn).shopping;
+        assert!(loaded.category_used_in_recipes("custom"));
+        assert!(!loaded.category_used_in_menus("custom"));
+
+        let mut no_recipes = shopping.clone();
+        no_recipes
+            .category_configs
+            .iter_mut()
+            .find(|category| category.id == "food")
+            .unwrap()
+            .used_in_recipes = false;
+        assert!(save_shopping(&mut conn, no_recipes).is_err());
+
+        let mut no_menus = shopping;
+        no_menus
+            .category_configs
+            .iter_mut()
+            .find(|category| category.id == "food")
+            .unwrap()
+            .used_in_menus = false;
+        assert!(save_shopping(&mut conn, no_menus).is_err());
     }
 }

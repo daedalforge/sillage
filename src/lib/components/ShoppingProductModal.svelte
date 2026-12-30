@@ -2,7 +2,7 @@
   import { Search, Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import { formatNumber } from "../domain";
-  import { productHasStockHistory } from "../shopping";
+  import { productHasStockHistory, shoppingCategoryLabel } from "../shopping";
   import { app, closeModal, errorMessage, showToast, updateShopping } from "../store.svelte";
   import type { NutritionEntry, ShoppingCategory } from "../types";
   import BaseModal from "./BaseModal.svelte";
@@ -28,7 +28,9 @@
 
   let name = $state(product?.name ?? "");
   let description = $state(product?.description ?? "");
-  let category = $state<ShoppingCategory>(product?.category ?? "food");
+  let category = $state<ShoppingCategory>(
+    product?.category ?? shopping.categoryConfigs[0]?.id ?? "food"
+  );
   let nutritionId = $state<number | null>(product?.nutritionId ?? null);
   let selectedNutrition = $state<NutritionEntry | undefined>(
     product?.nutritionId != null
@@ -47,6 +49,20 @@
         ? data.nutrition.find((entry) => entry.id === nutritionId)
         : undefined)
   );
+  const categoryConfig = $derived(
+    shopping.categoryConfigs.find((config) => config.id === category)
+  );
+  const categoryInRecipes = $derived(categoryConfig?.usedInRecipes ?? false);
+  const categoryOptions = $derived.by(() => {
+    const options = shopping.categoryConfigs.map((config) => ({
+      id: config.id,
+      name: config.name,
+    }));
+    if (category && !options.some((option) => option.id === category)) {
+      options.push({ id: category, name: shoppingCategoryLabel(shopping, category) });
+    }
+    return options;
+  });
   function sourceLabel(entry: NutritionEntry): string {
     return entry.source === "ciqual" ? "CIQUAL" : "OpenFoodFacts";
   }
@@ -134,12 +150,12 @@
       error = "Un produit porte déjà ce nom.";
       return;
     }
-    if (usedByRecipes.length > 0 && category !== "food") {
-      error = "Ce produit est utilisé dans des recettes : il doit rester un produit alimentaire.";
+    if (usedByRecipes.length > 0 && !categoryInRecipes) {
+      error = "Ce produit est utilisé dans des recettes : il doit rester dans une catégorie autorisée dans les recettes.";
       return;
     }
     const nutritionValues = {
-      nutritionId: category === "food" ? nutritionId ?? null : null,
+      nutritionId: categoryInRecipes ? nutritionId ?? null : null,
     };
 
     const ok = await updateShopping((next) => {
@@ -224,10 +240,9 @@
       <label class="field">
         <span>Catégorie</span>
         <select bind:value={category} aria-label="Catégorie du produit">
-          <option value="food">Alimentation</option>
-          <option value="hygiene">Hygiène</option>
-          <option value="home">Maison</option>
-          <option value="chat">Chat</option>
+          {#each categoryOptions as option (option.id)}
+            <option value={option.id}>{option.name}</option>
+          {/each}
         </select>
       </label>
     </div>
@@ -236,7 +251,7 @@
       prix sont portés par chaque lot.
     </p>
 
-    {#if category === "food"}
+    {#if categoryInRecipes}
       <fieldset class="nutrition-section">
         <legend>Nutrition</legend>
         <p class="form-help">

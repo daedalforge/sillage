@@ -17,6 +17,14 @@ import type {
 const nf0 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nfPrecise = new Intl.NumberFormat("fr-FR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 20,
+});
+const nfPreciseInput = new Intl.NumberFormat("fr-FR", {
+  maximumFractionDigits: 20,
+  useGrouping: false,
+});
 const dayMonthFormatter = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short" });
 const dayMonthLongFormatter = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
 const monthFormatter = new Intl.DateTimeFormat("fr-FR", { month: "short" });
@@ -73,6 +81,24 @@ export function formatNumber(value: number, decimals = 0): string {
 export function formatMoney(value: number, decimals = 0): string {
   const sign = value < 0 ? "−" : "";
   return `${sign}${formatNumber(Math.abs(value), decimals)}${NBSP}€`;
+}
+
+export function formatPreciseMoney(value: number, minDecimals = 2): string {
+  if (!Number.isFinite(value)) return "—";
+  const sign = value < 0 ? "−" : "";
+  const formatter =
+    minDecimals === 2
+      ? nfPrecise
+      : new Intl.NumberFormat("fr-FR", {
+          minimumFractionDigits: minDecimals,
+          maximumFractionDigits: 20,
+        });
+  return `${sign}${formatter.format(Math.abs(value))}${NBSP}€`;
+}
+
+/** Valeur éditable sans arrondi, avec virgule française et sans séparateur de milliers. */
+export function formatAmountInput(value: number): string {
+  return Number.isFinite(value) ? nfPreciseInput.format(value) : "";
 }
 
 export function formatMoneyAbs(value: number, decimals = 0): string {

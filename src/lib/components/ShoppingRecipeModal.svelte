@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ChefHat, Copy, Plus, Trash, X } from "@lucide/svelte";
   import { formatMoney, parseAmount } from "../domain";
-  import { recommendation } from "../shopping";
+  import { isRecipeCategory, recipeProducts, recommendation } from "../shopping";
   import { app, closeModal, openModal, showToast, updateShopping } from "../store.svelte";
   import type { RecipeKind } from "../types";
   import BaseModal from "./BaseModal.svelte";
@@ -22,7 +22,7 @@
   );
   let copying = $state(false);
   const editing = $derived(Boolean(recipe) && !copying);
-  const foodProducts = $derived(shopping.products.filter((item) => item.category === "food"));
+  const availableProducts = $derived(recipeProducts(shopping));
   const recipeMenus = $derived(
     recipe ? shopping.menuSlots.filter((slot) => slot.recipeId === recipe.id).length : 0
   );
@@ -38,7 +38,7 @@
     }
     if (current.trim()) return current.trim();
     const product = ingredientProduct(productId);
-    return product?.category === "food" ? "g" : "pièce";
+    return product && isRecipeCategory(shopping, product.category) ? "g" : "pièce";
   }
 
   function unitChoices(productId: number, current: string): string[] {
@@ -99,7 +99,7 @@
 
   function addIngredient(): void {
     const used = new Set(ingredients.map((ingredient) => ingredient.productId));
-    const candidate = foodProducts.find((item) => !used.has(item.id));
+    const candidate = availableProducts.find((item) => !used.has(item.id));
     ingredients.push(newIngredient(candidate?.id ?? 0));
   }
 
@@ -165,8 +165,8 @@
         error = "Choisissez un ingrédient pour chaque ligne.";
         return;
       }
-      if (product.category !== "food") {
-        error = "Les ingrédients d’une recette doivent être des produits alimentaires.";
+      if (!isRecipeCategory(shopping, product.category)) {
+        error = "Les ingrédients d’une recette doivent appartenir à une catégorie autorisée dans les recettes.";
         return;
       }
       const quantity = parseAmount(ingredient.quantity);
@@ -253,7 +253,7 @@
       </button>
     </header>
 
-    {#if foodProducts.length === 0}
+    {#if availableProducts.length === 0}
       <div class="empty-state">
         <span class="empty-icon"><ChefHat size={17} strokeWidth={1.75} aria-hidden="true" /></span>
         <strong>Aucun produit alimentaire</strong>
@@ -307,7 +307,7 @@
                 onchange={() => syncUnit(ingredient)}
               >
                 <option value={0} disabled>Choisir un ingrédient</option>
-                {#each foodProducts as item (item.id)}
+                {#each availableProducts as item (item.id)}
                   <option value={item.id}>{item.name}</option>
                 {/each}
               </select>

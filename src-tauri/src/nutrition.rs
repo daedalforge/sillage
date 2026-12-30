@@ -297,9 +297,9 @@ pub fn query_referenced_entries(
 pub fn validate_product_links(conn: &Connection, shopping: &ShoppingState) -> Result<()> {
     for product in &shopping.products {
         if let Some(nutrition_id) = product.nutrition_id {
-            if product.category != "food" {
+            if !shopping.category_used_in_recipes(&product.category) {
                 bail!(
-                    "Seuls les produits alimentaires peuvent avoir des valeurs nutritionnelles ({}).",
+                    "Seuls les produits d’une catégorie autorisée dans les recettes peuvent avoir des valeurs nutritionnelles ({}).",
                     product.name
                 );
             }

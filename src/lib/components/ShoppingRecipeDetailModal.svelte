@@ -154,7 +154,7 @@
         {:else}
           <div class="shop-detail-list">
             {#each ingredients as ingredient (ingredient.product.id)}
-              {@const color = shoppingCategoryColor(ingredient.product.category)}
+              {@const color = shoppingCategoryColor(shopping, ingredient.product.category)}
               <div class="shop-detail-lot">
                 <div class="shop-detail-lot-main">
                   <div class="shop-product">

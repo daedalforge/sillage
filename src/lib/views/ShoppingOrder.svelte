@@ -13,7 +13,15 @@
     Trash,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
-  import { formatDateShort, formatMoney, formatNumber, parseAmount, plural, round2 } from "../domain";
+  import {
+    formatAmountInput,
+    formatDateShort,
+    formatMoney,
+    formatNumber,
+    parseAmount,
+    plural,
+    round2,
+  } from "../domain";
   import {
     formatQuantity,
     pluralUnit,
@@ -225,12 +233,13 @@
     }
     const parsed = parseAmount(raw);
     if (parsed === null || parsed < 0) {
-      input.value = row.unitPrice === null ? "" : String(row.unitPrice);
+      input.value =
+        row.unitPrice === null ? "" : formatAmountInput(row.unitPrice);
       showToast("Le prix unitaire doit être un nombre positif.");
       return;
     }
-    const value = round2(parsed);
-    input.value = String(value);
+    const value = parsed;
+    input.value = formatAmountInput(value);
     void setLine(row.product.id, { unitPrice: value });
   }
 
@@ -398,7 +407,7 @@
         addError = "Le prix unitaire doit être un nombre positif.";
         return;
       }
-      unitPrice = round2(price);
+      unitPrice = price;
     }
     const orderId = selectedOrderId;
     const ok = await updateShopping((next) => {
@@ -1005,7 +1014,11 @@
                           <input
                             type="text"
                             inputmode="decimal"
-                            value={item.unitPrice ?? ""}
+                            value={
+                              item.unitPrice === null
+                                ? ""
+                                : formatAmountInput(item.unitPrice)
+                            }
                             placeholder="—"
                             aria-label={`Prix unitaire pour ${item.product.name}`}
                             disabled={!orderEditable || app.saving || validating}

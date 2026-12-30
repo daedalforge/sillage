@@ -57,10 +57,20 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     subtitle: "Les dépenses et les revenus, rangés à votre façon.",
     month: false,
   },
-  shopping: {
-    title: "Shopping",
-    subtitle: "Le stock, les menus et les courses du mois.",
+  "shopping": {
+    title: "Courses du mois",
+    subtitle: "Le plan d'achat et le bon de commande mensuel.",
     month: true,
+  },
+  "shopping-menus": {
+    title: "Menus",
+    subtitle: "Planifiez vos repas et gérez vos recettes.",
+    month: true,
+  },
+  "shopping-stock": {
+    title: "Stock",
+    subtitle: "Produits, lots, prix et historique des mouvements.",
+    month: false,
   },
   settings: {
     title: "Réglages",
@@ -73,5 +83,6 @@ export const NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
   { label: "Piloter", items: ["dashboard", "budgets", "projection"] },
   { label: "Suivre", items: ["operations", "recurrences", "comptes"] },
   { label: "Capital", items: ["patrimoine", "investissements", "credits"] },
-  { label: "Organiser", items: ["shopping", "categories", "settings"] },
+  { label: "Courses", items: ["shopping", "shopping-menus"] },
+  { label: "Organiser", items: ["shopping-stock", "categories", "settings"] },
 ];

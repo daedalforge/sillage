@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Eraser, PackageMinus, Pencil, Plus, SlidersHorizontal, Trash, X } from "@lucide/svelte";
-  import { formatDateLong, formatMoney, formatNumber } from "../domain";
+  import { formatDateLong, formatMoney, formatNumber, formatPreciseMoney } from "../domain";
   import { nutritionEntry, productMacros } from "../nutrition";
   import type { NutritionEntry } from "../types";
   import {
@@ -9,6 +9,7 @@
     baseUnitOf,
     coverageLabel,
     formatQuantity,
+    isRecipeCategory,
     lotContent,
     lotPackLabel,
     monthMenuDemand,
@@ -62,7 +63,7 @@
       : null
   );
   const nutritionRows = $derived(nutrition ? nutritionDetailRows(nutrition) : []);
-  const categoryLabel = $derived(product ? shoppingCategoryLabel(product.category) : "");
+  const categoryLabel = $derived(product ? shoppingCategoryLabel(shopping, product.category) : "");
   const storeCount = $derived(new Set(lots.map((lot) => lot.store)).size);
 
   function nutritionDetailRows(entry: NutritionEntry): Array<{ label: string; value: string }> {
@@ -184,7 +185,7 @@
         {/if}
       </div>
 
-      {#if product.category === "food"}
+      {#if isRecipeCategory(shopping, product.category)}
         <section aria-labelledby="shopping-detail-nutrition-title">
           <div class="shop-drawer-section-head">
             <h3 id="shopping-detail-nutrition-title">Valeurs nutritionnelles</h3>
@@ -285,7 +286,7 @@
                 </div>
                 <div class="shop-detail-lot-side">
                   <strong>{formatMoney(lot.quantity * lot.unitPrice, 2)}</strong>
-                  <small>{formatMoney(lot.unitPrice, 2)} / {lot.unit}</small>
+                  <small>{formatPreciseMoney(lot.unitPrice)} / {lot.unit}</small>
                   {#if lot.quantity > 0}
                     <span class="shop-detail-lot-actions">
                       <button

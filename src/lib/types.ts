@@ -3,7 +3,7 @@ export type AccountKind = "checking" | "savings" | "cash" | "vehicle" | "propert
 export type TransactionKind = "expense" | "income" | "transfer";
 export type EnvelopeKind = "pea" | "av" | "cto" | "other" | "provision";
 export type RecurrenceFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
-export type ShoppingCategory = "food" | "hygiene" | "home" | "chat";
+export type ShoppingCategory = string;
 export type NutritionSource = "ciqual" | "openfoodfacts";
 export type NutritionBasis = "g" | "ml";
 export type RecipeKind = "plat" | "dessert";
@@ -29,6 +29,8 @@ export type ViewId =
   | "investissements"
   | "credits"
   | "shopping"
+  | "shopping-menus"
+  | "shopping-stock"
   | "categories"
   | "settings";
 
@@ -285,7 +287,7 @@ export interface ShoppingOrderLine {
   netUnit: string;
   /** Quantité commandée, précision au millième. */
   quantity: number;
-  /** Prix unitaire, limité à deux décimales. */
+  /** Prix unitaire, conservé avec toutes ses décimales. */
   unitPrice: number | null;
   /** Ligne ajoutée manuellement, sans besoin calculé. */
   added: boolean;
@@ -310,6 +312,14 @@ export interface ShoppingOrder {
   discounts: ShoppingOrderDiscount[];
 }
 
+export interface ShoppingCategoryConfig {
+  id: string;
+  name: string;
+  color: string;
+  usedInRecipes: boolean;
+  usedInMenus: boolean;
+}
+
 export interface ShoppingState {
   products: ShoppingProduct[];
   lots: ShoppingLot[];
@@ -321,6 +331,7 @@ export interface ShoppingState {
   orderDiscounts: ShoppingOrderDiscountOverride[];
   orders: ShoppingOrder[];
   stockEvents: StockEvent[];
+  categoryConfigs: ShoppingCategoryConfig[];
 }
 
 export interface AppState {
@@ -492,6 +503,7 @@ export type ModalState =
   | { type: "budget"; month: string }
   | { type: "month-goals"; month: string }
   | { type: "shopping-product"; productId?: number }
+  | { type: "shopping-categories" }
   | { type: "shopping-product-detail"; productId: number }
   | { type: "shopping-lot"; lotId?: number; presetProductId?: number }
   | { type: "shopping-stock"; productId: number; mode: "consume" | "inventory" }

@@ -2,6 +2,7 @@
   import { ChefHat, Plus, X } from "@lucide/svelte";
   import { formatMoney } from "../domain";
   import {
+    menuRecipes,
     menuSlotFor,
     recipeCostPerPortion,
     weekDaysFor,
@@ -20,6 +21,7 @@
   const shopping = $derived(data.shopping);
   const day = $derived(weekDaysFor(weekStart)[dayIndex]);
   const current = $derived(menuSlotFor(shopping, weekStart, dayIndex, meal));
+  const recipes = $derived(menuRecipes(shopping));
   const mealLabel = $derived(meal === "breakfast" ? "Matin" : meal === "lunch" ? "Midi" : "Soir");
 
   async function assign(recipeId: number): Promise<void> {
@@ -78,18 +80,22 @@
       </button>
     </header>
 
-    {#if shopping.recipes.length === 0}
+    {#if recipes.length === 0}
       <div class="empty-state">
         <span class="empty-icon"><ChefHat size={17} strokeWidth={1.75} aria-hidden="true" /></span>
-        <strong>Aucune recette</strong>
-        <span>Créez une recette pour composer ce repas.</span>
+        <strong>{shopping.recipes.length === 0 ? "Aucune recette" : "Aucune recette autorisée dans les menus"}</strong>
+        <span>
+          {shopping.recipes.length === 0
+            ? "Créez une recette pour composer ce repas."
+            : "Vérifiez les catégories de produits utilisées par vos recettes."}
+        </span>
         <button class="btn btn--primary btn--sm" type="button" onclick={() => openModal({ type: "shopping-recipe" })}>
           <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Créer une recette
         </button>
       </div>
     {:else}
       <div class="shop-slot-options">
-        {#each shopping.recipes as recipe (recipe.id)}
+        {#each recipes as recipe (recipe.id)}
           <button
             class="shop-recipe-option"
             class:is-current={current?.recipeId === recipe.id}

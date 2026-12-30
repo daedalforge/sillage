@@ -4,6 +4,7 @@
     ArrowLeftRight,
     ChartCandlestick,
     ChartPie,
+    ChefHat,
     CreditCard,
     Landmark,
     LayoutDashboard,
@@ -13,6 +14,7 @@
     ShoppingBasket,
     Tags,
     TrendingUp,
+    Warehouse,
     Wallet,
   } from "@lucide/svelte";
   import { NAV_GROUPS, VIEW_META } from "../navigation";
@@ -32,6 +34,8 @@
     credits: CreditCard,
     categories: Tags,
     shopping: ShoppingBasket,
+    "shopping-menus": ChefHat,
+    "shopping-stock": Warehouse,
     settings: Settings,
   };
 

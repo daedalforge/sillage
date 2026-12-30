@@ -11,6 +11,7 @@
   import {
     formatDateShort,
     formatMoney,
+    formatPreciseMoney,
     formatPercent,
     normalizeText,
     plural,
@@ -60,7 +61,7 @@
           normalizeText(product.description ?? "").includes(query) ||
           normalizeText(lot.store).includes(query) ||
           normalizeText(lot.brand ?? "").includes(query) ||
-          normalizeText(shoppingCategoryLabel(product.category)).includes(query);
+          normalizeText(shoppingCategoryLabel(shopping, product.category)).includes(query);
         const matchesStore = storeFilter === "all" || lot.store === storeFilter;
         const matchesEmpty = showEmptyLots || lot.quantity > 0;
         return matchesQuery && matchesStore && matchesEmpty;
@@ -243,7 +244,7 @@
             {#each filtered as lot (lot.id)}
               {@const product = lotProduct(lot)}
               {#if product}
-                {@const color = shoppingCategoryColor(product.category)}
+                {@const color = shoppingCategoryColor(shopping, product.category)}
                 <tr>
                   <td>
                     <span class="shop-store" style={`--store:${storeColor(lot.store)}`}>{lot.store}</span>
@@ -253,7 +254,7 @@
                       <strong>{product.name}</strong>
                       <small>
                         <i class="shop-cat-dot" style={`--cat:${color}`}></i>
-                        {shoppingCategoryLabel(product.category)}
+                        {shoppingCategoryLabel(shopping, product.category)}
                         {#if lot.brand} · {lot.brand}{/if}
                         {#if lotPackLabel(lot)} · {lotPackLabel(lot)}{/if}
                       </small>
@@ -267,7 +268,7 @@
                   </td>
                   <td class="num">
                     <span class="shop-unit-price">
-                      {formatMoney(lot.unitPrice, 2)}
+                      {formatPreciseMoney(lot.unitPrice)}
                       <small>/ {lot.unit} · {basePriceLabel(lotPricePerBase(lot), lotBaseUnit(lot))}</small>
                     </span>
                   </td>
@@ -340,7 +341,7 @@
           </thead>
           <tbody>
             {#each comparisons as item (item.product.id)}
-              {@const color = shoppingCategoryColor(item.product.category)}
+              {@const color = shoppingCategoryColor(shopping, item.product.category)}
               <tr>
                 <td>
                   <div class="shop-product">
@@ -351,7 +352,7 @@
                       <strong>{item.product.name}</strong>
                       <small>
                         <i class="shop-cat-dot" style={`--cat:${color}`}></i>
-                        {shoppingCategoryLabel(item.product.category)}
+                        {shoppingCategoryLabel(shopping, item.product.category)}
                       </small>
                     </div>
                   </div>

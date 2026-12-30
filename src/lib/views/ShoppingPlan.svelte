@@ -236,7 +236,7 @@
             </thead>
             <tbody>
               {#each summary.rows as row (row.product.id)}
-                {@const color = shoppingCategoryColor(row.product.category)}
+                {@const color = shoppingCategoryColor(shopping, row.product.category)}
                 {@const stock = stockOf(shopping, row.product.id)}
                 <tr class:is-excluded={!row.included}>
                   <td>
@@ -255,7 +255,7 @@
                       </span>
                       <div>
                         <strong>{row.product.name}</strong>
-                        <small>{shoppingCategoryLabel(row.product.category)}</small>
+                        <small>{shoppingCategoryLabel(shopping, row.product.category)}</small>
                       </div>
                     </div>
                   </td>

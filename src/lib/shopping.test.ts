@@ -16,6 +16,7 @@ import {
   groupMenuGapsByStore,
   groupPlanRowsByStore,
   menuDemand,
+  menuRecipes,
   menuSlotFor,
   menuSlotStatusLabel,
   monthMenuDemand,
@@ -31,6 +32,7 @@ import {
   recordInventory,
   recipeCost,
   recipeCostPerPortion,
+  recipeProducts,
   recipeKindLabel,
   recipeUsageCount,
   reopenMenuSlot,
@@ -194,6 +196,7 @@ function state(): ShoppingState {
     orderDiscounts: [],
     orders: [],
     stockEvents: [],
+    categoryConfigs: emptyShoppingState().categoryConfigs,
   };
 }
 
@@ -837,19 +840,38 @@ describe("shopping calendar and helpers", () => {
     expect(pluralizeUnitName("pièce")).toBe("pièces");
     expect(quantityLabel("paquet", 2)).toBe("2 paquets");
     expect(quantityLabel("paquet", 0.5)).toBe("0,5 paquet");
-    expect(shoppingCategoryLabel("food")).toBe("Alimentation");
-    expect(shoppingCategoryLabel("hygiene")).toBe("Hygiène");
-    expect(shoppingCategoryLabel("home")).toBe("Maison");
-    expect(shoppingCategoryLabel("chat")).toBe("Chat");
-    expect(shoppingCategoryColor("food")).toBe("#5f8c53");
-    expect(shoppingCategoryColor("hygiene")).toBe("#4b7c9b");
-    expect(shoppingCategoryColor("home")).toBe("#a4713e");
-    expect(shoppingCategoryColor("chat")).toBe("#a25e85");
+    expect(shoppingCategoryLabel(shopping, "food")).toBe("Alimentation");
+    expect(shoppingCategoryLabel(shopping, "hygiene")).toBe("Hygiène");
+    expect(shoppingCategoryLabel(shopping, "home")).toBe("Maison");
+    expect(shoppingCategoryLabel(shopping, "chat")).toBe("Chat");
+    expect(shoppingCategoryColor(shopping, "food")).toBe("#5f8c53");
+    expect(shoppingCategoryColor(shopping, "hygiene")).toBe("#4b7c9b");
+    expect(shoppingCategoryColor(shopping, "home")).toBe("#a4713e");
+    expect(shoppingCategoryColor(shopping, "chat")).toBe("#a25e85");
     expect(recipeKindLabel("plat")).toBe("Plat");
     expect(recipeKindLabel("dessert")).toBe("Dessert");
     expect(storeColor("E.Leclerc")).toBe("#2f5f9f");
     expect(storeColor("Biocoop")).toBe("#3c7a4d");
     expect(storeColor("Ma boutique")).toMatch(/^#/);
+  });
+
+  it("respecte les flags recettes et menus des catégories", () => {
+    const shopping = state();
+    expect(recipeProducts(shopping).map((item) => item.id)).toEqual([1, 2, 3, 4]);
+    expect(menuRecipes(shopping)).toHaveLength(2);
+    shopping.categoryConfigs.push({
+      id: "custom",
+      name: "Custom",
+      color: "#123456",
+      usedInRecipes: false,
+      usedInMenus: false,
+    });
+    expect(shoppingCategoryLabel(shopping, "custom")).toBe("Custom");
+    expect(shoppingCategoryColor(shopping, "custom")).toBe("#123456");
+    shopping.categoryConfigs = shopping.categoryConfigs.map((category) =>
+      category.id === "food" ? { ...category, usedInMenus: false } : category
+    );
+    expect(menuRecipes(shopping)).toHaveLength(0);
   });
 
   it("clone l'état et calcule les identifiants suivants", () => {
@@ -865,6 +887,12 @@ describe("shopping calendar and helpers", () => {
       orderDiscounts: [],
       orders: [],
       stockEvents: [],
+      categoryConfigs: [
+        { id: "food", name: "Alimentation", color: "#5f8c53", usedInRecipes: true, usedInMenus: true },
+        { id: "hygiene", name: "Hygiène", color: "#4b7c9b", usedInRecipes: false, usedInMenus: false },
+        { id: "home", name: "Maison", color: "#a4713e", usedInRecipes: false, usedInMenus: false },
+        { id: "chat", name: "Chat", color: "#a25e85", usedInRecipes: false, usedInMenus: false },
+      ],
     });
     expect(nextId(shopping.products)).toBe(7);
     expect(nextId(shopping.lots)).toBe(9);

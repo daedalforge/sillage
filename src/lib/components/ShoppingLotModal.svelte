@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Package, Plus, Trash, X } from "@lucide/svelte";
-  import { formatMoney, formatNumber, parseAmount } from "../domain";
+  import { formatAmountInput, formatMoney, formatNumber, parseAmount } from "../domain";
   import {
     baseUnitOf,
     pluralUnit,
@@ -29,7 +29,7 @@
   let netQuantity = $state(lot ? formatNumber(lot.netQuantity, 2) : "1");
   let netUnit = $state(lot?.netUnit ?? "");
   let quantity = $state(lot ? formatNumber(lot.quantity, 2) : "1");
-  let unitPrice = $state(lot ? formatNumber(lot.unitPrice, 2) : "");
+  let unitPrice = $state(lot ? formatAmountInput(lot.unitPrice) : "");
   let purchaseDate = $state(lot?.purchaseDate ?? data.today);
   let expiryDate = $state(lot?.expiryDate ?? "");
   let error = $state("");

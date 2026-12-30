@@ -18,8 +18,10 @@ import {
   defaultCashAccount,
   dueRecurrenceCount,
   emergencySavingsBalance,
+  formatAmountInput,
   formatMoney,
   formatPercent,
+  formatPreciseMoney,
   formatSignedMoney,
   getProjection,
   investmentEnvelopes,
@@ -235,8 +237,15 @@ describe("formatage et saisie", () => {
     expect(parseAmount("1\u202F234,56 €")).toBe(1234.56);
     expect(parseAmount("12.5")).toBe(12.5);
     expect(parseAmount("-42,00")).toBe(-42);
+    expect(parseAmount("1,23456789")).toBeCloseTo(1.23456789, 10);
     expect(parseAmount("abc")).toBeNull();
     expect(parseAmount("")).toBeNull();
+  });
+
+  it("conserve les décimales illimitées d'un prix unitaire", () => {
+    expect(formatAmountInput(1.23456789)).toBe("1,23456789");
+    expect(formatPreciseMoney(1.23456789).replace(/[\u00A0\u202F]/g, " ")).toBe("1,23456789 €");
+    expect(formatPreciseMoney(2)).toBe("2,00\u00A0€");
   });
 
   it("décale les mois et les dates sans perdre le jour valide", () => {

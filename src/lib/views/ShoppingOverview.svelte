@@ -15,7 +15,7 @@
   } from "../shopping";
   import type { ShoppingState } from "../types";
 
-  type ShoppingTab = "overview" | "products" | "lots" | "menus" | "plan";
+  type ShoppingTab = "menus" | "plan";
 
   let {
     shopping,
@@ -47,22 +47,27 @@
       })
       .slice(0, 5)
   );
-  const categories = $derived(
-    (["food", "hygiene", "home", "chat"] as const)
+  const categories = $derived.by(() => {
+    const ids = new Set([
+      ...shopping.categoryConfigs.map((config) => config.id),
+      ...shopping.products.map((product) => product.category),
+    ]);
+    return [...ids]
       .map((category) => {
+        const config = shopping.categoryConfigs.find((item) => item.id === category);
         const products = shopping.products.filter((product) => product.category === category);
         const value = products.reduce((total, product) => total + stockValueOf(shopping, product.id), 0);
         return {
           category,
-          label: shoppingCategoryLabel(category),
-          color: shoppingCategoryColor(category),
+          label: config?.name ?? shoppingCategoryLabel(shopping, category),
+          color: config?.color ?? shoppingCategoryColor(shopping, category),
           count: products.length,
           value,
           share: stats.stockValue > 0 ? (value / stats.stockValue) * 100 : 0,
         };
       })
-      .filter((category) => category.count > 0)
-  );
+      .filter((category) => category.count > 0);
+  });
 </script>
 
 <div class="shop-overview-grid">
@@ -194,7 +199,7 @@
         <ul class="shop-priority-list">
           {#each priority as row (row.product.id)}
             {@const status = statusOf(shopping, row.product, month)}
-            {@const color = shoppingCategoryColor(row.product.category)}
+            {@const color = shoppingCategoryColor(shopping, row.product.category)}
             <li class="shop-priority-item">
               <span class="shop-product-mark" style={`color:${color};background:${color}1f`} aria-hidden="true">
                 {row.product.name.charAt(0).toUpperCase()}

@@ -131,7 +131,6 @@ export function setOrderOverride(
   }
   const next = { ...patch };
   if (typeof next.quantity === "number") next.quantity = roundQuantity(next.quantity);
-  if (typeof next.unitPrice === "number") next.unitPrice = round2(next.unitPrice);
   if (next.store !== undefined) next.store = normalizedStore(next.store);
   Object.assign(override, next);
 }
@@ -275,10 +274,10 @@ export function getWeeklyOrder(
     if (quantity <= 0) continue;
 
     const rawDefaultPrice = selectedPrice?.packPrice ?? null;
-    const defaultPrice = rawDefaultPrice === null ? null : round2(rawDefaultPrice);
+    const defaultPrice = rawDefaultPrice;
     const unitPrice =
       override?.unitPrice !== null && override?.unitPrice !== undefined
-        ? round2(override.unitPrice)
+        ? override.unitPrice
         : defaultPrice;
     rows.push({
       product,
@@ -334,7 +333,7 @@ export function getOrderSummary(
     const unitPrice =
       line.unitPrice === null || line.unitPrice === undefined
         ? null
-        : round2(line.unitPrice);
+        : line.unitPrice;
     const usage = menuDemand.get(product.id) ?? 0;
     const stock = stockOf(state, product.id);
     const baseUnit = line.netUnit?.trim() || baseUnitOf(state, product.id);
@@ -389,7 +388,7 @@ export function createOrderFromWeek(
       netQuantity: row.netQuantity,
       netUnit: row.netUnit,
       quantity: roundQuantity(row.quantity),
-      unitPrice: row.unitPrice === null ? null : round2(row.unitPrice),
+      unitPrice: row.unitPrice,
       added: row.added,
     })),
     discounts: weekly.groups
@@ -416,7 +415,6 @@ export function setOrderLine(
   if (!line) return;
   const next = { ...patch };
   if (typeof next.quantity === "number") next.quantity = roundQuantity(next.quantity);
-  if (typeof next.unitPrice === "number") next.unitPrice = round2(next.unitPrice);
   if (next.store !== undefined) next.store = normalizedStore(next.store);
   Object.assign(line, next);
 }
@@ -461,7 +459,7 @@ export function addOrderLine(
         : selected?.netQuantity ?? 1,
     netUnit,
     quantity: roundQuantity(input.quantity),
-    unitPrice: input.unitPrice === null ? null : round2(input.unitPrice),
+    unitPrice: input.unitPrice,
   };
   const existing = order.lines.find((line) => line.productId === input.productId);
   if (existing) {

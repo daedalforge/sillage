@@ -438,18 +438,18 @@ describe("adaptations du bon de commande", () => {
     expect(getWeeklyOrder(shopping, "2026-12-26").rows).toHaveLength(2);
   });
 
-  it("normalise les quantités au millième et les prix aux centimes", () => {
+  it("normalise les quantités au millième et conserve le prix unitaire", () => {
     const shopping = orderState();
     setOrderOverride(shopping, "2026-12-26", 1, {
       quantity: 0.1234,
       unitPrice: 1.239,
     });
     expect(shopping.orderOverrides[0].quantity).toBe(0.123);
-    expect(shopping.orderOverrides[0].unitPrice).toBe(1.24);
+    expect(shopping.orderOverrides[0].unitPrice).toBe(1.239);
     const order = getWeeklyOrder(shopping, "2026-12-26");
     const cafe = order.rows.find((row) => row.product.id === 1);
     expect(cafe?.quantity).toBe(0.123);
-    expect(cafe?.unitPrice).toBe(1.24);
+    expect(cafe?.unitPrice).toBe(1.239);
   });
 
   it("crée un bon persistant depuis la proposition et libère les adaptations", () => {
@@ -504,7 +504,7 @@ describe("adaptations du bon de commande", () => {
     expect(riz).toMatchObject({
       store: "Biocoop",
       quantity: 0.334,
-      unitPrice: 4.57,
+      unitPrice: 4.567,
       added: true,
     });
 
@@ -514,7 +514,7 @@ describe("adaptations du bon de commande", () => {
     });
     expect(order.lines.find((line) => line.productId === 1)).toMatchObject({
       quantity: 0.123,
-      unitPrice: 1.24,
+      unitPrice: 1.239,
     });
     const adapted = getOrderSummary(shopping, order);
     expect(adapted.itemCount).toBe(3);
@@ -592,5 +592,19 @@ describe("adaptations du bon de commande", () => {
     expect(result.error).toBe("Aucune ligne chiffrée à réceptionner.");
     expect(order.validatedAt).toBeNull();
     expect(shopping.stockEvents).toHaveLength(0);
+  });
+
+  it("conserve les décimales illimitées d'un prix unitaire", () => {
+    const shopping = orderState();
+    setOrderOverride(shopping, "2026-12-26", 1, { unitPrice: 1.23456789 });
+    const order = getWeeklyOrder(shopping, "2026-12-26");
+    expect(order.rows.find((row) => row.product.id === 1)?.unitPrice).toBe(
+      1.23456789
+    );
+    const created = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    expect(
+      getOrder(shopping, created.id)?.lines.find((line) => line.productId === 1)
+        ?.unitPrice
+    ).toBe(1.23456789);
   });
 });

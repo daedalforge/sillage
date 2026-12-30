@@ -5,6 +5,7 @@ import {
   productMacros,
   recipeNutrition,
 } from "./nutrition";
+import { emptyShoppingState } from "./shopping";
 import type {
   MenuMeal,
   MenuSlot,
@@ -149,6 +150,7 @@ function shoppingState(
     orderDiscounts: [],
     orders: [],
     stockEvents: [],
+    categoryConfigs: emptyShoppingState().categoryConfigs,
     ...overrides,
   };
 }

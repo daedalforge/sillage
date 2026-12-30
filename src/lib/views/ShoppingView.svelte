@@ -1,37 +1,16 @@
 <script lang="ts">
-  import { app } from "../store.svelte";
-  import {
-    emptyShoppingState,
-    weekStartOf,
-  } from "../shopping";
-  import ShoppingLots from "./ShoppingLots.svelte";
-  import ShoppingJournal from "./ShoppingJournal.svelte";
-  import ShoppingMenus from "./ShoppingMenus.svelte";
-  import ShoppingOverview from "./ShoppingOverview.svelte";
+  import { app, navigate } from "../store.svelte";
+  import { emptyShoppingState, weekStartOf } from "../shopping";
   import ShoppingOrder from "./ShoppingOrder.svelte";
+  import ShoppingOverview from "./ShoppingOverview.svelte";
   import ShoppingPlan from "./ShoppingPlan.svelte";
-  import ShoppingProducts from "./ShoppingProducts.svelte";
-  import ShoppingRecipes from "./ShoppingRecipes.svelte";
 
-  type ShoppingTab =
-    | "overview"
-    | "products"
-    | "lots"
-    | "menus"
-    | "recipes"
-    | "order"
-    | "journal"
-    | "plan";
+  type ShoppingTab = "overview" | "plan" | "order";
 
   const tabs: Array<{ id: ShoppingTab; label: string }> = [
     { id: "overview", label: "Vue d’ensemble" },
-    { id: "products", label: "Produits" },
-    { id: "lots", label: "Lots & prix" },
-    { id: "menus", label: "Menus" },
-    { id: "recipes", label: "Recettes" },
-    { id: "order", label: "Bon de commande" },
-    { id: "journal", label: "Journal" },
     { id: "plan", label: "À acheter" },
+    { id: "order", label: "Bon de commande" },
   ];
 
   const data = $derived(app.data!);
@@ -55,10 +34,18 @@
       document.getElementById(`shopping-tab-${tabs[next].id}`)?.focus();
     });
   }
+
+  function handleOverviewTab(next: "plan" | "menus"): void {
+    if (next === "menus") {
+      navigate("shopping-menus");
+      return;
+    }
+    tab = next;
+  }
 </script>
 
 <section class="view is-active" data-view-panel="shopping">
-  <div class="shop-tabs" role="tablist" aria-label="Vues de Shopping">
+  <div class="shop-tabs" role="tablist" aria-label="Vues des courses">
     {#each tabs as item (item.id)}
       <button
         class="shop-tab"
@@ -84,61 +71,7 @@
     tabindex="0"
     hidden={tab !== "overview"}
   >
-    <ShoppingOverview
-      {shopping}
-      {month}
-      {weekStart}
-      onTab={(next) => (tab = next)}
-    />
-  </div>
-
-  <div
-    class="shop-panel"
-    id="shopping-panel-products"
-    role="tabpanel"
-    aria-labelledby="shopping-tab-products"
-    tabindex="0"
-    hidden={tab !== "products"}
-  >
-    <ShoppingProducts {shopping} {month} />
-  </div>
-
-  <div
-    class="shop-panel"
-    id="shopping-panel-lots"
-    role="tabpanel"
-    aria-labelledby="shopping-tab-lots"
-    tabindex="0"
-    hidden={tab !== "lots"}
-  >
-    <ShoppingLots {shopping} />
-  </div>
-
-  <div
-    class="shop-panel"
-    id="shopping-panel-menus"
-    role="tabpanel"
-    aria-labelledby="shopping-tab-menus"
-    tabindex="0"
-    hidden={tab !== "menus"}
-  >
-    <ShoppingMenus
-      {shopping}
-      {month}
-      {weekStart}
-      onWeekChange={(next) => (weekStart = next)}
-    />
-  </div>
-
-  <div
-    class="shop-panel"
-    id="shopping-panel-recipes"
-    role="tabpanel"
-    aria-labelledby="shopping-tab-recipes"
-    tabindex="0"
-    hidden={tab !== "recipes"}
-  >
-    <ShoppingRecipes {shopping} {weekStart} />
+    <ShoppingOverview {shopping} {month} {weekStart} onTab={handleOverviewTab} />
   </div>
 
   <div
@@ -161,16 +94,5 @@
     hidden={tab !== "order"}
   >
     <ShoppingOrder {shopping} today={data.today} />
-  </div>
-
-  <div
-    class="shop-panel"
-    id="shopping-panel-journal"
-    role="tabpanel"
-    aria-labelledby="shopping-tab-journal"
-    tabindex="0"
-    hidden={tab !== "journal"}
-  >
-    <ShoppingJournal {shopping} />
   </div>
 </section>

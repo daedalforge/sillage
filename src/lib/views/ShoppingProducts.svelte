@@ -45,7 +45,7 @@
         !query ||
         normalizeText(product.name).includes(query) ||
         normalizeText(product.description ?? "").includes(query) ||
-        normalizeText(shoppingCategoryLabel(product.category)).includes(query);
+        normalizeText(shoppingCategoryLabel(shopping, product.category)).includes(query);
       const matchesCategory = categoryFilter === "all" || product.category === categoryFilter;
       const matchesStatus =
         statusFilter === "all" ||
@@ -71,7 +71,7 @@
     <div class="stat">
       <span>Produits suivis</span>
       <strong>{stats.productCount}</strong>
-      <small>4 catégories</small>
+      <small>{shopping.categoryConfigs.length} {plural(shopping.categoryConfigs.length, "catégorie", "catégories")}</small>
     </div>
     <div class="stat">
       <span>Valeur du stock</span>
@@ -116,10 +116,9 @@
         <Tag size={15} strokeWidth={1.75} aria-hidden="true" />
         <select bind:value={categoryFilter}>
           <option value="all">Toutes les catégories</option>
-          <option value="food">Alimentation</option>
-          <option value="hygiene">Hygiène</option>
-          <option value="home">Maison</option>
-          <option value="chat">Chat</option>
+          {#each shopping.categoryConfigs as category (category.id)}
+            <option value={category.id}>{category.name}</option>
+          {/each}
         </select>
         <ChevronDown class="select-chevron" size={13} strokeWidth={1.75} aria-hidden="true" />
       </label>
@@ -134,6 +133,13 @@
         </select>
         <ChevronDown class="select-chevron" size={13} strokeWidth={1.75} aria-hidden="true" />
       </label>
+      <button
+        class="btn btn--outline btn--sm"
+        type="button"
+        onclick={() => openModal({ type: "shopping-categories" })}
+      >
+        <Tag size={14} strokeWidth={1.75} aria-hidden="true" />Gérer les catégories
+      </button>
     </div>
 
     {#if filtered.length === 0}
@@ -178,7 +184,7 @@
               {@const status = statusOf(shopping, product, month)}
               {@const need = needOf(shopping, product, month)}
               {@const lots = shopping.lots.filter((lot) => lot.productId === product.id).length}
-              {@const color = shoppingCategoryColor(product.category)}
+              {@const color = shoppingCategoryColor(shopping, product.category)}
               <tr>
                 <td>
                   <div class="shop-product">
@@ -201,7 +207,7 @@
                       </strong>
                       <small>
                         <i class="shop-cat-dot" style={`--cat:${color}`}></i>
-                        {shoppingCategoryLabel(product.category)} · {lots} {plural(lots, "lot", "lots")}
+                        {shoppingCategoryLabel(shopping, product.category)} · {lots} {plural(lots, "lot", "lots")}
                       </small>
                     </div>
                   </div>

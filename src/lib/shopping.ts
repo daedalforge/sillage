@@ -264,6 +264,12 @@ export function emptyShoppingState(): ShoppingState {
     orderDiscounts: [],
     orders: [],
     stockEvents: [],
+    categoryConfigs: [
+      { id: "food", name: "Alimentation", color: "#5f8c53", usedInRecipes: true, usedInMenus: true },
+      { id: "hygiene", name: "Hygiène", color: "#4b7c9b", usedInRecipes: false, usedInMenus: false },
+      { id: "home", name: "Maison", color: "#a4713e", usedInRecipes: false, usedInMenus: false },
+      { id: "chat", name: "Chat", color: "#a25e85", usedInRecipes: false, usedInMenus: false },
+    ],
   };
 }
 
@@ -277,6 +283,42 @@ export function nextId(items: Array<{ id: number }>): number {
 
 export function productById(state: ShoppingState, id: number): ShoppingProduct | undefined {
   return state.products.find((product) => product.id === id);
+}
+
+export function shoppingCategoryConfig(state: ShoppingState, category: string) {
+  return state.categoryConfigs.find((config) => config.id === category);
+}
+
+/** Catégorie de produit autorisée dans les recettes (alimentaire). */
+export function isRecipeCategory(state: ShoppingState, category: string): boolean {
+  return shoppingCategoryConfig(state, category)?.usedInRecipes ?? false;
+}
+
+/** Catégorie de produit autorisée dans les menus (recettes planifiées). */
+export function isMenuCategory(state: ShoppingState, category: string): boolean {
+  return shoppingCategoryConfig(state, category)?.usedInMenus ?? false;
+}
+
+/** Produits filterés pour les recettes : catégorie avec usedInRecipes === true. */
+export function recipeProducts(state: ShoppingState): ShoppingProduct[] {
+  return state.products.filter((product) => isRecipeCategory(state, product.category));
+}
+
+/** Produits filterés pour les menus : catégorie avec usedInMenus === true. */
+export function menuProducts(state: ShoppingState): ShoppingProduct[] {
+  return state.products.filter((product) => isMenuCategory(state, product.category));
+}
+
+/** Une recette ne peut être planifiée dans un menu que si tous ses produits sont autorisés. */
+export function recipeAllowedInMenus(state: ShoppingState, recipe: Recipe): boolean {
+  return recipe.ingredients.every((ingredient) => {
+    const product = productById(state, ingredient.productId);
+    return !product || isMenuCategory(state, product.category);
+  });
+}
+
+export function menuRecipes(state: ShoppingState): Recipe[] {
+  return state.recipes.filter((recipe) => recipeAllowedInMenus(state, recipe));
 }
 
 /** Contenance nette d’un conditionnement, avec repli sûr pour les anciens lots. */
@@ -1266,18 +1308,27 @@ export function weekRangeLabel(weekStart: string): string {
   return `${rangeYearFormatter.format(start)} – ${rangeYearFormatter.format(end)}`;
 }
 
-export function shoppingCategoryLabel(category: ShoppingCategory): string {
+export function shoppingCategoryLabel(state: ShoppingState, category: ShoppingCategory): string {
+  const config = shoppingCategoryConfig(state, category);
+  if (config) return config.name;
+  // Rétrocompatibilité avec les anciennes catégories
   if (category === "food") return "Alimentation";
   if (category === "hygiene") return "Hygiène";
   if (category === "home") return "Maison";
-  return "Chat";
+  if (category === "chat") return "Chat";
+  return category;
 }
 
-export function shoppingCategoryColor(category: ShoppingCategory): string {
-  if (category === "food") return "#5f8c53";
-  if (category === "hygiene") return "#4b7c9b";
-  if (category === "home") return "#a4713e";
-  return "#a25e85";
+export function shoppingCategoryColor(state: ShoppingState, category: ShoppingCategory): string {
+  const config = shoppingCategoryConfig(state, category);
+  if (config) return config.color;
+  const knownColors: Record<string, string> = {
+    food: "#5f8c53",
+    hygiene: "#4b7c9b",
+    home: "#a4713e",
+    chat: "#a25e85",
+  };
+  return knownColors[category] ?? "#888";
 }
 
 export function recipeKindLabel(kind: RecipeKind): string {

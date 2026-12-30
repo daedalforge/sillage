@@ -393,7 +393,52 @@ pub struct ShoppingOrder {
     pub discounts: Vec<ShoppingOrderDiscount>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShoppingCategoryConfig {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    #[serde(default)]
+    pub used_in_recipes: bool,
+    #[serde(default)]
+    pub used_in_menus: bool,
+}
+
+pub fn default_category_configs() -> Vec<ShoppingCategoryConfig> {
+    vec![
+        ShoppingCategoryConfig {
+            id: "food".to_string(),
+            name: "Alimentation".to_string(),
+            color: "#5f8c53".to_string(),
+            used_in_recipes: true,
+            used_in_menus: true,
+        },
+        ShoppingCategoryConfig {
+            id: "hygiene".to_string(),
+            name: "Hygiène".to_string(),
+            color: "#4b7c9b".to_string(),
+            used_in_recipes: false,
+            used_in_menus: false,
+        },
+        ShoppingCategoryConfig {
+            id: "home".to_string(),
+            name: "Maison".to_string(),
+            color: "#a4713e".to_string(),
+            used_in_recipes: false,
+            used_in_menus: false,
+        },
+        ShoppingCategoryConfig {
+            id: "chat".to_string(),
+            name: "Chat".to_string(),
+            color: "#a25e85".to_string(),
+            used_in_recipes: false,
+            used_in_menus: false,
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ShoppingState {
     pub products: Vec<ShoppingProduct>,
@@ -410,6 +455,46 @@ pub struct ShoppingState {
     pub orders: Vec<ShoppingOrder>,
     #[serde(default)]
     pub stock_events: Vec<StockEvent>,
+    #[serde(default = "default_category_configs")]
+    pub category_configs: Vec<ShoppingCategoryConfig>,
+}
+
+impl Default for ShoppingState {
+    fn default() -> Self {
+        Self {
+            products: Vec::new(),
+            lots: Vec::new(),
+            recipes: Vec::new(),
+            menu_slots: Vec::new(),
+            monthly_budget: 0.0,
+            plan_overrides: Vec::new(),
+            order_overrides: Vec::new(),
+            order_discounts: Vec::new(),
+            orders: Vec::new(),
+            stock_events: Vec::new(),
+            category_configs: default_category_configs(),
+        }
+    }
+}
+
+impl ShoppingState {
+    pub fn category_config(&self, id: &str) -> Option<&ShoppingCategoryConfig> {
+        self.category_configs
+            .iter()
+            .find(|category| category.id == id)
+    }
+
+    pub fn category_used_in_recipes(&self, id: &str) -> bool {
+        self.category_config(id)
+            .map(|category| category.used_in_recipes)
+            .unwrap_or(false)
+    }
+
+    pub fn category_used_in_menus(&self, id: &str) -> bool {
+        self.category_config(id)
+            .map(|category| category.used_in_menus)
+            .unwrap_or(false)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
