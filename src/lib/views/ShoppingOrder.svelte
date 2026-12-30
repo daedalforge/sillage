@@ -11,7 +11,6 @@
     GripVertical,
     Plus,
     RotateCcw,
-    Trash,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
   import { api } from "../api";
@@ -20,21 +19,19 @@
     formatAmountInput,
     formatDateShort,
     formatMoney,
-    formatNumber,
     parseAmount,
-    plural,
     round2,
   } from "../domain";
   import {
     cloneShoppingState,
-    formatQuantity,
-    pluralUnit,
-    storeColor,
     storePrices,
     weekDaysFor,
     weekRangeLabel,
     weekShift,
   } from "../shopping";
+  import ShoppingOrderAddForm from "./ShoppingOrderAddForm.svelte";
+  import ShoppingOrderSidebar from "./ShoppingOrderSidebar.svelte";
+  import ShoppingOrderStoreCard from "./ShoppingOrderStoreCard.svelte";
   import { buildOrderText } from "../orderExport";
   import {
     addOrderLine,
@@ -621,83 +618,17 @@
 </script>
 
 <div class="shop-order-layout">
-  <aside class="panel shop-order-sidebar" aria-labelledby="shopping-order-list-title">
-    <div class="shop-order-sidebar-head">
-      <div>
-        <p class="eyebrow">Commande</p>
-        <h2 class="shop-order-sidebar-title" id="shopping-order-list-title">Bons de commande</h2>
-        <p class="shop-order-sidebar-count">
-          {orders.length} {plural(orders.length, "bon", "bons")}
-          {orders.length > 1 ? "créés" : "créé"}
-        </p>
-      </div>
-      <button
-        class="btn btn--primary btn--sm"
-        type="button"
-        disabled={app.saving || validating}
-        aria-label={`Créer un bon de commande depuis la proposition du ${weekRangeLabel(previewStart)}`}
-        title={`Créer un bon de commande depuis la proposition du ${weekRangeLabel(previewStart)}`}
-        onclick={() => void createOrder()}
-      >
-        <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Créer
-      </button>
-    </div>
-
-    <nav class="shop-order-list" aria-label="Liste des bons de commande">
-      <div class="shop-order-list-row">
-        <button
-          class={["shop-order-list-item", selectedOrderId === null && "is-active"]}
-          type="button"
-          aria-current={selectedOrderId === null ? "true" : undefined}
-          onclick={selectPreview}
-        >
-          <span class="shop-order-list-top">
-            <strong>Calcul auto</strong>
-            <span class="status">Aperçu</span>
-          </span>
-          <small>{weekRangeLabel(previewStart)}</small>
-          <small>{previewOrder.itemCount} article{previewOrder.itemCount > 1 ? "s" : ""}</small>
-        </button>
-      </div>
-      {#each orders as entry (entry.id)}
-        <div class="shop-order-list-row">
-          <button
-            class={["shop-order-list-item", selectedOrderId === entry.id && "is-active"]}
-            type="button"
-            aria-current={selectedOrderId === entry.id ? "true" : undefined}
-            onclick={() => selectOrder(entry.id)}
-          >
-            <span class="shop-order-list-top">
-              <strong>Bon #{entry.id}</strong>
-              {#if entry.validatedAt}
-                <span class="status status--good">Validé</span>
-              {:else}
-                <span class="status">Brouillon</span>
-              {/if}
-            </span>
-            <small>{weekRangeLabel(entry.startDate)}</small>
-            <small>
-              {entry.validatedAt
-                ? `Validé le ${formatDateShort(entry.validatedAt)}`
-                : `${entry.lines.length} article${entry.lines.length > 1 ? "s" : ""}`}
-            </small>
-          </button>
-          {#if !entry.validatedAt}
-            <button
-              class="icon-button icon-button--tiny shop-order-list-delete"
-              type="button"
-              disabled={app.saving || validating}
-              aria-label={`Supprimer le bon de commande #${entry.id}`}
-              title="Supprimer le brouillon"
-              onclick={() => void removeOrder(entry)}
-            >
-              <Trash size={14} strokeWidth={1.8} aria-hidden="true" />
-            </button>
-          {/if}
-        </div>
-      {/each}
-    </nav>
-  </aside>
+  <ShoppingOrderSidebar
+    {orders}
+    {selectedOrderId}
+    {previewStart}
+    previewItemCount={previewOrder.itemCount}
+    busy={app.saving || validating}
+    onCreateOrder={() => void createOrder()}
+    onSelectPreview={selectPreview}
+    onSelectOrder={selectOrder}
+    onRemoveOrder={(entry) => void removeOrder(entry)}
+  />
 
   <div class="shop-order-main">
     <section class="panel shop-card shop-order-head" aria-labelledby="shopping-order-title">
@@ -870,78 +801,20 @@
     </section>
 
     {#if adding}
-      <section class="panel shop-card shop-order-add-panel" aria-label="Ajouter une ligne au bon">
-        <form
-          class="shop-order-add"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void addLine();
-          }}
-        >
-          <label class="field shop-order-add-product">
-            <span>Produit</span>
-            <select bind:value={addProductId} disabled={app.saving}>
-              {#each addChoices as product (product.id)}
-                <option value={String(product.id)}>{product.name}</option>
-              {/each}
-            </select>
-          </label>
-          <label class="field">
-            <span>Enseigne</span>
-            <input
-              type="text"
-              list="shop-order-store-options"
-              required
-              placeholder="Ex. Carrefour Market"
-              bind:value={addStore}
-              disabled={app.saving}
-            />
-          </label>
-          <label class="field">
-            <span>Quantité</span>
-            <input
-              type="text"
-              inputmode="decimal"
-              value={addQuantity}
-              oninput={(event) => (addQuantity = event.currentTarget.value)}
-              disabled={app.saving}
-            />
-          </label>
-          <label class="field">
-            <span>Prix unitaire</span>
-            <input
-              type="text"
-              inputmode="decimal"
-              placeholder={addSuggestedPrice === null
-                ? "—"
-                : formatNumber(addSuggestedPrice, 2)}
-              value={addPrice}
-              oninput={(event) => (addPrice = event.currentTarget.value)}
-              disabled={app.saving}
-            />
-          </label>
-          <div class="shop-order-add-actions">
-            <button
-              class="btn btn--primary btn--sm"
-              type="submit"
-              disabled={app.saving || validating}
-            >
-              <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter
-            </button>
-            <button class="btn btn--soft btn--sm" type="button" onclick={cancelAdd}>
-              Annuler
-            </button>
-          </div>
-          {#if addError}
-            <p class="form-error shop-order-add-error" role="alert">{addError}</p>
-          {/if}
-        </form>
-        <datalist id="shop-order-store-options">
-          {#each knownStores as store (store)}
-            <option value={store}></option>
-          {/each}
-        </datalist>
-      </section>
+      <ShoppingOrderAddForm
+        choices={addChoices}
+        {knownStores}
+        bind:productId={addProductId}
+        bind:store={addStore}
+        bind:quantity={addQuantity}
+        bind:price={addPrice}
+        suggestedPrice={addSuggestedPrice}
+        error={addError}
+        saving={app.saving}
+        {validating}
+        onSubmit={() => void addLine()}
+        onCancel={cancelAdd}
+      />
     {/if}
 
     {#if order.rows.length === 0}
@@ -995,192 +868,27 @@
         </div>
 
         {#each order.groups as group (group.store)}
-          <section
-            class={["shop-order-store", dropTargetStore === group.store && "is-drop-target"]}
-            aria-label={`Commandes pour ${group.store}`}
-            ondragover={(event) => handleStoreDragOver(event, group.store)}
-            ondragleave={(event) => handleStoreDragLeave(event, group.store)}
-            ondrop={(event) => handleStoreDrop(event, group.store)}
-          >
-            <div class="shop-order-store-head">
-              <strong>
-                <span class="shop-store" style={`--store:${storeColor(group.store)}`}>{group.store}</span>
-              </strong>
-              <span>
-                {group.items.length} {plural(group.items.length, "article", "articles")} ·
-                {formatMoney(group.total, 2)}
-                {#if group.discount > 0}
-                  · remise −{formatMoney(group.discount, 2)}
-                {/if}
-                {#if group.unpriced > 0}
-                  · {group.unpriced} sans prix
-                {/if}
-              </span>
-              {#if orderEditable && addChoices.length > 0}
-                <button
-                  class="btn btn--soft btn--sm shop-order-store-add"
-                  type="button"
-                  disabled={app.saving || validating}
-                  aria-label={`Ajouter une ligne chez ${group.store}`}
-                  onclick={() => openAdd(group.store)}
-                >
-                  <Plus size={13} strokeWidth={1.8} aria-hidden="true" />Ajouter
-                </button>
-              {/if}
-            </div>
-            <div class="table-wrap shop-table-wrap">
-              <table class="shop-table shop-order-table">
-                <thead>
-                  <tr>
-                    <th scope="col" class="shop-order-drag-col">
-                      <span class="sr-only">Déplacer</span>
-                    </th>
-                    <th scope="col">Produit</th>
-                    <th scope="col" class="num">Stock</th>
-                    <th scope="col" class="num">Besoin 7 j</th>
-                    <th scope="col" class="num">À commander</th>
-                    <th scope="col" class="num">Prix unit.</th>
-                    <th scope="col" class="num">Total</th>
-                    <th scope="col"><span class="sr-only">Action</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each group.items as item (item.product.id)}
-                    <tr class={dragProductId === item.product.id ? "is-dragging" : undefined}>
-                      <td class="shop-order-drag-cell">
-                        {#if orderEditable && order.groups.length > 1}
-                          <button
-                            class="shop-order-drag-handle"
-                            type="button"
-                            tabindex="-1"
-                            aria-hidden="true"
-                            title="Glisser pour changer d’enseigne"
-                            draggable={!app.saving && !validating}
-                            disabled={app.saving || validating}
-                            ondragstart={(event) => handleLineDragStart(event, item)}
-                            ondragend={handleLineDragEnd}
-                          >
-                            <GripVertical size={14} strokeWidth={1.8} aria-hidden="true" />
-                          </button>
-                        {/if}
-                      </td>
-                      <td>
-                        <div class="shop-order-product">
-                          <strong>{item.product.name}</strong>
-                          {#if item.added}
-                            <small>Ligne ajoutée</small>
-                          {/if}
-                        </div>
-                      </td>
-                      <td class="num">
-                        {formatQuantity(item.stock)} {pluralUnit(item.baseUnit, item.stock)}
-                      </td>
-                      <td class="num">
-                        {formatQuantity(item.usage)} {pluralUnit(item.baseUnit, item.usage)}
-                      </td>
-                      <td class="num">
-                        <span class="shop-order-qty">
-                          <input
-                            type="text"
-                            inputmode="decimal"
-                            value={item.quantity}
-                            aria-label={`Quantité à commander pour ${item.product.name} chez ${group.store}`}
-                            disabled={!orderEditable || app.saving || validating}
-                            onchange={(event) => updateQuantity(item, event.currentTarget)}
-                          />
-                          <small>{pluralUnit(item.unit, item.quantity, item.unitPlural)}</small>
-                        </span>
-                      </td>
-                      <td class="num">
-                        <span class="shop-order-price">
-                          <input
-                            type="text"
-                            inputmode="decimal"
-                            value={
-                              item.unitPrice === null
-                                ? ""
-                                : formatAmountInput(item.unitPrice)
-                            }
-                            placeholder="—"
-                            aria-label={`Prix unitaire pour ${item.product.name}`}
-                            disabled={!orderEditable || app.saving || validating}
-                            onchange={(event) => updateUnitPrice(item, event.currentTarget)}
-                          />
-                          <small>/ {item.unit}</small>
-                        </span>
-                      </td>
-                      <td class="num">
-                        {#if item.unitPrice === null}
-                          <span class="shop-cell-muted">—</span>
-                        {:else}
-                          <span class="shop-plan-total">{formatMoney(item.cost, 2)}</span>
-                        {/if}
-                      </td>
-                      <td>
-                        <div class="shop-order-row-actions">
-                          {#if orderEditable && moveTargets(group.store).length > 0}
-                            <select
-                              class="shop-order-move"
-                              value=""
-                              aria-label={`Déplacer ${item.product.name} vers une autre enseigne`}
-                              disabled={app.saving || validating}
-                              onchange={(event) => {
-                                const picker = event.currentTarget;
-                                const targetStore = picker.value;
-                                picker.value = "";
-                                if (targetStore) moveLineToStore(item, targetStore);
-                              }}
-                            >
-                              <option value="">Déplacer…</option>
-                              {#each moveTargets(group.store) as targetStore (targetStore)}
-                                <option value={targetStore}>{targetStore}</option>
-                              {/each}
-                            </select>
-                          {/if}
-                          {#if orderEditable}
-                            <button
-                              class="icon-button icon-button--tiny"
-                              type="button"
-                              aria-label={`Supprimer ${item.product.name} du bon`}
-                              title="Supprimer la ligne"
-                              disabled={app.saving || validating}
-                              onclick={() => deleteLine(item)}
-                            >
-                              <Trash size={14} strokeWidth={1.8} aria-hidden="true" />
-                            </button>
-                          {/if}
-                        </div>
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
-            <div class="shop-order-store-discount">
-              <label class="shop-order-discount-field">
-                <span>Remise</span>
-                <span class="shop-order-discount-input">
-                  <input
-                    type="text"
-                    inputmode="decimal"
-                    value={group.discount > 0 ? group.discount : ""}
-                    placeholder="0,00"
-                    aria-label={`Remise sur ${group.store}`}
-                    disabled={!orderEditable || app.saving || validating}
-                    onchange={(event) =>
-                      updateDiscount(group, event.currentTarget)}
-                  />
-                  <small>€</small>
-                </span>
-              </label>
-              {#if group.discount > 0}
-                <span class="shop-order-discount-note">
-                  Sous-total {formatMoney(group.subtotal, 2)} ·
-                  remise −{formatMoney(group.discount, 2)}
-                </span>
-              {/if}
-            </div>
-          </section>
+          <ShoppingOrderStoreCard
+            {group}
+            groupCount={order.groups.length}
+            editable={orderEditable}
+            canAdd={addChoices.length > 0}
+            busy={app.saving || validating}
+            isDropTarget={dropTargetStore === group.store}
+            {dragProductId}
+            moveTargets={moveTargets(group.store)}
+            onAdd={(store) => openAdd(store)}
+            onDragOver={handleStoreDragOver}
+            onDragLeave={handleStoreDragLeave}
+            onDrop={handleStoreDrop}
+            onLineDragStart={handleLineDragStart}
+            onLineDragEnd={handleLineDragEnd}
+            onUpdateQuantity={updateQuantity}
+            onUpdateUnitPrice={updateUnitPrice}
+            onMoveLine={moveLineToStore}
+            onDeleteLine={deleteLine}
+            onUpdateDiscount={updateDiscount}
+          />
         {/each}
 
         <footer class="shop-order-total">

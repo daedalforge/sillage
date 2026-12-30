@@ -13,5 +13,21 @@ export default defineConfig({
   build: {
     target: "es2021",
     sourcemap: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor",
+              test: /node_modules/,
+            },
+            {
+              name: "shopping",
+              test: /src\/lib\/(shopping|nutrition|orderExport|(views|components)\/Shopping)/,
+            },
+          ],
+        },
+      },
+    },
   },
 });
