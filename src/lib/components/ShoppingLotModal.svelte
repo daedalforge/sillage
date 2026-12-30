@@ -57,7 +57,6 @@
       "flacon",
       "tube",
       "pièce",
-      ...data.settings.shoppingUnits,
     ]);
     for (const item of shopping.lots) units.add(item.unit);
     if (unit) units.add(unit);

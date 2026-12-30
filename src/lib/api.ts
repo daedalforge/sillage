@@ -45,8 +45,6 @@ export const api = {
   postDueRecurrences: (): Promise<AppState> => invoke("post_due_recurrences"),
   saveBudget: (input: BudgetInput): Promise<AppState> => invoke("save_budget", { input }),
   saveSettings: (input: SettingsInput): Promise<AppState> => invoke("save_settings", { input }),
-  saveShoppingUnits: (units: string[]): Promise<AppState> =>
-    invoke("save_shopping_units", { input: { units } }),
   saveGoals: (input: GoalsInput): Promise<AppState> => invoke("save_goals", { input }),
   saveMonthGoals: (input: MonthGoalsInput): Promise<AppState> =>
     invoke("save_month_goals", { input }),

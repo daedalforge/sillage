@@ -42,7 +42,7 @@
   }
 
   function unitChoices(productId: number, current: string): string[] {
-    const units = new Set<string>(["g", "ml", "pièce", ...data.settings.shoppingUnits]);
+    const units = new Set<string>(["g", "ml", "pièce"]);
     for (const lot of shopping.lots) {
       if (lot.productId === productId) units.add(lot.netUnit);
     }

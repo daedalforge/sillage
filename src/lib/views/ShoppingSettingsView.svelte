@@ -1,8 +1,7 @@
 <script lang="ts">
   import { Plus, RotateCcw, Trash } from "@lucide/svelte";
-  import { api } from "../api";
   import { cashAccounts } from "../domain";
-  import { app, handleMutation, showToast, updateShopping } from "../store.svelte";
+  import { app, updateShopping } from "../store.svelte";
   import type { ShoppingCategoryConfig } from "../types";
 
   const data = $derived(app.data!);
@@ -13,8 +12,6 @@
     shopping.categoryConfigs.map((category) => ({ ...category }))
   );
   let error = $state("");
-  let newUnit = $state("");
-  let unitsError = $state("");
 
   function productCount(categoryId: string): number {
     return shopping.products.filter((product) => product.category === categoryId).length;
@@ -140,41 +137,6 @@
     if (ok) draft = next.map((category) => ({ ...category }));
   }
 
-  async function addUnit(event: SubmitEvent): Promise<void> {
-    event.preventDefault();
-    unitsError = "";
-    const value = newUnit.trim();
-    if (!value) {
-      unitsError = "Le nom de l’unité est obligatoire.";
-      return;
-    }
-    if (
-      data.settings.shoppingUnits.some(
-        (unit) => unit.toLocaleLowerCase() === value.toLocaleLowerCase()
-      )
-    ) {
-      unitsError = "Cette unité existe déjà.";
-      return;
-    }
-    const ok = await handleMutation(() =>
-      api.saveShoppingUnits([...data.settings.shoppingUnits, value])
-    );
-    if (!ok) return;
-    newUnit = "";
-    showToast("Unité ajoutée.");
-  }
-
-  async function removeUnit(unit: string): Promise<void> {
-    unitsError = "";
-    if (data.settings.shoppingUnits.length <= 1) {
-      unitsError = "Conservez au moins une unité.";
-      return;
-    }
-    const ok = await handleMutation(() =>
-      api.saveShoppingUnits(data.settings.shoppingUnits.filter((item) => item !== unit))
-    );
-    if (ok) showToast("Unité supprimée.");
-  }
 </script>
 
 <section class="view is-active" data-view-panel="shopping-settings">
@@ -293,60 +255,6 @@
       </form>
     </article>
 
-    <article class="panel settings-panel">
-      <header class="section-head">
-        <div>
-          <h2 class="section-title">Unités de courses</h2>
-          <p class="section-sub">
-            Les unités proposées dans les formulaires de produits.
-          </p>
-        </div>
-      </header>
-      <div class="settings-row">
-        <div class="settings-row-copy">
-          <strong>Unités disponibles</strong>
-          <span>Supprimer une unité ne modifie pas les produits existants.</span>
-        </div>
-        <div class="unit-list">
-          {#each data.settings.shoppingUnits as unit (unit)}
-            <span class="unit-chip">
-              {unit}
-              <button
-                class="unit-chip-remove"
-                type="button"
-                aria-label={`Supprimer l’unité ${unit}`}
-                disabled={app.saving}
-                onclick={() => void removeUnit(unit)}
-              >
-                <Trash size={12} strokeWidth={2} aria-hidden="true" />
-              </button>
-            </span>
-          {/each}
-        </div>
-      </div>
-      <form class="field-row unit-add-form" onsubmit={addUnit}>
-        <label class="field">
-          <span>Nouvelle unité</span>
-          <input
-            type="text"
-            maxlength="30"
-            placeholder="Ex. pot, bouteille…"
-            bind:value={newUnit}
-            aria-label="Nouvelle unité"
-          />
-        </label>
-        <button class="btn btn--dark btn--sm" type="submit" disabled={app.saving}>
-          <Plus size={15} strokeWidth={1.75} aria-hidden="true" />Ajouter
-        </button>
-      </form>
-      {#if unitsError}
-        <p class="form-error" role="alert">{unitsError}</p>
-      {/if}
-      <p class="settings-note">
-        Les unités ne servent qu’à choisir le libellé dans les produits. Les produits déjà créés
-        conservent leur unité actuelle même si elle est retirée de la liste.
-      </p>
-    </article>
   </div>
 </section>
 

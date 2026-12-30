@@ -74,7 +74,7 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
   },
   "shopping-settings": {
     title: "Paramètres",
-    subtitle: "Catégories et unités des courses.",
+    subtitle: "Catégories des courses.",
     month: false,
   },
   settings: {

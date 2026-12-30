@@ -6,8 +6,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
     EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, NutritionEntry,
-    RecurrenceInput, ResetInput, SettingsInput, ShoppingState, ShoppingUnitsInput, SupportInput,
-    TransactionInput,
+    RecurrenceInput, ResetInput, SettingsInput, ShoppingState, SupportInput, TransactionInput,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -185,14 +184,6 @@ fn save_budget(input: BudgetInput, db: State<'_, DbState>) -> Result<AppState, S
 #[tauri::command]
 fn save_settings(input: SettingsInput, db: State<'_, DbState>) -> Result<AppState, String> {
     run_mutation(&db, |conn| db::save_settings(conn, input))
-}
-
-#[tauri::command]
-fn save_shopping_units(
-    input: ShoppingUnitsInput,
-    db: State<'_, DbState>,
-) -> Result<AppState, String> {
-    run_mutation(&db, |conn| db::save_shopping_units(conn, input))
 }
 
 #[tauri::command]
@@ -381,7 +372,6 @@ pub fn run() {
             post_due_recurrences,
             save_budget,
             save_settings,
-            save_shopping_units,
             save_goals,
             save_month_goals,
             set_default_account,

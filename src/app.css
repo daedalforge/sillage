@@ -4928,55 +4928,6 @@ svg {
   border-radius: 11px;
 }
 
-.unit-list {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  max-width: 320px;
-}
-
-.unit-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px 5px 4px 10px;
-  color: var(--ink-soft);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.2;
-  background: var(--surface-muted);
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-}
-
-.unit-chip-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 50%;
-}
-
-.unit-chip-remove:hover:not(:disabled) {
-  color: var(--negative);
-  background: var(--negative-soft);
-}
-
-.unit-chip-remove:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.unit-add-form {
-  margin-top: 14px;
-}
-
 .update-banner {
   display: flex;
   align-items: center;

@@ -53,7 +53,7 @@ bancaire et aucune synchronisation ne sont nécessaires.
   mesurent la progression, sans double compte des virements récurrents.
 - **Shopping** : quatre vues — **Courses du mois** (vue d’ensemble, à acheter, bon de
   commande), **Menus** (menus de la semaine et recettes), **Stock** (produits, lots et prix,
-  journal des mouvements) et **Paramètres** (catégories et unités des courses). Les catégories
+  journal des mouvements) et **Paramètres** (catégories des courses). Les catégories
   de produits sont **dynamiques** : elles se créent,
   se renomment, changent de couleur et se suppriment (avec réaffectation ou protection si elles
   sont utilisées). Chaque catégorie porte deux flags : autorisée dans les **recettes** et dans

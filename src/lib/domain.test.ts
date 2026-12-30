@@ -169,7 +169,6 @@ function demoState(): AppState {
       emergencySavingsMonths: 6,
       emergencySavingsRate: 0,
       investmentRate: 0,
-      shoppingUnits: ["kg", "L", "pièce"],
     },
     databasePath: "/tmp/sillage.db",
     backupDirectory: "/tmp/backups",

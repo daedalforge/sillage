@@ -16,7 +16,6 @@ const ACCOUNT_KINDS: [&str; 6] = [
     "other_asset",
 ];
 const ENVELOPE_KINDS: [&str; 5] = ["pea", "av", "cto", "other", "provision"];
-const DEFAULT_SHOPPING_UNITS: [&str; 3] = ["kg", "L", "pièce"];
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS settings (
@@ -1530,7 +1529,6 @@ fn load_settings(conn: &Connection) -> Result<Settings> {
     let investment_rate = get_setting(conn, "investment_rate")?
         .and_then(|value| value.parse::<f64>().ok())
         .unwrap_or(0.0);
-    let shopping_units = load_shopping_units(conn)?;
     Ok(Settings {
         demo,
         profile_name,
@@ -1538,52 +1536,7 @@ fn load_settings(conn: &Connection) -> Result<Settings> {
         emergency_savings_months,
         emergency_savings_rate,
         investment_rate,
-        shopping_units,
     })
-}
-
-fn default_shopping_units() -> Vec<String> {
-    DEFAULT_SHOPPING_UNITS
-        .iter()
-        .map(|unit| unit.to_string())
-        .collect()
-}
-
-fn load_shopping_units(conn: &Connection) -> Result<Vec<String>> {
-    let Some(raw) = get_setting(conn, "shopping_units")? else {
-        return Ok(default_shopping_units());
-    };
-    match serde_json::from_str::<Vec<String>>(&raw) {
-        Ok(units) if !units.is_empty() => Ok(units),
-        _ => Ok(default_shopping_units()),
-    }
-}
-
-fn normalize_shopping_units(units: Vec<String>) -> Result<Vec<String>> {
-    let mut normalized: Vec<String> = Vec::new();
-    for raw in units {
-        let unit = raw.trim();
-        if unit.is_empty() {
-            bail!("Une unité ne peut pas être vide.");
-        }
-        if unit.chars().count() > 30 {
-            bail!("Le nom d’une unité ne doit pas dépasser 30 caractères.");
-        }
-        if normalized
-            .iter()
-            .any(|existing| existing.to_lowercase() == unit.to_lowercase())
-        {
-            bail!("Deux unités portent le même nom.");
-        }
-        normalized.push(unit.to_string());
-    }
-    if normalized.is_empty() {
-        bail!("Conservez au moins une unité.");
-    }
-    if normalized.len() > 50 {
-        bail!("La liste des unités est limitée à 50 entrées.");
-    }
-    Ok(normalized)
 }
 
 struct LegacyShoppingProduct {
@@ -4623,16 +4576,6 @@ pub fn save_settings(conn: &mut Connection, input: SettingsInput) -> Result<()> 
     Ok(())
 }
 
-pub fn save_shopping_units(conn: &mut Connection, input: ShoppingUnitsInput) -> Result<()> {
-    let units = normalize_shopping_units(input.units)?;
-    let payload =
-        serde_json::to_string(&units).context("écriture des unités de courses impossible")?;
-    let tx = conn.transaction()?;
-    set_setting(&tx, "shopping_units", &payload)?;
-    tx.commit()?;
-    Ok(())
-}
-
 pub fn save_goals(conn: &mut Connection, input: GoalsInput) -> Result<()> {
     if input.emergency_savings_months < 0 || input.emergency_savings_months > 120 {
         bail!("Le nombre de mois d’épargne doit être compris entre 0 et 120.");
@@ -5456,41 +5399,6 @@ mod tests {
         assert_eq!(saved.emergency_savings_months, 9);
         assert_eq!(saved.emergency_savings_rate, 12.5);
         assert_eq!(saved.investment_rate, 20.0);
-    }
-
-    #[test]
-    fn shopping_units_are_saved_loaded_and_validated() {
-        let mut conn = seeded_connection();
-        assert_eq!(
-            state_of(&conn).settings.shopping_units,
-            vec!["kg", "L", "pièce"]
-        );
-
-        save_shopping_units(
-            &mut conn,
-            ShoppingUnitsInput {
-                units: vec![" kg ".to_string(), "pot".to_string()],
-            },
-        )
-        .unwrap();
-        assert_eq!(state_of(&conn).settings.shopping_units, vec!["kg", "pot"]);
-
-        assert!(save_shopping_units(&mut conn, ShoppingUnitsInput { units: vec![] }).is_err());
-        assert!(save_shopping_units(
-            &mut conn,
-            ShoppingUnitsInput {
-                units: vec!["kg".to_string(), " KG ".to_string()],
-            },
-        )
-        .is_err());
-        assert!(save_shopping_units(
-            &mut conn,
-            ShoppingUnitsInput {
-                units: vec![" ".to_string()],
-            },
-        )
-        .is_err());
-        assert_eq!(state_of(&conn).settings.shopping_units, vec!["kg", "pot"]);
     }
 
     #[test]
