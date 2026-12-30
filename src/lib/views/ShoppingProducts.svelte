@@ -133,13 +133,6 @@
         </select>
         <ChevronDown class="select-chevron" size={13} strokeWidth={1.75} aria-hidden="true" />
       </label>
-      <button
-        class="btn btn--outline btn--sm"
-        type="button"
-        onclick={() => openModal({ type: "shopping-categories" })}
-      >
-        <Tag size={14} strokeWidth={1.75} aria-hidden="true" />Gérer les catégories
-      </button>
     </div>
 
     {#if filtered.length === 0}

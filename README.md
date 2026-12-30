@@ -52,9 +52,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   d’investissement ; l’application propose une recommandation qui complète d’abord l’épargne de
   précaution, puis l’investissement avec ce qui reste. Les comptes d’épargne disponibles
   mesurent la progression, sans double compte des virements récurrents.
-- **Shopping** : trois vues distinctes — **Courses du mois** (vue d’ensemble, à acheter, bon de
-  commande), **Menus** (menus de la semaine et recettes) et **Stock** (produits, lots et prix,
-  journal des mouvements). Les catégories de produits sont **dynamiques** : elles se créent,
+- **Shopping** : quatre vues — **Courses du mois** (vue d’ensemble, à acheter, bon de
+  commande), **Menus** (menus de la semaine et recettes), **Stock** (produits, lots et prix,
+  journal des mouvements) et **Paramètres** (catégories et unités des courses). Les catégories
+  de produits sont **dynamiques** : elles se créent,
   se renomment, changent de couleur et se suppriment (avec réaffectation ou protection si elles
   sont utilisées). Chaque catégorie porte deux flags : autorisée dans les **recettes** et dans
   les **menus**. Les ingrédients proposés pour une recette et les recettes proposées pour un

@@ -12,6 +12,7 @@
     Settings,
     ShieldCheck,
     ShoppingBasket,
+    SlidersHorizontal,
     Tags,
     TrendingUp,
     Warehouse,
@@ -36,6 +37,7 @@
     shopping: ShoppingBasket,
     "shopping-menus": ChefHat,
     "shopping-stock": Warehouse,
+    "shopping-settings": SlidersHorizontal,
     settings: Settings,
   };
 

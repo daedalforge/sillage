@@ -31,6 +31,7 @@ export type ViewId =
   | "shopping"
   | "shopping-menus"
   | "shopping-stock"
+  | "shopping-settings"
   | "categories"
   | "settings";
 
@@ -503,7 +504,6 @@ export type ModalState =
   | { type: "budget"; month: string }
   | { type: "month-goals"; month: string }
   | { type: "shopping-product"; productId?: number }
-  | { type: "shopping-categories" }
   | { type: "shopping-product-detail"; productId: number }
   | { type: "shopping-lot"; lotId?: number; presetProductId?: number }
   | { type: "shopping-stock"; productId: number; mode: "consume" | "inventory" }

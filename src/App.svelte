@@ -13,7 +13,6 @@
   import MonthGoalsModal from "./lib/components/MonthGoalsModal.svelte";
   import RecurrenceModal from "./lib/components/RecurrenceModal.svelte";
   import ShoppingLotModal from "./lib/components/ShoppingLotModal.svelte";
-  import ShoppingCategoriesModal from "./lib/components/ShoppingCategoriesModal.svelte";
   import ShoppingMealModal from "./lib/components/ShoppingMealModal.svelte";
   import ShoppingOrderExportModal from "./lib/components/ShoppingOrderExportModal.svelte";
   import ShoppingProductDetailModal from "./lib/components/ShoppingProductDetailModal.svelte";
@@ -38,6 +37,7 @@
   import SettingsView from "./lib/views/SettingsView.svelte";
   import ShoppingView from "./lib/views/ShoppingView.svelte";
   import ShoppingMenusView from "./lib/views/ShoppingMenusView.svelte";
+  import ShoppingSettingsView from "./lib/views/ShoppingSettingsView.svelte";
   import ShoppingStockView from "./lib/views/ShoppingStockView.svelte";
 
   onMount(() => {
@@ -102,6 +102,8 @@
           <ShoppingMenusView />
         {:else if app.view === "shopping-stock"}
           <ShoppingStockView />
+        {:else if app.view === "shopping-settings"}
+          <ShoppingSettingsView />
         {:else if app.view === "categories"}
           <CategoriesView />
         {:else if app.view === "settings"}
@@ -141,8 +143,6 @@
     <MonthGoalsModal month={app.modal.month} />
   {:else if app.modal?.type === "shopping-product"}
     <ShoppingProductModal productId={app.modal.productId} />
-  {:else if app.modal?.type === "shopping-categories"}
-    <ShoppingCategoriesModal />
   {:else if app.modal?.type === "shopping-product-detail"}
     <ShoppingProductDetailModal productId={app.modal.productId} />
   {:else if app.modal?.type === "shopping-lot"}

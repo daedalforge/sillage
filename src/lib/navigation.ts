@@ -72,6 +72,11 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     subtitle: "Produits, lots, prix et historique des mouvements.",
     month: false,
   },
+  "shopping-settings": {
+    title: "Paramètres",
+    subtitle: "Catégories et unités des courses.",
+    month: false,
+  },
   settings: {
     title: "Réglages",
     subtitle: "Vos données locales, vos sauvegardes et votre espace.",
@@ -83,6 +88,6 @@ export const NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
   { label: "Piloter", items: ["dashboard", "budgets", "projection"] },
   { label: "Suivre", items: ["operations", "recurrences", "comptes"] },
   { label: "Capital", items: ["patrimoine", "investissements", "credits"] },
-  { label: "Courses", items: ["shopping", "shopping-menus"] },
-  { label: "Organiser", items: ["shopping-stock", "categories", "settings"] },
+  { label: "Courses", items: ["shopping", "shopping-menus", "shopping-stock", "shopping-settings"] },
+  { label: "Organiser", items: ["categories", "settings"] },
 ];
