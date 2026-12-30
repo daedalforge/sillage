@@ -2221,41 +2221,47 @@ dialog::backdrop {
   flex: 0 0 auto;
 }
 
-.global-bottom-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 16px;
+.global-shopping-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
+.global-shopping-bar-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.global-shopping-bar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+
+.global-shopping-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.global-shopping-meter {
+  width: 120px;
 }
 
 .global-bottom-card {
   padding: 18px 22px;
 }
 
-.global-shopping-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-}
-
 .global-shopping-figure {
-  margin-top: 2px;
   font-family: var(--font-display);
   font-size: 24px;
   font-weight: 500;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
-}
-
-.global-shopping-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.global-shopping-btn {
-  justify-content: center;
-  width: 100%;
 }
 
 .action-inbox-badge--warn {
@@ -2538,8 +2544,7 @@ dialog::backdrop {
 }
 
 @media (max-width: 1100px) {
-  .global-focus-grid,
-  .global-bottom-grid {
+  .global-focus-grid {
     grid-template-columns: 1fr;
   }
 }

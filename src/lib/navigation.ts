@@ -14,7 +14,7 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
   home: {
     title: "Tableau de bord",
     subtitle: "L’essentiel de vos finances, menus, stocks et courses en un coup d’œil.",
-    month: true,
+    month: false,
     workspace: "home",
   },
   dashboard: {
