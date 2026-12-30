@@ -842,9 +842,11 @@ describe("shopping calendar and helpers", () => {
     expect(shoppingCategoryLabel("food")).toBe("Alimentation");
     expect(shoppingCategoryLabel("hygiene")).toBe("Hygiène");
     expect(shoppingCategoryLabel("home")).toBe("Maison");
+    expect(shoppingCategoryLabel("chat")).toBe("Chat");
     expect(shoppingCategoryColor("food")).toBe("#5f8c53");
     expect(shoppingCategoryColor("hygiene")).toBe("#4b7c9b");
     expect(shoppingCategoryColor("home")).toBe("#a4713e");
+    expect(shoppingCategoryColor("chat")).toBe("#a25e85");
     expect(recipeKindLabel("plat")).toBe("Plat");
     expect(recipeKindLabel("dessert")).toBe("Dessert");
     expect(storeColor("E.Leclerc")).toBe("#2f5f9f");

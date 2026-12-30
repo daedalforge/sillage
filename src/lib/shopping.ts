@@ -1135,13 +1135,15 @@ export function weekRangeLabel(weekStart: string): string {
 export function shoppingCategoryLabel(category: ShoppingCategory): string {
   if (category === "food") return "Alimentation";
   if (category === "hygiene") return "Hygiène";
-  return "Maison";
+  if (category === "home") return "Maison";
+  return "Chat";
 }
 
 export function shoppingCategoryColor(category: ShoppingCategory): string {
   if (category === "food") return "#5f8c53";
   if (category === "hygiene") return "#4b7c9b";
-  return "#a4713e";
+  if (category === "home") return "#a4713e";
+  return "#a25e85";
 }
 
 export function recipeKindLabel(kind: RecipeKind): string {

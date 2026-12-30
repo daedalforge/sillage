@@ -52,9 +52,10 @@ bancaire et aucune synchronisation ne sont nécessaires.
   d’investissement ; l’application propose une recommandation qui complète d’abord l’épargne de
   précaution, puis l’investissement avec ce qui reste. Les comptes d’épargne disponibles
   mesurent la progression, sans double compte des virements récurrents.
-- **Shopping** : stock des produits du quotidien (alimentation, hygiène, maison), lots par
+- **Shopping** : stock des produits du quotidien (alimentation, hygiène, maison, chat), lots par
   enseigne avec quantité et prix unitaire, valeur du stock et prix moyen. Le besoin d’un
   produit est calculé uniquement à partir des ingrédients des repas prévus dans les menus.
+  Les produits de la catégorie chat ne peuvent pas être utilisés dans les recettes.
   Le statut signale une rupture, un besoin à acheter ou un stock suffisant.
   Le plan du mois déduit le stock des ingrédients des repas prévus pour le mois, retient le
   prix le plus bas connu par enseigne et le compare au budget courses. Les menus

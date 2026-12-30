@@ -122,7 +122,8 @@ financière. Il peut être changé avant le développement.
 
 ### Shopping et menus
 
-- Produits du quotidien en trois familles : alimentation, hygiène et maison.
+- Produits du quotidien en quatre familles : alimentation, hygiène, maison et chat. Les
+  produits de la famille chat ne peuvent pas être utilisés dans les recettes.
 - Lots par enseigne : chaque lot porte une quantité, un prix unitaire et une date d’achat.
   Le stock, la valeur du stock et le prix moyen d’un produit sont calculés à partir des lots.
 - Le besoin d’un produit est calculé à partir des ingrédients des recettes des repas prévus

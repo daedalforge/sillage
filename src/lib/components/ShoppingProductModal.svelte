@@ -245,6 +245,7 @@
           <option value="food">Alimentation</option>
           <option value="hygiene">Hygiène</option>
           <option value="home">Maison</option>
+          <option value="chat">Chat</option>
         </select>
       </label>
       <label class="field">

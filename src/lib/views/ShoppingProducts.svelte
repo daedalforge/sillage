@@ -68,7 +68,7 @@
     <div class="stat">
       <span>Produits suivis</span>
       <strong>{stats.productCount}</strong>
-      <small>3 catégories</small>
+      <small>4 catégories</small>
     </div>
     <div class="stat">
       <span>Valeur du stock</span>
@@ -116,6 +116,7 @@
           <option value="food">Alimentation</option>
           <option value="hygiene">Hygiène</option>
           <option value="home">Maison</option>
+          <option value="chat">Chat</option>
         </select>
         <ChevronDown class="select-chevron" size={13} strokeWidth={1.75} aria-hidden="true" />
       </label>

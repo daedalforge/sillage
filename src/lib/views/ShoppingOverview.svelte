@@ -48,7 +48,7 @@
       .slice(0, 5)
   );
   const categories = $derived(
-    (["food", "hygiene", "home"] as const)
+    (["food", "hygiene", "home", "chat"] as const)
       .map((category) => {
         const products = shopping.products.filter((product) => product.category === category);
         const value = products.reduce((total, product) => total + stockValueOf(shopping, product.id), 0);

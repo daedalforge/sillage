@@ -1688,7 +1688,10 @@ fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if !product_names.insert(name.to_lowercase()) {
             bail!("Deux produits portent le même nom.");
         }
-        if !matches!(product.category.as_str(), "food" | "hygiene" | "home") {
+        if !matches!(
+            product.category.as_str(),
+            "food" | "hygiene" | "home" | "chat"
+        ) {
             bail!("Catégorie de produit inconnue.");
         }
         if product.unit.trim().is_empty() || product.unit_plural.trim().is_empty() {
@@ -4716,6 +4719,13 @@ mod tests {
         let mut non_food_recipe = shopping.clone();
         non_food_recipe.recipes[0].ingredients[0].product_id = 11;
         assert!(save_shopping(&mut conn, non_food_recipe).is_err());
+
+        let mut chat_product = shopping.clone();
+        chat_product.products[10].category = "chat".to_string();
+        save_shopping(&mut conn, chat_product.clone()).unwrap();
+        let mut chat_recipe = chat_product;
+        chat_recipe.recipes[0].ingredients[0].product_id = 11;
+        assert!(save_shopping(&mut conn, chat_recipe).is_err());
 
         let mut duplicate_slot = shopping;
         duplicate_slot.menu_slots.push(MenuSlot {
