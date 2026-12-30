@@ -239,7 +239,7 @@ svg {
   padding: 0 8px;
   font: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   background: transparent;
   border: 0;
   margin-bottom: 28px;

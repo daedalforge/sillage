@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
-    ChevronDown,
     House,
     LogOut,
     Menu,
@@ -36,12 +35,9 @@
   import { dueRecurrenceCount, initials } from "../domain";
   import { emptyShoppingState, getPlanSummary } from "../shopping";
 
-  let isMobileNav = $state(false);
-
   onMount(() => {
     const mql = window.matchMedia(MOBILE_NAV_BREAKPOINT);
     const sync = (matches: boolean): void => {
-      isMobileNav = matches;
       if (!matches && app.mobileMenuOpen) {
         closeMobileMenu();
       }
@@ -77,26 +73,11 @@
   const visibleGroups = $derived(navGroupsForWorkspace(displayedDomainWorkspace));
   const currentViewTitle = $derived(VIEW_META[app.view].title);
 
-  function handleBrandClick(): void {
-    if (isMobileNav) {
-      toggleMobileMenu();
-    } else {
-      navigate("home");
-    }
-  }
 </script>
 
 <aside class={["sidebar", app.sidebarCollapsed && "is-collapsed"]} aria-label="Navigation principale">
   <div class="sidebar-top">
-    <button
-      class="brand"
-      type="button"
-      aria-label={isMobileNav ? "Sillage — Ouvrir le menu de navigation" : "Sillage, revenir au tableau de bord global"}
-      aria-haspopup={isMobileNav ? "dialog" : undefined}
-      aria-expanded={isMobileNav ? app.mobileMenuOpen : undefined}
-      title={isMobileNav ? "Ouvrir le menu Sillage" : "Sillage — Tableau de bord global"}
-      onclick={handleBrandClick}
-    >
+    <div class="brand">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M5.5 22.5c4.3-.7 7.3-3.3 9.4-7.9 1.8-3.9 4.7-6.3 8.6-7.1" />
@@ -107,13 +88,10 @@
       <span class="brand-text">
         <span class="brand-name-row">
           <span class="brand-name">sillage</span>
-          <span class={["brand-chevron", app.mobileMenuOpen && "is-open"]} aria-hidden="true">
-            <ChevronDown size={15} strokeWidth={2} />
-          </span>
         </span>
         <span class="brand-tagline">finances personnelles</span>
       </span>
-    </button>
+    </div>
 
     <button
       class="mobile-menu-trigger"
