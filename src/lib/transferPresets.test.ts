@@ -166,21 +166,24 @@ describe("transferPresets", () => {
     expect(withoutIncomesAndYearly.recommendedTransfer).toBe(60);
   });
 
-  it("ignore les opérations manuelles futures et les récurrences déjà enregistrées ou inactives", () => {
+  it("inclut les opérations déjà prévues à une date future dans le mois et évite les doublons", () => {
     const account = makeAccount({ id: 2, balance: 150 });
     const state = makeState({
       today: "2027-01-06",
       accounts: [account],
       transactions: [
-        // Opération manuelle future : incluse dans account.balance mais doit être ignorée du solde actuel
-        makeTransaction({ id: 10, date: "2027-01-18", amount: 50, kind: "expense", accountId: 2, recurrenceId: null }),
-        // Échéance déjà enregistrée pour la récurrence #1
+        // Opération déjà prévue pour le mois (future) : exclue de accountCurrentBalance, donc incluse dans le pré-calcul
+        makeTransaction({ id: 10, date: "2027-01-18", label: "Achat prévu", amount: 50, kind: "expense", accountId: 2, recurrenceId: null }),
+        // Échéance déjà enregistrée pour la récurrence #1 (passée <= today) : déjà dans le solde actuel
         makeTransaction({ id: 11, date: "2027-01-05", amount: 25, kind: "expense", accountId: 2, recurrenceId: 1 }),
+        // Échéance récurrente déjà saisie à une date future : comptée une seule fois via la transaction
+        makeTransaction({ id: 12, date: "2027-01-20", label: "Loyer", amount: 30, kind: "expense", accountId: 2, recurrenceId: 4 }),
       ],
       recurrences: [
         makeRecurrence({ id: 1, label: "Déjà passée", amount: 25, nextDate: "2027-01-05", active: true }),
         makeRecurrence({ id: 2, label: "À venir", amount: 80, nextDate: "2027-01-12", active: true }),
         makeRecurrence({ id: 3, label: "En pause", amount: 999, nextDate: "2027-01-15", active: false }),
+        makeRecurrence({ id: 4, label: "Loyer", amount: 30, nextDate: "2027-01-20", active: true }),
       ],
     });
 
@@ -190,13 +193,15 @@ describe("transferPresets", () => {
       includeYearly: true,
     });
 
-    // Solde actuel = 150 - (-50 future) = 200
-    expect(forecast.currentBalance).toBe(200);
-    // Seule la récurrence #2 (80 €) est comptée
-    expect(forecast.expensesTotal).toBe(80);
-    expect(forecast.projectedBalance).toBe(120);
+    // Solde actuel = 150 - (-50 future) - (-30 future) = 230
+    expect(forecast.currentBalance).toBe(230);
+    // Sorties = 80 (récurrence #2) + 50 (prévue #10) + 30 (prévue #12, pas doublée avec récurrence #4) = 160
+    expect(forecast.expensesTotal).toBe(160);
+    expect(forecast.projectedBalance).toBe(70);
     expect(forecast.recommendedTransfer).toBe(0);
-    expect(forecast.items.find((i) => i.recurrenceId === 1)?.alreadyPosted).toBe(true);
+    expect(forecast.items.find((i) => i.recurrenceId === 1 && i.source === "recurrence")?.alreadyPosted).toBe(true);
+    expect(forecast.items.find((i) => i.recurrenceId === 4 && i.source === "recurrence")?.alreadyPosted).toBe(true);
+    expect(forecast.items.find((i) => i.transactionId === 10)?.source).toBe("planned");
   });
 
   it("prend en compte les virements récurrents sortants et entrants", () => {

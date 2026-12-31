@@ -1248,7 +1248,7 @@ function transferDestinationAccount(
   return transaction.toAccountId;
 }
 
-function accountTransactionDelta(
+export function accountTransactionDelta(
   state: AppState,
   transaction: Transaction,
   accountId: number

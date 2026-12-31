@@ -1,4 +1,9 @@
-import { accountCurrentBalance, recurrenceDatesInMonth, round2 } from "./domain";
+import {
+  accountCurrentBalance,
+  accountTransactionDelta,
+  recurrenceDatesInMonth,
+  round2,
+} from "./domain";
 import type { Account, AppState, RecurrenceFrequency } from "./types";
 
 export interface TransferPreset {
@@ -16,10 +21,12 @@ export interface TransferPreset {
 
 export interface AutoForecastItem {
   key: string;
-  recurrenceId: number;
+  source: "recurrence" | "planned";
+  recurrenceId: number | null;
+  transactionId: number | null;
   date: string;
   label: string;
-  frequency: RecurrenceFrequency;
+  frequency: RecurrenceFrequency | null;
   kind: "expense" | "income" | "transfer_out" | "transfer_in";
   /** Montant signé sur le compte destination (négatif = sortie, positif = entrée). */
   signedAmount: number;
@@ -187,8 +194,10 @@ export function computeAccountAutoForecast(
     for (const date of dates) {
       const key = `${recurrence.id}:${date}`;
       items.push({
-        key,
+        key: `rec:${key}`,
+        source: "recurrence",
         recurrenceId: recurrence.id,
+        transactionId: null,
         date,
         label: recurrence.label,
         frequency: recurrence.frequency,
@@ -197,6 +206,36 @@ export function computeAccountAutoForecast(
         alreadyPosted: postedKeys.has(key),
       });
     }
+  }
+
+  // Inclure aussi les opérations déjà enregistrées/prévues à une date future dans le mois
+  // (non encore comprises dans `accountCurrentBalance`).
+  for (const tx of state.transactions) {
+    if (!tx.date.startsWith(`${month}-`) || tx.date <= state.today) continue;
+    const delta = round2(accountTransactionDelta(state, tx, account.id));
+    if (Math.abs(delta) < 0.005) continue;
+
+    let kind: AutoForecastItem["kind"];
+    if (tx.kind === "expense") {
+      kind = "expense";
+    } else if (tx.kind === "income") {
+      kind = "income";
+    } else {
+      kind = delta < 0 ? "transfer_out" : "transfer_in";
+    }
+
+    items.push({
+      key: `tx:${tx.id}`,
+      source: "planned",
+      recurrenceId: tx.recurrenceId,
+      transactionId: tx.id,
+      date: tx.date,
+      label: tx.label,
+      frequency: null,
+      kind,
+      signedAmount: delta,
+      alreadyPosted: false,
+    });
   }
 
   items.sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label, "fr"));

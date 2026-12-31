@@ -903,12 +903,12 @@
                       <strong>{formatMoney(autoForecast.currentBalance, 2)}</strong>
                     </div>
                     <div class="transfer-calc-row">
-                      <span>Prélèvements auto. ({autoForecast.expenseCount})</span>
+                      <span>Sorties prévues ({autoForecast.expenseCount})</span>
                       <strong class="is-negative">−{formatMoney(autoForecast.expensesTotal, 2)}</strong>
                     </div>
                     {#if autoForecast.includeIncomes && autoForecast.incomeCount > 0}
                       <div class="transfer-calc-row">
-                        <span>Revenus auto. ({autoForecast.incomeCount})</span>
+                        <span>Entrées prévues ({autoForecast.incomeCount})</span>
                         <strong class="is-positive">+{formatMoney(autoForecast.incomesTotal, 2)}</strong>
                       </div>
                     {/if}
@@ -951,6 +951,8 @@
                               <span>{formatDateShort(item.date)} · {item.label}</span>
                               {#if item.alreadyPosted}
                                 <em>déjà passé</em>
+                              {:else if item.source === "planned"}
+                                <em>prévu</em>
                               {:else if item.frequency === "yearly"}
                                 <em>annuel</em>
                               {/if}
@@ -1012,8 +1014,8 @@
             Un virement vers une provision sort l’argent du compte source et l’ajoute à la
             réserve, sans créer de dépense.
           {:else if activePreset.targetBalance !== null}
-            Seules les récurrences automatiques actives du mois sont comptées (jamais les
-            opérations manuelles). Un virement ne modifie pas votre budget.
+            Inclut les récurrences actives et les opérations déjà prévues pour le mois
+            sélectionné. Un virement ne modifie pas votre budget.
           {:else}
             Un virement n’est pas une dépense : il ne modifie pas votre budget.
           {/if}
@@ -1059,7 +1061,7 @@
         <p class="section-sub">
           Depuis <strong>{source?.name ?? "—"}</strong> avec le pré-réglage
           <strong>{batchPreset.name}</strong> (cible {formatMoney(batchTarget, 2)}).
-          Seules les opérations automatiques actives du mois sont prises en compte.
+          Inclut les récurrences actives et les opérations déjà prévues pour le mois sélectionné.
         </p>
         <div class="table-wrap transfer-batch-table-wrap">
           <table class="ledger transfer-batch-table">
