@@ -405,14 +405,26 @@ export function isMenuCategory(state: ShoppingState, category: string): boolean 
   return shoppingCategoryConfig(state, category)?.usedInMenus ?? false;
 }
 
+/** Compare deux produits par ordre alphabétique français (puis par identifiant). */
+export function compareProductsByName(
+  left: Pick<ShoppingProduct, "id" | "name">,
+  right: Pick<ShoppingProduct, "id" | "name">
+): number {
+  return left.name.localeCompare(right.name, "fr") || left.id - right.id;
+}
+
 /** Produits filterés pour les recettes : catégorie avec usedInRecipes === true. */
 export function recipeProducts(state: ShoppingState): ShoppingProduct[] {
-  return state.products.filter((product) => isRecipeCategory(state, product.category));
+  return state.products
+    .filter((product) => isRecipeCategory(state, product.category))
+    .sort(compareProductsByName);
 }
 
 /** Produits filterés pour les menus : catégorie avec usedInMenus === true. */
 export function menuProducts(state: ShoppingState): ShoppingProduct[] {
-  return state.products.filter((product) => isMenuCategory(state, product.category));
+  return state.products
+    .filter((product) => isMenuCategory(state, product.category))
+    .sort(compareProductsByName);
 }
 
 /** Une recette ne peut être planifiée dans un menu que si tous ses produits sont autorisés. */
@@ -1296,7 +1308,7 @@ export function getPlanRows(state: ShoppingState, month: string): ShoppingPlanRo
       cost: included && unitPrice !== null ? round2(quantity * unitPrice) : 0,
     });
   }
-  return rows;
+  return rows.sort((left, right) => compareProductsByName(left.product, right.product));
 }
 
 export function getPlanSummary(state: ShoppingState, month: string): ShoppingPlanSummary {

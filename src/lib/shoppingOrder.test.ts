@@ -840,7 +840,7 @@ describe("refreshDraftOrder", () => {
 
     const changes = refreshDraftOrder(shopping, order.id);
     expect(changes).toEqual({ added: 1, updated: 1, removed: 1 });
-    expect(order.lines.map((l) => l.productId)).toEqual([1, 3]);
+    expect(order.lines.map((l) => l.productId)).toEqual([3, 1]);
     expect(order.lines.find((l) => l.productId === 1)?.quantity).toBeCloseTo(1);
     expect(order.lines.find((l) => l.productId === 3)?.added).toBe(false);
   });
@@ -910,5 +910,37 @@ describe("refreshDraftOrder", () => {
     expect(changes).toEqual({ added: 0, updated: 1, removed: 0 });
     expect(order.lines).toHaveLength(1);
     expect(order.lines[0].quantity).toBeCloseTo(1.5);
+  });
+
+  it("trie les lignes de commande par ordre alphabétique", () => {
+    const shopping = state({
+      products: [
+        product({ id: 1, name: "Yaourt" }),
+        product({ id: 2, name: "Amandes" }),
+        product({ id: 3, name: "Épinards" }),
+      ],
+      lots: [
+        lot({ id: 1, productId: 1, store: "E.Leclerc", unitPrice: 2 }),
+        lot({ id: 2, productId: 2, store: "E.Leclerc", unitPrice: 3 }),
+        lot({ id: 3, productId: 3, store: "E.Leclerc", unitPrice: 4 }),
+      ],
+      recipes: [recipe(1, 1, 1), recipe(2, 2, 1), recipe(3, 3, 1)],
+      menuSlots: [
+        slot("2026-12-21", 5, 1),
+        slot("2026-12-21", 5, 2, { meal: "dinner" }),
+        slot("2026-12-21", 5, 3, { meal: "breakfast" }),
+      ],
+    });
+    const summary = getWeeklyOrder(shopping, "2026-12-26");
+    expect(summary.rows.map((row) => row.product.name)).toEqual([
+      "Amandes",
+      "Épinards",
+      "Yaourt",
+    ]);
+    expect(summary.groups[0].items.map((row) => row.product.name)).toEqual([
+      "Amandes",
+      "Épinards",
+      "Yaourt",
+    ]);
   });
 });

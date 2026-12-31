@@ -25,6 +25,7 @@ import {
   lotRemainingPortions,
   menuDemand,
   menuPeopleOf,
+  menuProducts,
   menuRecipes,
   menuSlotFor,
   menuSlotStatusLabel,
@@ -1503,5 +1504,57 @@ describe("shopping calendar and helpers", () => {
     expect(reopenMenuSlot(shopping, weekStart, 0, "lunch", { date: "2026-12-31" }).ok).toBe(true);
     expect(doneSlot.recipeVersion).toBeNull();
     expect(doneSlot.frozenCostPerPortion).toBeNull();
+  });
+
+  it("trie les listes de produits alimentaires par ordre alphabétique", () => {
+    const shopping = emptyShoppingState();
+    shopping.products = [
+      product({ id: 1, name: "Yaourt nature" }),
+      product({ id: 2, name: "Épinards" }),
+      product({ id: 3, name: "Amandes" }),
+      product({ id: 4, name: "Bananes" }),
+    ];
+    expect(recipeProducts(shopping).map((item) => item.name)).toEqual([
+      "Amandes",
+      "Bananes",
+      "Épinards",
+      "Yaourt nature",
+    ]);
+    expect(menuProducts(shopping).map((item) => item.name)).toEqual([
+      "Amandes",
+      "Bananes",
+      "Épinards",
+      "Yaourt nature",
+    ]);
+    shopping.recipes = [
+      {
+        id: 1,
+        name: "Bol",
+        kind: "plat",
+        servings: 1,
+        description: "",
+        ingredients: [
+          { productId: 1, quantity: 100, unit: "g" },
+          { productId: 2, quantity: 100, unit: "g" },
+          { productId: 3, quantity: 30, unit: "g" },
+        ],
+      },
+    ];
+    shopping.menuSlots = [
+      {
+        weekStart: "2027-01-04",
+        dayIndex: 0,
+        meal: "lunch",
+        status: "planned",
+        consumedAt: null,
+        portions: 1,
+        items: [{ id: 1, kind: "recipe", recipeId: 1, plannedPortions: 1 }],
+      },
+    ];
+    expect(getPlanRows(shopping, "2027-01").map((row) => row.product.name)).toEqual([
+      "Amandes",
+      "Épinards",
+      "Yaourt nature",
+    ]);
   });
 });

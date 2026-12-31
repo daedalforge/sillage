@@ -2,6 +2,7 @@ import { addDaysIso, round2 } from "./domain";
 import { convertQuantity, isDiscretePackUnit } from "./units";
 import {
   baseUnitOf,
+  compareProductsByName,
   plannedMenuDemand,
   pluralizeUnitName,
   receivePurchaseOrder,
@@ -197,8 +198,11 @@ function summarizeOrder(
   rows: WeeklyOrderRow[],
   discounts: Map<string, number> = new Map()
 ): WeeklyOrderSummary {
+  const sortedRows = rows
+    .slice()
+    .sort((left, right) => compareProductsByName(left.product, right.product));
   const byStore = new Map<string, WeeklyOrderRow[]>();
-  for (const row of rows) {
+  for (const row of sortedRows) {
     const key = row.store ?? UNASSIGNED_STORE;
     const items = byStore.get(key) ?? [];
     items.push(row);
@@ -230,7 +234,7 @@ function summarizeOrder(
   return {
     startDate,
     endDate,
-    rows,
+    rows: sortedRows,
     groups: orderedGroups,
     total: round2(orderedGroups.reduce((sum, group) => sum + group.total, 0)),
     itemCount: rows.length,

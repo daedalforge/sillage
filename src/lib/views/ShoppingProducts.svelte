@@ -14,6 +14,7 @@
     averageUnitPrice,
     basePriceLabel,
     baseUnitOf,
+    compareProductsByName,
     coverageLabel,
     formatQuantity,
     pluralUnit,
@@ -37,21 +38,23 @@
   const stats = $derived(shoppingStats(shopping, month));
   const filtered = $derived.by(() => {
     const query = normalizeText(search);
-    return shopping.products.filter((product) => {
-      const status = statusOf(shopping, product, month);
-      const matchesQuery =
-        !query ||
-        normalizeText(product.name).includes(query) ||
-        normalizeText(product.description ?? "").includes(query) ||
-        normalizeText(shoppingCategoryLabel(shopping, product.category)).includes(query);
-      const matchesCategory = categoryFilter === "all" || product.category === categoryFilter;
-      const matchesStatus =
-        statusFilter === "all" ||
-        (statusFilter === "missing" && status.key === "missing") ||
-        (statusFilter === "rupture" && status.key === "rupture") ||
-        (statusFilter === "ok" && status.key === "ok");
-      return matchesQuery && matchesCategory && matchesStatus;
-    });
+    return shopping.products
+      .filter((product) => {
+        const status = statusOf(shopping, product, month);
+        const matchesQuery =
+          !query ||
+          normalizeText(product.name).includes(query) ||
+          normalizeText(product.description ?? "").includes(query) ||
+          normalizeText(shoppingCategoryLabel(shopping, product.category)).includes(query);
+        const matchesCategory = categoryFilter === "all" || product.category === categoryFilter;
+        const matchesStatus =
+          statusFilter === "all" ||
+          (statusFilter === "missing" && status.key === "missing") ||
+          (statusFilter === "rupture" && status.key === "rupture") ||
+          (statusFilter === "ok" && status.key === "ok");
+        return matchesQuery && matchesCategory && matchesStatus;
+      })
+      .sort(compareProductsByName);
   });
   const filtersActive = $derived(
     Boolean(search.trim()) || categoryFilter !== "all" || statusFilter !== "all"

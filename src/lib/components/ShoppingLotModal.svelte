@@ -4,6 +4,7 @@
   import { formatAmountInput, formatMoney, parseAmount } from "../domain";
   import {
     baseUnitOf,
+    compareProductsByName,
     isRecipeCategory,
     lotBaseQuantity,
     lotBaseUnit,
@@ -37,7 +38,8 @@
   const shopping = $derived(data.shopping);
   const lot = $derived(lotId ? shopping.lots.find((item) => item.id === lotId) : undefined);
   const editing = $derived(Boolean(lot));
-  const defaultProduct = $derived(lot?.productId ?? presetProductId ?? shopping.products[0]?.id ?? 0);
+  const products = $derived(shopping.products.slice().sort(compareProductsByName));
+  const defaultProduct = $derived(lot?.productId ?? presetProductId ?? products[0]?.id ?? 0);
 
   function roundInputPrice(value: number): number {
     return Math.round(value * 1e6) / 1e6;
@@ -184,8 +186,8 @@
 
   $effect(() => {
     if (editing) return;
-    if (!productId && shopping.products.length > 0) {
-      productId = shopping.products[0].id;
+    if (!productId && products.length > 0) {
+      productId = products[0].id;
       applyProductDefaults();
       return;
     }
@@ -329,7 +331,7 @@
       </button>
     </header>
 
-    {#if shopping.products.length === 0}
+    {#if products.length === 0}
       <div class="empty-state">
         <span class="empty-icon"><Package size={17} strokeWidth={1.75} aria-hidden="true" /></span>
         <strong>Aucun produit pour l’instant</strong>
@@ -342,7 +344,7 @@
       <label class="field">
         <span>Produit</span>
         <select bind:value={productId} disabled={editing} onchange={applyProductDefaults}>
-          {#each shopping.products as item (item.id)}
+          {#each products as item (item.id)}
             <option value={item.id}>{item.name}</option>
           {/each}
         </select>
