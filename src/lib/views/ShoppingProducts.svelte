@@ -15,9 +15,7 @@
     basePriceLabel,
     baseUnitOf,
     coverageLabel,
-    formatNeed,
     formatQuantity,
-    needOf,
     pluralUnit,
     shoppingCategoryColor,
     shoppingCategoryLabel,
@@ -163,8 +161,6 @@
               <th scope="col" class="num">Stock</th>
               <th scope="col" class="num">Couverture</th>
               <th scope="col" class="num">Prix moyen</th>
-              <th scope="col" class="num">Besoin par mois</th>
-              <th scope="col" class="num">Besoin</th>
               <th scope="col">Statut</th>
               <th scope="col"><span class="sr-only">Action</span></th>
             </tr>
@@ -175,7 +171,6 @@
               {const average = $derived(averageUnitPrice(shopping, product.id))}
               {const baseUnit = $derived(baseUnitOf(shopping, product.id))}
               {const status = $derived(statusOf(shopping, product, month))}
-              {const need = $derived(needOf(shopping, product, month))}
               {const lots = $derived(shopping.lots.filter((lot) => lot.productId === product.id).length)}
               {const color = $derived(shoppingCategoryColor(shopping, product.category))}
               <tr>
@@ -222,19 +217,6 @@
                       {basePriceLabel(average, baseUnit)}
                     </span>
                   {/if}
-                </td>
-                <td class="num">
-                  {#if average === null || need <= 0}
-                    <span class="shop-cell-muted">—</span>
-                  {:else}
-                    <span class="shop-unit-price">{formatMoney(average * need, 2)}</span>
-                  {/if}
-                </td>
-                <td class="num">
-                  <div class="shop-stock">
-                    <strong>{need > 0 ? formatNeed(need) : "—"}</strong>
-                    <span>{need > 0 ? pluralUnit(baseUnit, need) : ""}</span>
-                  </div>
                 </td>
                 <td>
                   <span class={`shop-pill shop-pill--${status.key}`}>{status.label}</span>

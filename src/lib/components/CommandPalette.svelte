@@ -51,12 +51,18 @@
     return parseQuickTransaction(query, data.categories);
   });
 
-  const allViews: Array<{ id: ViewId; title: string; subtitle: string }> = (
+  const allViews: Array<{ id: ViewId; title: string; subtitle: string; module: string }> = (
     Object.keys(VIEW_META) as ViewId[]
   ).map((id) => ({
     id,
     title: VIEW_META[id].title,
     subtitle: VIEW_META[id].subtitle,
+    module:
+      VIEW_META[id].workspace === "shopping"
+        ? "nutrition courses"
+        : VIEW_META[id].workspace === "finance"
+          ? "finances"
+          : "",
   }));
 
   const needle = $derived(normalizeText(query.trim()));
@@ -64,8 +70,10 @@
   const matchingViews = $derived.by(() => {
     if (!needle) return allViews.slice(0, 6);
     return allViews
-      .filter((view) => normalizeText(`${view.title} ${view.subtitle} ${view.id}`).includes(needle))
-      .slice(0, 6);
+      .filter((view) =>
+        normalizeText(`${view.title} ${view.subtitle} ${view.module} ${view.id}`).includes(needle)
+      )
+      .slice(0, 8);
   });
 
   const matchingTransactions = $derived.by(() => {

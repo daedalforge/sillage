@@ -103,7 +103,7 @@
       <button class="btn btn--primary" type="button" aria-haspopup="dialog" onclick={() => openModal({ type: "shopping-lot" })}>
         <Plus size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter un lot</span>
       </button>
-    {:else if app.view !== "home" && app.view !== "shopping" && app.view !== "shopping-menus" && app.view !== "shopping-settings" && app.view !== "finance-settings" && app.view !== "settings"}
+    {:else if app.view !== "home" && app.view !== "shopping" && app.view !== "shopping-menus" && app.view !== "shopping-recipes" && app.view !== "shopping-order" && app.view !== "shopping-settings" && app.view !== "finance-settings" && app.view !== "settings"}
       <button class="btn btn--primary" type="button" aria-haspopup="dialog" title="Ajouter une opération (N)" onclick={() => openModal({ type: "transaction" })}>
         <Plus size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter une opération</span>
       </button>

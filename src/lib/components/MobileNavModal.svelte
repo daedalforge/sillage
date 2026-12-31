@@ -6,16 +6,12 @@
     LogOut,
     Moon,
     Search,
-    ShoppingBasket,
     Sun,
-    Wallet,
     X,
   } from "@lucide/svelte";
   import {
-    navGroupsForWorkspace,
+    NAV_MODULES,
     VIEW_META,
-    workspaceOf,
-    type DomainWorkspaceId,
   } from "../navigation";
   import { NAV_ICONS } from "../navIcons";
   import {
@@ -29,16 +25,8 @@
   import { dueRecurrenceCount, initials } from "../domain";
   import { emptyShoppingState, getPlanSummary } from "../shopping";
 
-  const initialWorkspace: DomainWorkspaceId =
-    workspaceOf(app.view) === "shopping"
-      ? "shopping"
-      : workspaceOf(app.view) === "finance"
-        ? "finance"
-        : app.lastDomainWorkspace;
-  let selectedWorkspace = $state<DomainWorkspaceId>(initialWorkspace);
   let dialog: HTMLDialogElement;
 
-  const visibleGroups = $derived(navGroupsForWorkspace(selectedWorkspace));
   const profileName = $derived(
     app.data?.settings.profileName || app.user?.displayName || "Mon espace"
   );
@@ -127,72 +115,46 @@
       </button>
     </div>
 
-    <div class="mobile-nav-workspace" role="tablist" aria-label="Choisir un espace">
-      <button
-        class={["mobile-nav-workspace-btn", selectedWorkspace === "finance" && "is-active"]}
-        type="button"
-        role="tab"
-        aria-selected={selectedWorkspace === "finance"}
-        onclick={() => (selectedWorkspace = "finance")}
-      >
-        <Wallet size={15} strokeWidth={1.8} aria-hidden="true" />
-        <span>Finances</span>
-        {#if dueCount > 0}
-          <span class="mobile-nav-workspace-badge" aria-label={`${dueCount} échéances`}>
-            {dueCount}
-          </span>
-        {/if}
-      </button>
-      <button
-        class={["mobile-nav-workspace-btn", selectedWorkspace === "shopping" && "is-active"]}
-        type="button"
-        role="tab"
-        aria-selected={selectedWorkspace === "shopping"}
-        onclick={() => (selectedWorkspace = "shopping")}
-      >
-        <ShoppingBasket size={15} strokeWidth={1.8} aria-hidden="true" />
-        <span>Courses</span>
-        {#if shoppingCount > 0}
-          <span class="mobile-nav-workspace-badge mobile-nav-workspace-badge--soft" aria-label={`${shoppingCount} articles`}>
-            {shoppingCount}
-          </span>
-        {/if}
-      </button>
-    </div>
-
-    <nav class="mobile-nav-list" aria-label="Sous-menus">
-      {#each visibleGroups as group}
-        <div class="mobile-nav-group">
-          <p class="mobile-nav-group-label">{group.label}</p>
-          <div class="mobile-nav-group-items">
-            {#each group.items as item}
-              {const Icon = $derived(NAV_ICONS[item])}
-              {const isActive = $derived(app.view === item)}
-              <button
-                class={["mobile-nav-item", isActive && "is-active"]}
-                type="button"
-                aria-current={isActive ? "page" : undefined}
-                onclick={() => navigate(item)}
-              >
-                <span class="mobile-nav-item-icon">
-                  <Icon size={18} strokeWidth={isActive ? 1.95 : 1.7} aria-hidden="true" />
-                </span>
-                <span class="mobile-nav-item-copy">
-                  <span class="mobile-nav-item-label">{VIEW_META[item].title}</span>
-                  <span class="mobile-nav-item-desc">{VIEW_META[item].subtitle}</span>
-                </span>
-                {#if item === "recurrences" && dueCount > 0}
-                  <span class="mobile-nav-count" aria-label={`${dueCount} échéances`}>{dueCount}</span>
-                {:else if item === "shopping" && shoppingCount > 0}
-                  <span class="mobile-nav-count mobile-nav-count--soft" aria-label={`${shoppingCount} articles`}>{shoppingCount}</span>
-                {:else if isActive}
-                  <span class="mobile-nav-active-check" aria-hidden="true">
-                    <Check size={15} strokeWidth={2.2} />
-                  </span>
-                {/if}
-              </button>
-            {/each}
-          </div>
+    <nav class="mobile-nav-list" aria-label="Modules">
+      {#each NAV_MODULES as module (module.id)}
+        <div class="mobile-nav-module">
+          <p class="mobile-nav-module-label">{module.label}</p>
+          {#each module.groups as group (group.label)}
+            <div class="mobile-nav-group">
+              {#if module.groups.length > 1}
+                <p class="mobile-nav-group-label">{group.label}</p>
+              {/if}
+              <div class="mobile-nav-group-items">
+                {#each group.items as item (item)}
+                  {const Icon = $derived(NAV_ICONS[item])}
+                  {const isActive = $derived(app.view === item)}
+                  <button
+                    class={["mobile-nav-item", isActive && "is-active"]}
+                    type="button"
+                    aria-current={isActive ? "page" : undefined}
+                    onclick={() => navigate(item)}
+                  >
+                    <span class="mobile-nav-item-icon">
+                      <Icon size={18} strokeWidth={isActive ? 1.95 : 1.7} aria-hidden="true" />
+                    </span>
+                    <span class="mobile-nav-item-copy">
+                      <span class="mobile-nav-item-label">{VIEW_META[item].title}</span>
+                      <span class="mobile-nav-item-desc">{VIEW_META[item].subtitle}</span>
+                    </span>
+                    {#if item === "recurrences" && dueCount > 0}
+                      <span class="mobile-nav-count" aria-label={`${dueCount} échéances`}>{dueCount}</span>
+                    {:else if item === "shopping" && shoppingCount > 0}
+                      <span class="mobile-nav-count mobile-nav-count--soft" aria-label={`${shoppingCount} articles`}>{shoppingCount}</span>
+                    {:else if isActive}
+                      <span class="mobile-nav-active-check" aria-hidden="true">
+                        <Check size={15} strokeWidth={2.2} />
+                      </span>
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/each}
         </div>
       {/each}
     </nav>

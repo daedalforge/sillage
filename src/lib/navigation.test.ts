@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   FINANCE_NAV_GROUPS,
+  NAV_MODULES,
   SHOPPING_NAV_GROUPS,
   WORKSPACE_HOME_VIEW,
   workspaceOf,
@@ -20,10 +21,12 @@ describe("workspaceOf", () => {
     expect(workspaceOf("finance-settings")).toBe("finance");
   });
 
-  it("returns shopping for shopping views", () => {
+  it("returns shopping for all nutrition views", () => {
     expect(workspaceOf("shopping")).toBe("shopping");
     expect(workspaceOf("shopping-menus")).toBe("shopping");
+    expect(workspaceOf("shopping-recipes")).toBe("shopping");
     expect(workspaceOf("shopping-stock")).toBe("shopping");
+    expect(workspaceOf("shopping-order")).toBe("shopping");
     expect(workspaceOf("shopping-settings")).toBe("shopping");
   });
 
@@ -50,15 +53,29 @@ describe("navGroupsForWorkspace", () => {
     expect(items).not.toContain("settings");
   });
 
-  it("returns SHOPPING_NAV_GROUPS for shopping", () => {
+  it("returns a single Nutrition group with all 6 entries for shopping", () => {
     const groups = navGroupsForWorkspace("shopping");
     expect(groups).toBe(SHOPPING_NAV_GROUPS);
-    expect(groups).toHaveLength(2);
-    expect(groups[0].label).toBe("Planifier & acheter");
+    expect(groups).toHaveLength(1);
+    expect(groups[0].label).toBe("Nutrition");
+    expect(groups[0].items).toEqual([
+      "shopping-menus",
+      "shopping-recipes",
+      "shopping-stock",
+      "shopping",
+      "shopping-order",
+      "shopping-settings",
+    ]);
   });
 
   it("returns empty groups for global home and settings workspaces", () => {
     expect(navGroupsForWorkspace("home")).toEqual([]);
     expect(navGroupsForWorkspace("settings")).toEqual([]);
+  });
+});
+
+describe("NAV_MODULES", () => {
+  it("exposes Finances and Nutrition modules directly", () => {
+    expect(NAV_MODULES.map((m) => m.label)).toEqual(["Finances", "Nutrition"]);
   });
 });

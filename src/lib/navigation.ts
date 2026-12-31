@@ -13,7 +13,7 @@ export interface ViewMeta {
 export const VIEW_META: Record<ViewId, ViewMeta> = {
   home: {
     title: "Tableau de bord",
-    subtitle: "L’essentiel de vos finances, menus, stocks et courses en un coup d’œil.",
+    subtitle: "L’essentiel de vos finances et de votre nutrition en un coup d’œil.",
     month: false,
     workspace: "home",
   },
@@ -78,15 +78,21 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     workspace: "finance",
   },
   shopping: {
-    title: "Courses du mois",
-    subtitle: "Le plan d’achat et le bon de commande relié à votre budget.",
+    title: "Courses",
+    subtitle: "Le plan d’achat relié à votre budget.",
     month: true,
     workspace: "shopping",
   },
   "shopping-menus": {
     title: "Menus",
-    subtitle: "Planifiez vos repas et gérez vos recettes.",
+    subtitle: "Planifiez vos repas de la semaine.",
     month: true,
+    workspace: "shopping",
+  },
+  "shopping-recipes": {
+    title: "Recettes",
+    subtitle: "Gérez vos recettes et ingrédients.",
+    month: false,
     workspace: "shopping",
   },
   "shopping-stock": {
@@ -95,9 +101,15 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     month: false,
     workspace: "shopping",
   },
+  "shopping-order": {
+    title: "Bon de commande",
+    subtitle: "Préparez et validez vos bons de commande par enseigne.",
+    month: false,
+    workspace: "shopping",
+  },
   "shopping-settings": {
-    title: "Paramètres courses",
-    subtitle: "Catégories et réglages des courses.",
+    title: "Réglages nutrition",
+    subtitle: "Catégories, compte par défaut et objectifs nutritionnels.",
     month: false,
     workspace: "shopping",
   },
@@ -123,15 +135,29 @@ export const FINANCE_NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
 ];
 
 export const SHOPPING_NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
-  { label: "Planifier & acheter", items: ["shopping", "shopping-menus", "shopping-stock"] },
-  { label: "Organiser", items: ["shopping-settings"] },
+  {
+    label: "Nutrition",
+    items: [
+      "shopping-menus",
+      "shopping-recipes",
+      "shopping-stock",
+      "shopping",
+      "shopping-order",
+      "shopping-settings",
+    ],
+  },
 ];
 
 export const NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
   { label: "Accueil", items: ["home"] },
   ...FINANCE_NAV_GROUPS,
-  { label: "Courses", items: ["shopping", "shopping-menus", "shopping-stock", "shopping-settings"] },
+  ...SHOPPING_NAV_GROUPS,
   { label: "Application", items: ["settings"] },
+];
+
+export const NAV_MODULES: Array<{ id: DomainWorkspaceId; label: string; groups: Array<{ label: string; items: ViewId[] }> }> = [
+  { id: "finance", label: "Finances", groups: FINANCE_NAV_GROUPS },
+  { id: "shopping", label: "Nutrition", groups: SHOPPING_NAV_GROUPS },
 ];
 
 export const MOBILE_NAV_BREAKPOINT = "(max-width: 940px)";

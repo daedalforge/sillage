@@ -75,7 +75,7 @@
     class={["mobile-bottom-nav__item", !app.paletteOpen && activeWorkspace === "shopping" && "is-active"]}
     type="button"
     aria-current={!app.paletteOpen && activeWorkspace === "shopping" ? "page" : undefined}
-    aria-label={shoppingCount > 0 ? `Courses, ${shoppingCount} produits à acheter` : "Courses"}
+    aria-label={shoppingCount > 0 ? `Nutrition, ${shoppingCount} produits à acheter` : "Nutrition"}
     onclick={() => switchWorkspace("shopping")}
   >
     <span class="mobile-bottom-nav__icon">
@@ -90,7 +90,7 @@
         </span>
       {/if}
     </span>
-    <span class="mobile-bottom-nav__label">Courses</span>
+    <span class="mobile-bottom-nav__label">Nutrition</span>
   </button>
 
   <button

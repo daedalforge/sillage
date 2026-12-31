@@ -43,6 +43,8 @@
   import FinanceSettingsView from "./lib/views/FinanceSettingsView.svelte";
   import ShoppingView from "./lib/views/ShoppingView.svelte";
   import ShoppingMenusView from "./lib/views/ShoppingMenusView.svelte";
+  import ShoppingOrderView from "./lib/views/ShoppingOrderView.svelte";
+  import ShoppingRecipesView from "./lib/views/ShoppingRecipesView.svelte";
   import ShoppingSettingsView from "./lib/views/ShoppingSettingsView.svelte";
   import ShoppingStockView from "./lib/views/ShoppingStockView.svelte";
 
@@ -145,8 +147,12 @@
           <ShoppingView />
         {:else if app.view === "shopping-menus"}
           <ShoppingMenusView />
+        {:else if app.view === "shopping-recipes"}
+          <ShoppingRecipesView />
         {:else if app.view === "shopping-stock"}
           <ShoppingStockView />
+        {:else if app.view === "shopping-order"}
+          <ShoppingOrderView />
         {:else if app.view === "shopping-settings"}
           <ShoppingSettingsView />
         {:else if app.view === "categories"}

@@ -10,15 +10,12 @@
     Search,
     Settings,
     ShieldCheck,
-    ShoppingBasket,
     Sun,
-    Wallet,
   } from "@lucide/svelte";
   import {
     MOBILE_NAV_BREAKPOINT,
-    navGroupsForWorkspace,
+    NAV_MODULES,
     VIEW_META,
-    workspaceOf,
   } from "../navigation";
   import { NAV_ICONS } from "../navIcons";
   import {
@@ -27,7 +24,6 @@
     navigate,
     openPalette,
     startLogout,
-    switchWorkspace,
     toggleMobileMenu,
     toggleSidebar,
     toggleTheme,
@@ -62,15 +58,6 @@
     return getPlanSummary(shopping, app.month || app.data.currentMonth).rows.length;
   });
   const invitesCount = $derived(app.space?.incomingInvites.length ?? 0);
-  const activeWorkspace = $derived(workspaceOf(app.view));
-  const displayedDomainWorkspace = $derived(
-    activeWorkspace === "shopping"
-      ? "shopping"
-      : activeWorkspace === "finance"
-        ? "finance"
-        : app.lastDomainWorkspace
-  );
-  const visibleGroups = $derived(navGroupsForWorkspace(displayedDomainWorkspace));
   const currentViewTitle = $derived(VIEW_META[app.view].title);
 
 </script>
@@ -124,66 +111,42 @@
     class={["sidebar-home-btn", app.view === "home" && "is-active"]}
     type="button"
     aria-current={app.view === "home" ? "page" : undefined}
-    title="Tableau de bord global (Finances & Courses)"
+    title="Tableau de bord global (Finances & Nutrition)"
     onclick={() => navigate("home")}
   >
     <House size={16} strokeWidth={1.8} aria-hidden="true" />
     <span class="sidebar-home-label">Tableau de bord</span>
   </button>
 
-  <div class="workspace-switcher" role="tablist" aria-label="Changer d’espace">
-    <button
-      class={["workspace-tab", activeWorkspace === "finance" && "is-active"]}
-      type="button"
-      role="tab"
-      aria-selected={activeWorkspace === "finance"}
-      title="Espace Finances"
-      onclick={() => switchWorkspace("finance")}
-    >
-      <Wallet size={15} strokeWidth={1.75} aria-hidden="true" />
-      <span class="workspace-tab-label">Finances</span>
-      {#if dueCount > 0}
-        <span class="workspace-badge" aria-label={`${dueCount} échéances à enregistrer`}>{dueCount}</span>
-      {/if}
-    </button>
-    <button
-      class={["workspace-tab", activeWorkspace === "shopping" && "is-active"]}
-      type="button"
-      role="tab"
-      aria-selected={activeWorkspace === "shopping"}
-      title="Espace Courses"
-      onclick={() => switchWorkspace("shopping")}
-    >
-      <ShoppingBasket size={15} strokeWidth={1.75} aria-hidden="true" />
-      <span class="workspace-tab-label">Courses</span>
-      {#if shoppingCount > 0}
-        <span class="workspace-badge workspace-badge--soft" aria-label={`${shoppingCount} produits à acheter`}>{shoppingCount}</span>
-      {/if}
-    </button>
-  </div>
-
-  <nav class="nav" aria-label="Vues">
-    {#each visibleGroups as group}
-      <div class="nav-group">
-        <p class="nav-group-label">{group.label}</p>
-        {#each group.items as item}
-          {const Icon = $derived(NAV_ICONS[item])}
-          <button
-            class={["nav-item", app.view === item && "is-active"]}
-            type="button"
-            aria-current={app.view === item ? "page" : undefined}
-            title={VIEW_META[item].title}
-            onclick={() => navigate(item)}
-          >
-            <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
-            <span class="nav-item-label">{VIEW_META[item].title}</span>
-            {#if item === "recurrences" && dueCount > 0}
-              <span class="nav-count" aria-label={`${dueCount} échéances à enregistrer`}>{dueCount}</span>
+  <nav class="nav" aria-label="Modules">
+    {#each NAV_MODULES as module (module.id)}
+      <div class="nav-module">
+        <p class="nav-module-label">{module.label}</p>
+        {#each module.groups as group (group.label)}
+          <div class="nav-group">
+            {#if module.groups.length > 1}
+              <p class="nav-group-label">{group.label}</p>
             {/if}
-            {#if item === "shopping" && shoppingCount > 0}
-              <span class="nav-count nav-count--soft" aria-label={`${shoppingCount} articles à acheter`}>{shoppingCount}</span>
-            {/if}
-          </button>
+            {#each group.items as item (item)}
+              {const Icon = $derived(NAV_ICONS[item])}
+              <button
+                class={["nav-item", app.view === item && "is-active"]}
+                type="button"
+                aria-current={app.view === item ? "page" : undefined}
+                title={VIEW_META[item].title}
+                onclick={() => navigate(item)}
+              >
+                <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
+                <span class="nav-item-label">{VIEW_META[item].title}</span>
+                {#if item === "recurrences" && dueCount > 0}
+                  <span class="nav-count" aria-label={`${dueCount} échéances à enregistrer`}>{dueCount}</span>
+                {/if}
+                {#if item === "shopping" && shoppingCount > 0}
+                  <span class="nav-count nav-count--soft" aria-label={`${shoppingCount} articles à acheter`}>{shoppingCount}</span>
+                {/if}
+              </button>
+            {/each}
+          </div>
         {/each}
       </div>
     {/each}

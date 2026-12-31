@@ -2,16 +2,14 @@
   import { untrack } from "svelte";
   import { app, navigate } from "../store.svelte";
   import { emptyShoppingState, weekStartOf } from "../shopping";
-  import ShoppingOrder from "./ShoppingOrder.svelte";
   import ShoppingOverview from "./ShoppingOverview.svelte";
   import ShoppingPlan from "./ShoppingPlan.svelte";
 
-  type ShoppingTab = "overview" | "plan" | "order";
+  type ShoppingTab = "overview" | "plan";
 
   const tabs: Array<{ id: ShoppingTab; label: string }> = [
     { id: "overview", label: "Vue d’ensemble" },
     { id: "plan", label: "À acheter" },
-    { id: "order", label: "Bon de commande" },
   ];
 
   const data = $derived(app.data!);
@@ -84,16 +82,5 @@
     hidden={tab !== "plan"}
   >
     <ShoppingPlan {shopping} {month} />
-  </div>
-
-  <div
-    class="shop-panel"
-    id="shopping-panel-order"
-    role="tabpanel"
-    aria-labelledby="shopping-tab-order"
-    tabindex="0"
-    hidden={tab !== "order"}
-  >
-    <ShoppingOrder {shopping} today={data.today} />
   </div>
 </section>
