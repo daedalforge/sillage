@@ -158,95 +158,99 @@
   }
 </script>
 
-<article class="panel global-bottom-card nutrition-bars-card" aria-label="Suivi nutritionnel du jour">
-  <div class="nutrition-bars-head">
-    <div class="nutrition-bars-title">
-      <span class="eyebrow">
-        Nutrition du jour
-        {#if showPerson && personName}
-          · {personName}
-        {/if}
-      </span>
-      {#if missingFoods.length > 0}
-        <span class="nutrition-approx-badge" title={missingTooltip} aria-label={missingTooltip}>
-          ~ {missingFoods.length} incomplet{missingFoods.length > 1 ? "s" : ""}
+<article class="panel global-focus-card nutrition-bars-card" aria-label="Suivi nutritionnel du jour">
+  <div class="global-focus-body">
+    <div class="nutrition-bars-head">
+      <div class="nutrition-bars-title">
+        <span class="eyebrow">
+          Nutrition du jour
+          {#if showPerson && personName}
+            · {personName}
+          {/if}
         </span>
-      {/if}
-    </div>
-    <button class="text-link" type="button" onclick={onOpenMenus}>
-      Menus <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
-    </button>
-  </div>
-
-  {#if !hasAnyGoal}
-    <div class="nutrition-bars-empty">
-      <p class="global-focus-meta">
-        Définissez vos objectifs journaliers (calories, protéines, lipides, glucides, fibres) pour suivre votre progression.
-      </p>
-      <button class="btn btn--outline btn--sm" type="button" onclick={onOpenSettings}>
-        <Settings2 size={14} strokeWidth={1.8} aria-hidden="true" />
-        Définir mes objectifs
+        {#if missingFoods.length > 0}
+          <span class="nutrition-approx-badge" title={missingTooltip} aria-label={missingTooltip}>
+            ~ {missingFoods.length} incomplet{missingFoods.length > 1 ? "s" : ""}
+          </span>
+        {/if}
+      </div>
+      <button class="text-link" type="button" onclick={onOpenMenus}>
+        Menus <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
       </button>
     </div>
-  {:else}
-    <div class="glance-list nutrition-glance-list">
-      {#each allMetrics as metric (metric.key)}
-        <button
-          type="button"
-          class={[
-            "glance-row glance-row--interactive nutrition-bar-row",
-            `is-${metric.key}`,
-            metric.tone !== "normal" && `is-tone-${metric.tone}`,
-          ]}
-          onclick={onOpenMenus}
-        >
-          <div class="glance-row-head">
-            <span class="category-inline">
-              <i class="cat-dot nutrition-dot" aria-hidden="true"></i>
-              {metric.label}
-            </span>
-            <span class="glance-value nutrition-value">
-              {#if metric.target !== null}
-                <span class="nutrition-consumed">{formatNumber(metric.consumed, metric.decimals)}</span>
-                {#if hasDistinctPlanned(metric)}
-                  <span class={["nutrition-planned", (metric.plannedPct !== null && metric.plannedPct > 115) && "is-over", (metric.plannedPct !== null && metric.plannedPct > 100 && metric.plannedPct <= 115) && "is-warn"]} title="Total prévu pour la journée">
-                    ({formatNumber(metric.planned, metric.decimals)} prévu)
-                  </span>
-                {/if}
-                <span class="nutrition-target">/ {formatNumber(metric.target, metric.decimals)} {metric.unit}</span>
-                <span class={["nutrition-pct", metric.tone !== "normal" && `is-${metric.tone}`]}>
-                  · {metric.consumedPct ?? 0} %
-                </span>
-              {:else}
-                Non défini
-              {/if}
-            </span>
-          </div>
-          <div
-            class={["meter meter--thin nutrition-meter", metric.target === null && "is-unset"]}
-            role="progressbar"
-            aria-label={ariaLabelFor(metric)}
-            aria-valuemin={0}
-            aria-valuemax={metric.target ?? 100}
-            aria-valuenow={Math.round(metric.consumed * 10) / 10}
-          >
-            {#if metric.target !== null && (metric.plannedPct ?? 0) > 0}
-              <span
-                class="nutrition-meter-fill nutrition-meter-fill--planned"
-                style={`width: ${clampPct(metric.plannedPct)}%`}
-              ></span>
-            {/if}
-            {#if metric.target !== null && (metric.consumedPct ?? 0) > 0}
-              <span
-                class="nutrition-meter-fill nutrition-meter-fill--consumed"
-                style={`width: ${clampPct(metric.consumedPct)}%`}
-              ></span>
-            {/if}
-          </div>
-        </button>
-      {/each}
-    </div>
 
+    {#if !hasAnyGoal}
+      <div class="nutrition-bars-empty">
+        <p class="global-focus-meta">
+          Définissez vos objectifs journaliers (calories, protéines, lipides, glucides, fibres) pour suivre votre progression.
+        </p>
+        <button class="btn btn--outline btn--sm" type="button" onclick={onOpenSettings}>
+          <Settings2 size={14} strokeWidth={1.8} aria-hidden="true" />
+          Définir mes objectifs
+        </button>
+      </div>
+    {:else}
+      <div class="glance-list nutrition-glance-list">
+        {#each allMetrics as metric (metric.key)}
+          <button
+            type="button"
+            class={[
+              "glance-row glance-row--interactive nutrition-bar-row",
+              `is-${metric.key}`,
+              metric.tone !== "normal" && `is-tone-${metric.tone}`,
+            ]}
+            onclick={onOpenMenus}
+          >
+            <div class="glance-row-head">
+              <span class="category-inline">
+                <i class="cat-dot nutrition-dot" aria-hidden="true"></i>
+                {metric.label}
+              </span>
+              <span class="glance-value nutrition-value">
+                {#if metric.target !== null}
+                  <span class="nutrition-consumed">{formatNumber(metric.consumed, metric.decimals)}</span>
+                  {#if hasDistinctPlanned(metric)}
+                    <span class={["nutrition-planned", (metric.plannedPct !== null && metric.plannedPct > 115) && "is-over", (metric.plannedPct !== null && metric.plannedPct > 100 && metric.plannedPct <= 115) && "is-warn"]} title="Total prévu pour la journée">
+                      ({formatNumber(metric.planned, metric.decimals)} prévu)
+                    </span>
+                  {/if}
+                  <span class="nutrition-target">/ {formatNumber(metric.target, metric.decimals)} {metric.unit}</span>
+                  <span class={["nutrition-pct", metric.tone !== "normal" && `is-${metric.tone}`]}>
+                    · {metric.consumedPct ?? 0} %
+                  </span>
+                {:else}
+                  Non défini
+                {/if}
+              </span>
+            </div>
+            <div
+              class={["meter meter--thin nutrition-meter", metric.target === null && "is-unset"]}
+              role="progressbar"
+              aria-label={ariaLabelFor(metric)}
+              aria-valuemin={0}
+              aria-valuemax={metric.target ?? 100}
+              aria-valuenow={Math.round(metric.consumed * 10) / 10}
+            >
+              {#if metric.target !== null && (metric.plannedPct ?? 0) > 0}
+                <span
+                  class="nutrition-meter-fill nutrition-meter-fill--planned"
+                  style={`width: ${clampPct(metric.plannedPct)}%`}
+                ></span>
+              {/if}
+              {#if metric.target !== null && (metric.consumedPct ?? 0) > 0}
+                <span
+                  class="nutrition-meter-fill nutrition-meter-fill--consumed"
+                  style={`width: ${clampPct(metric.consumedPct)}%`}
+                ></span>
+              {/if}
+            </div>
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  {#if hasAnyGoal}
     <div class="nutrition-bars-foot">
       <div class="nutrition-bars-legend">
         <span class="global-foot-metric">
@@ -274,12 +278,6 @@
     --bar-fat: #a4713e;
     --bar-carbs: #5f8c53;
     --bar-fiber: #7a5b82;
-
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 16px 20px;
-    margin-bottom: 16px;
   }
 
   :global(:root[data-theme="dark"]) .nutrition-bars-card {

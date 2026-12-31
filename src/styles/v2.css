@@ -2201,6 +2201,10 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
+.global-today-card {
+  margin-bottom: 16px;
+}
+
 .global-today-meals {
   display: flex;
   flex-direction: column;

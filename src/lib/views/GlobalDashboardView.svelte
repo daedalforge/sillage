@@ -316,78 +316,78 @@
       </div>
     </article>
 
-    <article class="panel global-focus-card">
-      <div class="global-focus-body">
-        <div class="global-kpi-head">
-          <span class="eyebrow">
-            Au menu aujourd’hui
-            {#if people.length > 1 && activePerson}
-              · {activePerson.name}
-            {/if}
-          </span>
-          <span class="global-kpi-meta">{todayDoneCount}/{mealsToShow.length} fait{todayDoneCount > 1 ? "s" : ""}</span>
-        </div>
-
-        <div class="global-today-meals">
-          {#each todayMeals as item (item.meal)}
-            <div class={["global-today-meal", item.hasContent && "has-content", item.status === "done" && "is-done"]}>
-              <button
-                type="button"
-                class="global-today-meal-main"
-                onclick={() => navigate("shopping-menus")}
-              >
-                <span class="global-today-meal-time">{item.mealLabel}</span>
-                <span class="global-today-meal-label">
-                  {item.hasContent ? item.label : "Aucun repas prévu"}
-                </span>
-              </button>
-
-              {#if item.hasContent && item.status === "done"}
-                <span class="status status--good">Fait</span>
-              {:else if item.hasContent && item.status === "planned"}
-                <button
-                  type="button"
-                  class="btn btn--outline btn--sm global-meal-done-btn"
-                  onclick={() =>
-                    openModal({
-                      type: "shopping-meal",
-                      weekStart: currentWeekStart,
-                      dayIndex: todayDayIndex,
-                      meal: item.meal,
-                      personId: activePerson?.id,
-                    })}
-                >
-                  <Check size={13} strokeWidth={2} aria-hidden="true" />
-                  Fait
-                </button>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      </div>
-
-      <div class="global-focus-foot">
-        <span class="global-foot-metric">
-          Semaine : <strong>{weekSummary.plannedCount}/{weekSummary.totalSlots}</strong> repas planifiés
-        </span>
-        <button class="text-link" type="button" onclick={() => navigate("shopping-menus")}>
-          Menus <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-      </div>
-    </article>
+    <NutritionRings
+      consumed={todayConsumedNutrition}
+      planned={todayPlannedNutrition}
+      goals={todayGoals}
+      personName={activePerson?.name ?? ""}
+      showPerson={people.length > 1 && Boolean(activePerson)}
+      doneMealsCount={todayDoneCount}
+      totalMealsCount={mealsToShow.length}
+      onOpenMenus={() => navigate("shopping-menus")}
+      onOpenSettings={() => navigate("shopping-settings")}
+    />
   </div>
 
-  <NutritionRings
-    consumed={todayConsumedNutrition}
-    planned={todayPlannedNutrition}
-    goals={todayGoals}
-    personName={activePerson?.name ?? ""}
-    showPerson={people.length > 1 && Boolean(activePerson)}
-    doneMealsCount={todayDoneCount}
-    totalMealsCount={mealsToShow.length}
-    onOpenMenus={() => navigate("shopping-menus")}
-    onOpenSettings={() => navigate("shopping-settings")}
-  />
+  <article class="panel global-focus-card global-today-card">
+    <div class="global-focus-body">
+      <div class="global-kpi-head">
+        <span class="eyebrow">
+          Au menu aujourd’hui
+          {#if people.length > 1 && activePerson}
+            · {activePerson.name}
+          {/if}
+        </span>
+        <span class="global-kpi-meta">{todayDoneCount}/{mealsToShow.length} fait{todayDoneCount > 1 ? "s" : ""}</span>
+      </div>
+
+      <div class="global-today-meals">
+        {#each todayMeals as item (item.meal)}
+          <div class={["global-today-meal", item.hasContent && "has-content", item.status === "done" && "is-done"]}>
+            <button
+              type="button"
+              class="global-today-meal-main"
+              onclick={() => navigate("shopping-menus")}
+            >
+              <span class="global-today-meal-time">{item.mealLabel}</span>
+              <span class="global-today-meal-label">
+                {item.hasContent ? item.label : "Aucun repas prévu"}
+              </span>
+            </button>
+
+            {#if item.hasContent && item.status === "done"}
+              <span class="status status--good">Fait</span>
+            {:else if item.hasContent && item.status === "planned"}
+              <button
+                type="button"
+                class="btn btn--outline btn--sm global-meal-done-btn"
+                onclick={() =>
+                  openModal({
+                    type: "shopping-meal",
+                    weekStart: currentWeekStart,
+                    dayIndex: todayDayIndex,
+                    meal: item.meal,
+                    personId: activePerson?.id,
+                  })}
+              >
+                <Check size={13} strokeWidth={2} aria-hidden="true" />
+                Fait
+              </button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </div>
+
+    <div class="global-focus-foot">
+      <span class="global-foot-metric">
+        Semaine : <strong>{weekSummary.plannedCount}/{weekSummary.totalSlots}</strong> repas planifiés
+      </span>
+      <button class="text-link" type="button" onclick={() => navigate("shopping-menus")}>
+        Menus <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
+      </button>
+    </div>
+  </article>
 
   <article class="panel global-bottom-card global-shopping-bar">
     <div class="global-shopping-bar-copy">
