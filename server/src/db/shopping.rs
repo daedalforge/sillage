@@ -1151,6 +1151,25 @@ fn validate_nutrition_goals(goals: &NutritionGoals) -> Result<()> {
             validate_finite_non_negative(v, label)?;
         }
     }
+    if let Some(targets) = &goals.meal_targets {
+        let mut ids = HashSet::new();
+        for target in targets {
+            let id = target.id.trim();
+            if id.is_empty() {
+                bail!("Chaque repas de la répartition doit avoir un identifiant valide.");
+            }
+            if !ids.insert(id.to_string()) {
+                bail!("Identifiant de repas en double : {id}");
+            }
+            if target.label.trim().is_empty() {
+                bail!("Chaque repas de la répartition doit avoir un nom.");
+            }
+            validate_finite_non_negative(target.pct, "Le pourcentage du repas")?;
+            if target.pct > 100.0 {
+                bail!("Le pourcentage d’un repas ne peut pas dépasser 100 %.");
+            }
+        }
+    }
     Ok(())
 }
 

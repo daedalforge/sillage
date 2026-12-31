@@ -348,6 +348,8 @@ pub struct Recipe {
     pub description: String,
     #[serde(default)]
     pub ingredients: Vec<RecipeIngredient>,
+    #[serde(default)]
+    pub target_meal_id: Option<String>,
     #[serde(default = "default_recipe_version")]
     pub version: i64,
     #[serde(default)]
@@ -474,6 +476,14 @@ impl MenuSlot {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MealTarget {
+    pub id: String,
+    pub label: String,
+    pub pct: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NutritionGoals {
     #[serde(default)]
     pub energy_kcal: Option<f64>,
@@ -487,6 +497,8 @@ pub struct NutritionGoals {
     pub fiber_g: Option<f64>,
     #[serde(default)]
     pub salt_g: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meal_targets: Option<Vec<MealTarget>>,
 }
 
 fn default_menu_status() -> String {

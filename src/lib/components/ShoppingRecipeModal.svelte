@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { ChefHat, Copy, Flame, Plus, Trash, X } from "@lucide/svelte";
+  import { ChefHat, Copy, Flame, Lock, LockOpen, Plus, Sparkles, Trash, X } from "@lucide/svelte";
   import { api } from "../api";
   import { formatMoney, formatNumber, parseAmount } from "../domain";
   import {
@@ -8,14 +8,20 @@
     cookingMethodShortLabel,
     defaultYieldFactor,
     foodStateLabel,
+    goalsForMeal,
+    mealTargetsOf,
+    optimizeRecipeIngredients,
     pickBestVariantForMethod,
     recipeNutrition,
+    type RecipeOptimizeMode,
   } from "../nutrition";
   import {
     baseUnitOf,
     commitRecipeUpdate,
     isRecipeCategory,
+    personNutritionGoals,
     quantityInProductBase,
+    quantityLabel,
     recipeProducts,
     recipeVersionNumber,
     recommendation,
@@ -26,6 +32,7 @@
   import {
     app,
     closeModal,
+    myMenuPersonId,
     openModal,
     requestConfirm,
     showToast,
@@ -50,6 +57,7 @@
     yieldFactor: string;
     nutritionId: number | null;
     cookingOpen: boolean;
+    locked: boolean;
   }
 
   let { recipeId }: { recipeId?: number } = $props();
@@ -125,6 +133,7 @@
       cookingOpen: Boolean(
         cooking?.cookingMethod || cooking?.nutritionId || cooking?.weightBasis === "cooked"
       ),
+      locked: false,
     };
   }
 
@@ -133,6 +142,7 @@
     kind: (recipe?.kind ?? "plat") as RecipeKind,
     servings: recipe ? String(recipe.servings) : "2",
     description: recipe?.description ?? "",
+    targetMealId: recipe?.targetMealId ?? "",
     ingredients:
       recipe && recipe.ingredients.length
         ? recipe.ingredients.map((ingredient) =>
@@ -150,8 +160,65 @@
   let kind = $state<RecipeKind>(initial.kind);
   let servings = $state(initial.servings);
   let description = $state(initial.description);
+  let targetMealId = $state(initial.targetMealId);
+  let optimizeMode = $state<RecipeOptimizeMode>("optimize");
   let ingredients = $state<IngredientDraft[]>(initial.ingredients);
   let error = $state("");
+
+  const myGoals = $derived(personNutritionGoals(shopping, myMenuPersonId()));
+  const mealTargets = $derived(mealTargetsOf(myGoals));
+  const selectedMealTarget = $derived(
+    targetMealId ? mealTargets.find((meal) => meal.id === targetMealId) ?? null : null
+  );
+  const mealNutritionTarget = $derived(
+    selectedMealTarget ? goalsForMeal(myGoals, selectedMealTarget.pct) : null
+  );
+  const optimizationPreview = $derived.by(() => {
+    if (!mealNutritionTarget) return null;
+    const parsedServings = parseAmount(servings);
+    const validServings = parsedServings && parsedServings > 0 ? parsedServings : 1;
+    const optIngredients = ingredients
+      .map((item) => {
+        const qty = parseAmount(item.quantity);
+        const product = ingredientProduct(item.productId);
+        if (!product || qty === null || qty <= 0) return null;
+        const parsedYield = item.yieldFactor.trim() ? parseAmount(item.yieldFactor) : null;
+        return {
+          productId: item.productId,
+          productName: product.name,
+          quantity: qty,
+          unit: item.unit.trim() || defaultUnit(item.productId),
+          locked: item.locked,
+          cookingMethod: item.cookingMethod || null,
+          weightBasis: item.weightBasis,
+          yieldFactor: parsedYield && parsedYield > 0 ? parsedYield : null,
+          nutritionId: item.nutritionId,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+    if (optIngredients.length === 0) return null;
+    return optimizeRecipeIngredients(
+      optIngredients,
+      validServings,
+      mealNutritionTarget,
+      shopping.products,
+      allNutritionEntries,
+      shopping.lots,
+      { mode: optimizeMode }
+    );
+  });
+
+  function applyOptimization(): void {
+    const preview = optimizationPreview;
+    if (!preview || !preview.adjustable) return;
+    const byProductId = new Map(preview.items.map((item) => [item.productId, item]));
+    for (const ing of ingredients) {
+      const suggestion = byProductId.get(ing.productId);
+      if (!suggestion || suggestion.locked || !suggestion.hasNutrition) continue;
+      ing.quantity = String(suggestion.suggestedQuantity);
+    }
+    showToast("Poids ajustés selon la cible du repas. Pensez à enregistrer la recette.");
+  }
 
   async function ensureVariants(productId: number): Promise<NutritionEntry[]> {
     const product = ingredientProduct(productId);
@@ -280,6 +347,7 @@
     kind = recipe.kind;
     servings = String(recipe.servings);
     description = recipe.description;
+    targetMealId = recipe.targetMealId ?? "";
     ingredients = recipe.ingredients.length
       ? recipe.ingredients.map((ingredient) =>
           newIngredient(ingredient.productId, String(ingredient.quantity), ingredient.unit, {
@@ -395,6 +463,8 @@
       nutritionId: value.nutritionId,
     }));
     let createdVersion: number | null = null;
+    let mealChanged = false;
+    const cleanTargetMealId = targetMealId.trim() || null;
     const ok = await updateShopping((next) => {
       const values = {
         name: trimmedName,
@@ -405,12 +475,24 @@
       };
       if (recipeId && !copying) {
         const target = next.recipes.find((item) => item.id === recipeId);
-        if (target && commitRecipeUpdate(target, values)) {
-          createdVersion = recipeVersionNumber(target);
+        if (target) {
+          if (commitRecipeUpdate(target, values)) {
+            createdVersion = recipeVersionNumber(target);
+          }
+          if ((target.targetMealId ?? null) !== cleanTargetMealId) {
+            target.targetMealId = cleanTargetMealId;
+            mealChanged = true;
+          }
         }
       } else {
         const id = next.recipes.reduce((max, item) => Math.max(max, item.id), 0) + 1;
-        next.recipes.push({ id, ...values, version: 1, versions: [] });
+        next.recipes.push({
+          id,
+          ...values,
+          targetMealId: cleanTargetMealId,
+          version: 1,
+          versions: [],
+        });
       }
     });
     if (!ok) return;
@@ -418,7 +500,9 @@
       editing
         ? createdVersion
           ? `Recette enregistrée (v${createdVersion}).`
-          : "Aucun changement détecté."
+          : mealChanged
+            ? "Repas cible mis à jour."
+            : "Aucun changement détecté."
         : copying
           ? "Recette dupliquée."
           : "Recette ajoutée."
@@ -527,6 +611,18 @@
       </div>
 
       <label class="field">
+        <span>Repas cible <em>facultatif — calcul nutritionnel</em></span>
+        <select bind:value={targetMealId}>
+          <option value="">Aucun repas cible</option>
+          {#each mealTargets as meal (meal.id)}
+            <option value={meal.id}>
+              {meal.label} ({formatNumber(meal.pct, Number.isInteger(meal.pct) ? 0 : 1)} %)
+            </option>
+          {/each}
+        </select>
+      </label>
+
+      <label class="field">
         <span>Description <em>facultatif</em></span>
         <textarea
           rows="2"
@@ -581,6 +677,25 @@
                 </span>
               </label>
               <div class="shop-ingredient-actions">
+                <button
+                  class={["icon-button", ingredient.locked && "is-active"]}
+                  type="button"
+                  title={ingredient.locked
+                    ? "Ingrédient verrouillé (non modifié par le calcul)"
+                    : "Verrouiller cet ingrédient lors du calcul"}
+                  aria-label={ingredient.locked
+                    ? `Déverrouiller l’ingrédient ${index + 1}`
+                    : `Verrouiller l’ingrédient ${index + 1}`}
+                  aria-pressed={ingredient.locked}
+                  disabled={!ingredient.productId}
+                  onclick={() => (ingredient.locked = !ingredient.locked)}
+                >
+                  {#if ingredient.locked}
+                    <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
+                  {:else}
+                    <LockOpen size={14} strokeWidth={1.75} aria-hidden="true" />
+                  {/if}
+                </button>
                 <button
                   class={[
                     "btn btn--sm",
@@ -685,6 +800,95 @@
           {/if}
         </strong>
       </div>
+
+      {#if selectedMealTarget}
+        <section class="recipe-optimizer-card" aria-label="Ajustement selon le repas cible">
+          <div class="recipe-optimizer-head">
+            <div>
+              <strong>
+                <Sparkles size={14} strokeWidth={1.8} aria-hidden="true" />
+                Calcul pour « {selectedMealTarget.label} » ({formatNumber(selectedMealTarget.pct, Number.isInteger(selectedMealTarget.pct) ? 0 : 1)} %)
+              </strong>
+              {#if mealNutritionTarget?.energyKcal !== null && mealNutritionTarget?.energyKcal !== undefined}
+                <p>
+                  Cible par portion :
+                  <strong>{formatNumber(mealNutritionTarget.energyKcal, 0)} kcal</strong>
+                  {[
+                    mealNutritionTarget.proteinG !== null ? `P ${formatNumber(mealNutritionTarget.proteinG, 0)}g` : "",
+                    mealNutritionTarget.carbohydrateG !== null ? `G ${formatNumber(mealNutritionTarget.carbohydrateG, 0)}g` : "",
+                    mealNutritionTarget.fatG !== null ? `L ${formatNumber(mealNutritionTarget.fatG, 0)}g` : "",
+                    mealNutritionTarget.fiberG !== null ? `F ${formatNumber(mealNutritionTarget.fiberG, 0)}g` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              {:else}
+                <p>
+                  Configurez vos objectifs nutritionnels journaliers dans <em>Courses → Réglages</em>
+                  pour activer le calcul automatique des poids.
+                </p>
+              {/if}
+            </div>
+            <div class="recipe-optimizer-mode" role="group" aria-label="Méthode de calcul">
+              <button
+                type="button"
+                class={["btn btn--sm", optimizeMode === "optimize" ? "btn--soft" : "btn--outline"]}
+                onclick={() => (optimizeMode = "optimize")}
+              >
+                Par ingrédient
+              </button>
+              <button
+                type="button"
+                class={["btn btn--sm", optimizeMode === "proportional" ? "btn--soft" : "btn--outline"]}
+                onclick={() => (optimizeMode = "proportional")}
+              >
+                Proportionnel
+              </button>
+            </div>
+          </div>
+
+          {#if optimizationPreview && optimizationPreview.adjustable}
+            <div class="recipe-optimizer-list">
+              {#each optimizationPreview.items as item (item.productId)}
+                <div class="recipe-optimizer-row">
+                  <span class="recipe-optimizer-name">
+                    {item.productName}
+                    {#if item.locked}
+                      <span class="shop-pill shop-pill--muted">verrouillé</span>
+                    {:else if !item.hasNutrition}
+                      <span class="shop-pill shop-pill--muted">sans fiche</span>
+                    {/if}
+                  </span>
+                  <span class="recipe-optimizer-qty">
+                    {quantityLabel(item.unit, item.currentQuantity)} →
+                    <strong>{quantityLabel(item.unit, item.suggestedQuantity)}</strong>
+                  </span>
+                </div>
+              {/each}
+            </div>
+
+            <div class="recipe-optimizer-foot">
+              <div class="recipe-optimizer-result">
+                <span>
+                  Résultat estimé / portion :
+                  <strong>{formatNumber(optimizationPreview.afterPerPortion.energyKcal, 0)} kcal</strong>
+                  · P {formatNumber(optimizationPreview.afterPerPortion.proteinG, 0)}g
+                  · G {formatNumber(optimizationPreview.afterPerPortion.carbohydrateG, 0)}g
+                  · L {formatNumber(optimizationPreview.afterPerPortion.fatG, 0)}g
+                  · écart moyen {formatNumber(optimizationPreview.residualErrorPct, 1)} %
+                </span>
+              </div>
+              <button
+                class="btn btn--primary btn--sm"
+                type="button"
+                onclick={applyOptimization}
+              >
+                Appliquer les poids
+              </button>
+            </div>
+          {/if}
+        </section>
+      {/if}
       <p class="form-help">
         Les matières grasses ajoutées (huile, beurre) se saisissent comme ingrédients à part
         pour éviter tout double comptage.

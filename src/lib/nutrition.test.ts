@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   computeMacroSplit,
+  DEFAULT_MEAL_TARGETS,
   defaultYieldFactor,
+  goalsForMeal,
   goalsFromPercentages,
   macroPercentTotal,
+  mealTargetsOf,
+  mealTargetTotal,
   menuDayNutrition,
   menuWeekNutrition,
+  normalizeMealTargets,
   NUTRITION_GOAL_PRESETS,
   nutritionEntry,
+  optimizeRecipeIngredients,
   percentagesFromGoals,
   pickBestVariantForMethod,
   productMacros,
   recipeNutrition,
+  roundIngredientQuantity,
 } from "./nutrition";
 import { emptyShoppingState } from "./shopping";
 import type {
@@ -603,5 +610,82 @@ describe("nutrition des journées de menu", () => {
       expect(grams.fatG).toBeGreaterThan(30);
       expect(grams.fiberG).toBeGreaterThanOrEqual(25);
     }
+  });
+
+  it("calcule les objectifs par repas et optimise les poids d’une recette", () => {
+    const goals = {
+      energyKcal: 2000,
+      proteinG: 140,
+      carbohydrateG: 200,
+      fatG: 70,
+      fiberG: 30,
+      saltG: 5,
+    };
+    expect(mealTargetsOf(goals)).toEqual(DEFAULT_MEAL_TARGETS);
+    expect(mealTargetTotal(DEFAULT_MEAL_TARGETS)).toBe(100);
+
+    const normalized = normalizeMealTargets([
+      { id: "a", label: "Petit-déj", pct: 10 },
+      { id: "b", label: "Déjeuner", pct: 20 },
+      { id: "c", label: "Dîner", pct: 20 },
+    ]);
+    expect(mealTargetTotal(normalized)).toBe(100);
+    expect(normalized[0].pct).toBe(20);
+
+    const lunchTarget = goalsForMeal(goals, 40);
+    expect(lunchTarget.energyKcal).toBeCloseTo(800, 5);
+    expect(lunchTarget.proteinG).toBeCloseTo(56, 5);
+    expect(lunchTarget.carbohydrateG).toBeCloseTo(80, 5);
+    expect(lunchTarget.fatG).toBeCloseTo(28, 5);
+
+    const products = [
+      product({ id: 1, name: "Riz sec", nutritionId: 1 }),
+      product({ id: 2, name: "Poulet cru", nutritionId: 2 }),
+      product({ id: 3, name: "Huile d’olive", nutritionId: 3 }),
+      product({ id: 4, name: "Sel", nutritionId: 4 }),
+    ];
+    const entries = [
+      entry({ id: 1, energyKcal: 350, proteinG: 7, carbohydrateG: 78, fatG: 0.6, fiberG: 1.5 }),
+      entry({ id: 2, energyKcal: 120, proteinG: 23, carbohydrateG: 0, fatG: 2.6, fiberG: 0 }),
+      entry({ id: 3, energyKcal: 900, proteinG: 0, carbohydrateG: 0, fatG: 100, fiberG: 0 }),
+      entry({ id: 4, energyKcal: 0, proteinG: 0, carbohydrateG: 0, fatG: 0, fiberG: 0 }),
+    ];
+    const baseIngredients = [
+      { productId: 1, productName: "Riz sec", quantity: 80, unit: "g" },
+      { productId: 2, productName: "Poulet cru", quantity: 150, unit: "g" },
+      { productId: 3, productName: "Huile d’olive", quantity: 10, unit: "g" },
+      { productId: 4, productName: "Sel", quantity: 2, unit: "g", locked: true },
+    ];
+
+    const proportional = optimizeRecipeIngredients(
+      baseIngredients,
+      1,
+      lunchTarget,
+      products,
+      entries,
+      undefined,
+      { mode: "proportional" }
+    );
+    expect(proportional.adjustable).toBe(true);
+    expect(proportional.items[3].suggestedQuantity).toBe(2);
+    expect(Math.abs(proportional.afterPerPortion.energyKcal - 800)).toBeLessThan(15);
+
+    const optimized = optimizeRecipeIngredients(
+      baseIngredients,
+      1,
+      lunchTarget,
+      products,
+      entries,
+      undefined,
+      { mode: "optimize" }
+    );
+    expect(optimized.adjustable).toBe(true);
+    expect(optimized.items[3].suggestedQuantity).toBe(2);
+    expect(Math.abs(optimized.afterPerPortion.energyKcal - 800)).toBeLessThan(30);
+    expect(Math.abs(optimized.afterPerPortion.proteinG - 56)).toBeLessThan(5);
+    expect(Math.abs(optimized.afterPerPortion.carbohydrateG - 80)).toBeLessThan(8);
+    expect(Math.abs(optimized.afterPerPortion.fatG - 28)).toBeLessThan(4);
+    expect(roundIngredientQuantity(12.4, "g")).toBe(12);
+    expect(roundIngredientQuantity(2.3, "pièce")).toBe(2.5);
   });
 });

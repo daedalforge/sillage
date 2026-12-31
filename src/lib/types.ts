@@ -293,6 +293,8 @@ export interface Recipe {
   servings: number;
   description: string;
   ingredients: RecipeIngredient[];
+  /** Identifiant du repas cible (issu de `NutritionGoals.mealTargets`) pour le calcul nutritionnel. */
+  targetMealId?: string | null;
   /** Version courante (commence à 1, incrémentée à chaque modification). */
   version?: number;
   /** Historique append-only des versions antérieures (lecture seule). */
@@ -344,6 +346,13 @@ export interface MenuSlot {
   portions: number | null;
 }
 
+export interface MealTarget {
+  id: string;
+  label: string;
+  /** Part de l’objectif nutritionnel journalier (0 à 100). */
+  pct: number;
+}
+
 export interface NutritionGoals {
   energyKcal: number | null;
   proteinG: number | null;
@@ -351,6 +360,8 @@ export interface NutritionGoals {
   fatG: number | null;
   fiberG: number | null;
   saltG: number | null;
+  /** Répartition personnalisable par repas (ex. Petit-déjeuner 20 %, Déjeuner 40 %, Dîner 40 %). */
+  mealTargets?: MealTarget[];
 }
 
 export interface MenuSlotRef {

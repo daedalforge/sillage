@@ -3,10 +3,13 @@
   import { formatMoney, formatNumber } from "../domain";
   import {
     cookingMethodShortLabel,
+    goalsForMeal,
+    mealTargetsOf,
     recipeNutrition,
   } from "../nutrition";
   import {
     baseUnitOf,
+    personNutritionGoals,
     quantityInProductBase,
     quantityLabel,
     recipeCost,
@@ -18,7 +21,7 @@
     shoppingCategoryColor,
     stockOf,
   } from "../shopping";
-  import { app, closeModal, openModal } from "../store.svelte";
+  import { app, closeModal, myMenuPersonId, openModal } from "../store.svelte";
   import BaseModal from "./BaseModal.svelte";
 
   let { recipeId, weekStart }: { recipeId: number; weekStart: string } = $props();
@@ -50,6 +53,15 @@
   }
   const nutrition = $derived(
     recipe ? recipeNutrition(recipe, shopping.products, data.nutrition, shopping.lots) : null
+  );
+  const myGoals = $derived(personNutritionGoals(shopping, myMenuPersonId()));
+  const targetMeal = $derived(
+    recipe?.targetMealId
+      ? mealTargetsOf(myGoals).find((meal) => meal.id === recipe.targetMealId) ?? null
+      : null
+  );
+  const targetMealGoals = $derived(
+    targetMeal ? goalsForMeal(myGoals, targetMeal.pct) : null
   );
   const microRows = $derived.by(() => {
     const full = nutrition?.fullPerPortion;
@@ -162,10 +174,32 @@
       <section aria-labelledby="shopping-recipe-nutrition-title">
         <div class="shop-drawer-section-head">
           <h3 id="shopping-recipe-nutrition-title">Valeurs nutritionnelles</h3>
-          {#if nutrition?.perPortion}
-            <span class="shop-pill shop-pill--muted">par portion</span>
-          {/if}
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap">
+            {#if targetMeal}
+              <span class="shop-pill">
+                {targetMeal.label} ({formatNumber(targetMeal.pct, Number.isInteger(targetMeal.pct) ? 0 : 1)} %)
+              </span>
+            {/if}
+            {#if nutrition?.perPortion}
+              <span class="shop-pill shop-pill--muted">par portion</span>
+            {/if}
+          </div>
         </div>
+        {#if targetMeal && targetMealGoals?.energyKcal !== null && targetMealGoals?.energyKcal !== undefined && nutrition?.perPortion}
+          <p class="shop-panel-sub">
+            Cible « {targetMeal.label} » : {formatNumber(targetMealGoals.energyKcal, 0)} kcal
+            (écart {nutrition.perPortion.energyKcal - targetMealGoals.energyKcal >= 0 ? "+" : ""}{formatNumber(nutrition.perPortion.energyKcal - targetMealGoals.energyKcal, 0)} kcal)
+            {#if targetMealGoals.proteinG !== null}
+              · P {formatNumber(nutrition.perPortion.proteinG, 0)}/{formatNumber(targetMealGoals.proteinG, 0)}g
+            {/if}
+            {#if targetMealGoals.carbohydrateG !== null}
+              · G {formatNumber(nutrition.perPortion.carbohydrateG, 0)}/{formatNumber(targetMealGoals.carbohydrateG, 0)}g
+            {/if}
+            {#if targetMealGoals.fatG !== null}
+              · L {formatNumber(nutrition.perPortion.fatG, 0)}/{formatNumber(targetMealGoals.fatG, 0)}g
+            {/if}
+          </p>
+        {/if}
         {#if nutrition?.perPortion && nutrition.fullPerPortion}
           <div class="shop-facts">
             <div class="shop-fact">

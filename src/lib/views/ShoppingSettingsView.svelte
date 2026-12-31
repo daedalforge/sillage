@@ -3,8 +3,13 @@
   import { Plus, RotateCcw, Trash } from "@lucide/svelte";
   import { cashAccounts, formatNumber, parseAmount } from "../domain";
   import {
+    DEFAULT_MEAL_TARGETS,
+    goalsForMeal,
     goalsFromPercentages,
     macroPercentTotal,
+    mealTargetsOf,
+    mealTargetTotal,
+    normalizeMealTargets,
     NUTRITION_GOAL_PRESETS,
     percentagesFromGoals,
     type NutritionGoalPreset,
@@ -17,7 +22,7 @@
     slotUsesRecipe,
   } from "../shopping";
   import { app, myMenuPersonId, updateShopping } from "../store.svelte";
-  import type { NutritionGoals, ShoppingCategoryConfig } from "../types";
+  import type { MealTarget, NutritionGoals, ShoppingCategoryConfig } from "../types";
 
   const data = $derived(app.data!);
   const shopping = $derived(data.shopping);
@@ -71,6 +76,15 @@
   let goalCarbsPct = $state(initialPercentFields.carbs);
   let goalFatPct = $state(initialPercentFields.fat);
   let goalFiberPct = $state(initialPercentFields.fiber);
+  let mealDraft = $state<Array<{ id: string; label: string; pct: string }>>(
+    untrack(() =>
+      mealTargetsOf(initialGoalData).map((meal) => ({
+        id: meal.id,
+        label: meal.label,
+        pct: formatNumber(meal.pct, Number.isInteger(meal.pct) ? 0 : 1),
+      }))
+    )
+  );
   let goalsError = $state("");
 
   function parseGoal(raw: string, label: string): { ok: true; value: number | null } | { ok: false; error: string } {
@@ -134,6 +148,82 @@
   const activePreset = $derived(
     activePresetId ? NUTRITION_GOAL_PRESETS.find((preset) => preset.id === activePresetId) ?? null : null
   );
+
+  const liveMealTargets = $derived(
+    mealDraft.map((item) => ({
+      id: item.id,
+      label: item.label.trim(),
+      pct: optionalNumber(item.pct) ?? 0,
+    }))
+  );
+  const mealTotalPct = $derived(mealTargetTotal(liveMealTargets));
+  const previewGoals = $derived.by((): NutritionGoals => {
+    const energyKcal = parsedKcal;
+    const saltG = optionalNumber(goalSalt);
+    if (goalMode === "percent") {
+      return {
+        energyKcal,
+        proteinG: computedGrams.proteinG,
+        carbohydrateG: computedGrams.carbohydrateG,
+        fatG: computedGrams.fatG,
+        fiberG: computedGrams.fiberG,
+        saltG,
+      };
+    }
+    return {
+      energyKcal,
+      proteinG: optionalNumber(goalProtein),
+      carbohydrateG: optionalNumber(goalCarbs),
+      fatG: optionalNumber(goalFat),
+      fiberG: optionalNumber(goalFiber),
+      saltG,
+    };
+  });
+
+  function addMealTarget(): void {
+    goalsError = "";
+    mealDraft = [
+      ...mealDraft,
+      {
+        id: `meal-${crypto.randomUUID().slice(0, 8)}`,
+        label: "",
+        pct: "0",
+      },
+    ];
+  }
+
+  function removeMealTarget(index: number): void {
+    if (mealDraft.length <= 1) {
+      goalsError = "Conservez au moins un repas dans la répartition.";
+      return;
+    }
+    goalsError = "";
+    mealDraft = mealDraft.filter((_, current) => current !== index);
+  }
+
+  function normalizeMealDraft(): void {
+    goalsError = "";
+    const parsed: MealTarget[] = mealDraft.map((item) => ({
+      id: item.id,
+      label: item.label,
+      pct: optionalNumber(item.pct) ?? 0,
+    }));
+    const normalized = normalizeMealTargets(parsed);
+    mealDraft = normalized.map((item) => ({
+      id: item.id,
+      label: item.label,
+      pct: formatPctField(item.pct),
+    }));
+  }
+
+  function resetMealDraft(): void {
+    goalsError = "";
+    mealDraft = DEFAULT_MEAL_TARGETS.map((item) => ({
+      id: item.id,
+      label: item.label,
+      pct: formatPctField(item.pct),
+    }));
+  }
 
   function switchGoalMode(nextMode: "percent" | "grams"): void {
     if (goalMode === nextMode) return;
@@ -249,6 +339,33 @@
       fiberG = fiber.ok ? fiber.value : null;
     }
 
+    const parsedMeals: MealTarget[] = [];
+    const seenMealLabels = new Set<string>();
+    for (const row of mealDraft) {
+      const label = row.label.trim();
+      if (!label) {
+        goalsError = "Chaque repas de la répartition doit avoir un nom.";
+        return;
+      }
+      const key = label.toLocaleLowerCase();
+      if (seenMealLabels.has(key)) {
+        goalsError = `Le repas « ${label} » existe déjà dans la répartition.`;
+        return;
+      }
+      seenMealLabels.add(key);
+      const parsedPct = parseGoal(row.pct, `Le pourcentage de « ${label} »`);
+      if (!parsedPct.ok) {
+        goalsError = parsedPct.error;
+        return;
+      }
+      const pct = parsedPct.value ?? 0;
+      if (pct > 100) {
+        goalsError = `Le pourcentage de « ${label} » ne peut pas dépasser 100 %.`;
+        return;
+      }
+      parsedMeals.push({ id: row.id, label, pct });
+    }
+
     const goals: NutritionGoals = {
       energyKcal: energy.value,
       proteinG,
@@ -256,8 +373,16 @@
       fatG,
       fiberG,
       saltG: salt.value,
+      mealTargets: parsedMeals.length > 0 ? parsedMeals : undefined,
     };
-    const anySet = Object.values(goals).some((v) => v !== null);
+    const anySet =
+      energy.value !== null ||
+      proteinG !== null ||
+      carbohydrateG !== null ||
+      fatG !== null ||
+      fiberG !== null ||
+      salt.value !== null ||
+      parsedMeals.length > 0;
     const nextGoals = anySet ? goals : null;
     const targetPersonId = myPersonId;
     const displayName = app.user?.displayName?.trim() || "Mon profil";
@@ -790,6 +915,109 @@
           </div>
         {/if}
 
+        <div class="nutrition-meals-section">
+          <div class="nutrition-meals-head">
+            <div>
+              <h3>Répartition par repas</h3>
+              <p>
+                Ajoutez, renommez ou supprimez librement vos repas. Les valeurs cibles sont
+                calculées automatiquement pour le réglage nutritionnel de chaque recette.
+              </p>
+            </div>
+            <div class="nutrition-meals-actions">
+              <button class="btn btn--outline btn--sm" type="button" onclick={addMealTarget}>
+                <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Ajouter un repas
+              </button>
+              <button class="btn btn--outline btn--sm" type="button" onclick={normalizeMealDraft}>
+                Ajuster à 100 %
+              </button>
+              <button
+                class="btn btn--outline btn--sm"
+                type="button"
+                onclick={resetMealDraft}
+                title="Rétablir Petit-déjeuner 20 %, Déjeuner 40 %, Dîner 40 %"
+              >
+                <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />Par défaut
+              </button>
+            </div>
+          </div>
+
+          <div class="nutrition-meals-list">
+            {#each mealDraft as meal, index (meal.id)}
+              {const mealPctValue = $derived(optionalNumber(meal.pct) ?? 0)}
+              {const mealTarget = $derived(goalsForMeal(previewGoals, mealPctValue))}
+              <div class="nutrition-meal-row">
+                <label class="field nutrition-meal-name">
+                  <span class="sr-only">Nom du repas {index + 1}</span>
+                  <input
+                    type="text"
+                    maxlength="60"
+                    placeholder="Ex. Petit-déjeuner, Collation…"
+                    bind:value={meal.label}
+                  />
+                </label>
+                <label class="field nutrition-meal-pct">
+                  <span class="sr-only">Pourcentage pour {meal.label || `repas ${index + 1}`}</span>
+                  <span class="input-suffix">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      placeholder="0"
+                      bind:value={meal.pct}
+                    />
+                    <span>%</span>
+                  </span>
+                </label>
+                <div class="nutrition-meal-preview">
+                  {#if mealTarget.energyKcal !== null}
+                    <strong>{formatNumber(mealTarget.energyKcal, 0)} kcal</strong>
+                    <span>
+                      {[
+                        mealTarget.proteinG !== null ? `P ${formatNumber(mealTarget.proteinG, 0)}g` : "",
+                        mealTarget.carbohydrateG !== null ? `G ${formatNumber(mealTarget.carbohydrateG, 0)}g` : "",
+                        mealTarget.fatG !== null ? `L ${formatNumber(mealTarget.fatG, 0)}g` : "",
+                        mealTarget.fiberG !== null ? `F ${formatNumber(mealTarget.fiberG, 0)}g` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  {:else}
+                    <span>Renseignez l’énergie journalière</span>
+                  {/if}
+                </div>
+                <button
+                  class="icon-button icon-button--sm"
+                  type="button"
+                  aria-label={`Supprimer le repas ${meal.label || index + 1}`}
+                  disabled={mealDraft.length <= 1}
+                  onclick={() => removeMealTarget(index)}
+                >
+                  <Trash size={15} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </div>
+            {/each}
+          </div>
+
+          <div
+            class={[
+              "nutrition-pct-summary",
+              Math.abs(mealTotalPct - 100) < 0.05 ? "is-balanced" : "is-unbalanced",
+            ]}
+            role="status"
+          >
+            <span>
+              Total par repas : <strong>{formatPctField(mealTotalPct)} %</strong>
+            </span>
+            {#if Math.abs(mealTotalPct - 100) < 0.05}
+              <span>Répartition complète (100 %).</span>
+            {:else if mealTotalPct < 100}
+              <span>Il manque {formatPctField(100 - mealTotalPct)} % pour atteindre 100 %.</span>
+            {:else}
+              <span>Dépassement de {formatPctField(mealTotalPct - 100)} % par rapport à 100 %.</span>
+            {/if}
+          </div>
+        </div>
+
         {#if goalsError}
           <p class="form-error" role="alert">{goalsError}</p>
         {/if}
@@ -994,5 +1222,85 @@
 
   .nutrition-pct-summary.is-neutral {
     background: var(--surface-alt, rgba(127, 138, 148, 0.08));
+  }
+
+  .nutrition-meals-section {
+    margin-top: 1.35rem;
+    padding-top: 1.15rem;
+    border-top: 1px solid var(--line, var(--border, #d5d9de));
+  }
+
+  .nutrition-meals-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .nutrition-meals-head h3 {
+    margin: 0;
+    font-size: 0.98rem;
+  }
+
+  .nutrition-meals-head p {
+    margin: 0.25rem 0 0;
+    font-size: 0.82rem;
+    color: var(--muted, #5d6773);
+    max-width: 56ch;
+  }
+
+  .nutrition-meals-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .nutrition-meals-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .nutrition-meal-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) 6.5rem minmax(0, 1.4fr) auto;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .nutrition-meal-name,
+  .nutrition-meal-pct {
+    margin: 0;
+  }
+
+  .nutrition-meal-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    font-size: 0.8rem;
+    color: var(--muted, #5d6773);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nutrition-meal-preview strong {
+    color: var(--ink, #17211d);
+    font-size: 0.84rem;
+  }
+
+  @media (max-width: 720px) {
+    .nutrition-meal-row {
+      grid-template-columns: minmax(0, 1fr) 5.5rem auto;
+    }
+
+    .nutrition-meal-preview {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-top: -0.25rem;
+      padding-bottom: 0.3rem;
+    }
   }
 </style>

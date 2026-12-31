@@ -2650,6 +2650,7 @@ fn shopping_supports_compatible_units_multi_item_menus_and_nutrition_goals() {
             yield_factor: Some(0.95),
             nutrition_id: None,
         }],
+        target_meal_id: None,
         version: 1,
         versions: Vec::new(),
     });
@@ -2691,6 +2692,7 @@ fn shopping_supports_compatible_units_multi_item_menus_and_nutrition_goals() {
         fat_g: Some(70.0),
         fiber_g: Some(30.0),
         salt_g: Some(5.0),
+        meal_targets: None,
     });
     shopping.show_snacks = true;
 

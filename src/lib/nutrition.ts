@@ -1,5 +1,6 @@
 import type {
   CookingMethod,
+  MealTarget,
   MenuMeal,
   MenuSlot,
   MenuSlotItem,
@@ -946,5 +947,396 @@ export function menuWeekNutrition(
     average,
     fullAverage,
     macroSplit: computeMacroSplit(average),
+  };
+}
+
+/**
+ * Répartition par repas proposée par défaut lorsque l’utilisateur n’en a pas encore
+ * configuré de personnalisée (total = 100 %).
+ */
+export const DEFAULT_MEAL_TARGETS: MealTarget[] = [
+  { id: "breakfast", label: "Petit-déjeuner", pct: 20 },
+  { id: "lunch", label: "Déjeuner", pct: 40 },
+  { id: "dinner", label: "Dîner", pct: 40 },
+];
+
+export function mealTargetsOf(goals: NutritionGoals | null | undefined): MealTarget[] {
+  if (goals?.mealTargets && goals.mealTargets.length > 0) {
+    return goals.mealTargets;
+  }
+  return DEFAULT_MEAL_TARGETS;
+}
+
+export function mealTargetTotal(targets: ReadonlyArray<Pick<MealTarget, "pct">>): number {
+  const sum = targets.reduce(
+    (acc, item) => acc + (Number.isFinite(item.pct) && item.pct > 0 ? item.pct : 0),
+    0
+  );
+  return Math.round(sum * 10) / 10;
+}
+
+export function normalizeMealTargets(targets: MealTarget[]): MealTarget[] {
+  const total = targets.reduce(
+    (acc, item) => acc + (Number.isFinite(item.pct) && item.pct > 0 ? item.pct : 0),
+    0
+  );
+  if (total <= 1e-9 || targets.length === 0) return targets.map((t) => ({ ...t }));
+  const scaled = targets.map((t) => ({
+    ...t,
+    pct: Math.round(((Math.max(0, t.pct) / total) * 100) * 10) / 10,
+  }));
+  const roundedTotal = scaled.reduce((acc, item) => acc + item.pct, 0);
+  const diff = Math.round((100 - roundedTotal) * 10) / 10;
+  if (Math.abs(diff) > 0 && scaled.length > 0) {
+    let largestIdx = 0;
+    for (let i = 1; i < scaled.length; i += 1) {
+      if (scaled[i].pct > scaled[largestIdx].pct) largestIdx = i;
+    }
+    scaled[largestIdx].pct = Math.max(0, Math.round((scaled[largestIdx].pct + diff) * 10) / 10);
+  }
+  return scaled;
+}
+
+export interface MealNutritionTarget {
+  energyKcal: number | null;
+  proteinG: number | null;
+  carbohydrateG: number | null;
+  fatG: number | null;
+  fiberG: number | null;
+  saltG: number | null;
+}
+
+/** Calcule la cible nutritionnelle d’un repas à partir des objectifs journaliers et de son %. */
+export function goalsForMeal(
+  goals: NutritionGoals | null | undefined,
+  pct: number
+): MealNutritionTarget {
+  const ratio = Number.isFinite(pct) && pct > 0 ? pct / 100 : 0;
+  const scale = (value: number | null | undefined): number | null => {
+    if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
+      return null;
+    }
+    return value * ratio;
+  };
+  return {
+    energyKcal: scale(goals?.energyKcal),
+    proteinG: scale(goals?.proteinG),
+    carbohydrateG: scale(goals?.carbohydrateG),
+    fatG: scale(goals?.fatG),
+    fiberG: scale(goals?.fiberG),
+    saltG: scale(goals?.saltG),
+  };
+}
+
+export type RecipeOptimizeMode = "proportional" | "optimize";
+
+export interface RecipeOptimizerIngredient {
+  productId: number;
+  productName: string;
+  quantity: number;
+  unit: string;
+  locked?: boolean;
+  cookingMethod?: CookingMethod | null;
+  weightBasis?: WeightBasis | null;
+  yieldFactor?: number | null;
+  nutritionId?: number | null;
+  minFactor?: number;
+  maxFactor?: number;
+}
+
+export interface RecipeOptimizerItemResult {
+  productId: number;
+  productName: string;
+  unit: string;
+  locked: boolean;
+  hasNutrition: boolean;
+  currentQuantity: number;
+  suggestedQuantity: number;
+  factor: number;
+}
+
+export interface RecipeOptimizationResult {
+  mode: RecipeOptimizeMode;
+  items: RecipeOptimizerItemResult[];
+  beforePerPortion: FullNutrients;
+  afterPerPortion: FullNutrients;
+  targetPerPortion: MealNutritionTarget;
+  missing: string[];
+  /** Erreur relative pondérée résiduelle en % (0 % = cible atteinte exactement). */
+  residualErrorPct: number;
+  /** Indique si la recette a pu être ajustée (au moins un ingrédient déverrouillé avec nutrition). */
+  adjustable: boolean;
+}
+
+/** Arrondit une quantité à une précision pratique en cuisine selon son unité. */
+export function roundIngredientQuantity(value: number, unit: string): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  const normalized = unit.trim().toLowerCase();
+  if (unitFamily(unit) === "count") {
+    return Math.max(0.5, Math.round(value * 2) / 2);
+  }
+  if (normalized === "g" || normalized === "ml") {
+    return value >= 10 ? Math.round(value) : Math.round(value * 2) / 2;
+  }
+  if (normalized === "cl") {
+    return Math.round(value * 10) / 10;
+  }
+  if (normalized === "kg" || normalized === "l" || normalized === "litre" || normalized === "litres") {
+    return Math.round(value * 100) / 100;
+  }
+  return value >= 10 ? Math.round(value * 10) / 10 : Math.round(value * 100) / 100;
+}
+
+interface NutrientVec {
+  energyKcal: number;
+  proteinG: number;
+  carbohydrateG: number;
+  fatG: number;
+  fiberG: number;
+}
+
+function nutrientVecFromFull(full: FullNutrients): NutrientVec {
+  return {
+    energyKcal: full.energyKcal,
+    proteinG: full.proteinG,
+    carbohydrateG: full.carbohydrateG,
+    fatG: full.fatG,
+    fiberG: full.fiberG,
+  };
+}
+
+function objectiveError(
+  total: NutrientVec,
+  target: NutrientVec,
+  weights: NutrientVec
+): number {
+  let err = 0;
+  if (target.energyKcal > 0 && weights.energyKcal > 0) {
+    const d = (total.energyKcal - target.energyKcal) / target.energyKcal;
+    err += weights.energyKcal * d * d;
+  }
+  if (target.proteinG > 0 && weights.proteinG > 0) {
+    const d = (total.proteinG - target.proteinG) / target.proteinG;
+    err += weights.proteinG * d * d;
+  }
+  if (target.carbohydrateG > 0 && weights.carbohydrateG > 0) {
+    const d = (total.carbohydrateG - target.carbohydrateG) / target.carbohydrateG;
+    err += weights.carbohydrateG * d * d;
+  }
+  if (target.fatG > 0 && weights.fatG > 0) {
+    const d = (total.fatG - target.fatG) / target.fatG;
+    err += weights.fatG * d * d;
+  }
+  if (target.fiberG > 0 && weights.fiberG > 0) {
+    const d = (total.fiberG - target.fiberG) / target.fiberG;
+    err += weights.fiberG * d * d;
+  }
+  return err;
+}
+
+/**
+ * Calcule des poids d’ingrédients ajustés (100 % déterministe, sans IA) pour rapprocher
+ * une portion de recette d’une cible nutritionnelle de repas.
+ */
+export function optimizeRecipeIngredients(
+  ingredients: RecipeOptimizerIngredient[],
+  servings: number,
+  targetPerPortion: MealNutritionTarget,
+  products: ShoppingProduct[],
+  entries: NutritionEntry[],
+  lots?: ShoppingLot[],
+  options?: {
+    mode?: RecipeOptimizeMode;
+    defaultMinFactor?: number;
+    defaultMaxFactor?: number;
+  }
+): RecipeOptimizationResult {
+  const mode: RecipeOptimizeMode = options?.mode ?? "optimize";
+  const safeServings = servings > 0 && Number.isFinite(servings) ? servings : 1;
+  const defaultMin = options?.defaultMinFactor ?? 0.2;
+  const defaultMax = options?.defaultMaxFactor ?? 4.0;
+  const productById = new Map(products.map((p) => [p.id, p]));
+  const entryById = new Map(entries.map((e) => [e.id, e]));
+
+  const missing: string[] = [];
+  const unitVectors: Array<FullNutrients | null> = [];
+  const beforeTotal = emptyFullNutrients();
+
+  for (const ing of ingredients) {
+    const product = productById.get(ing.productId);
+    const lotNutritionId = product ? activeLotNutritionId(lots, product.id) : null;
+    const chosenId = ing.nutritionId ?? lotNutritionId ?? product?.nutritionId ?? null;
+    const entry = chosenId !== null ? entryById.get(chosenId) : undefined;
+    const baseResult =
+      ing.quantity > 0
+        ? productMacros(entry, 1, ing.unit, {
+            product,
+            cookingMethod: ing.cookingMethod,
+            weightBasis: ing.weightBasis ?? "raw",
+            yieldFactor: ing.yieldFactor,
+          })
+        : null;
+    if (!baseResult) {
+      missing.push(ing.productName);
+      unitVectors.push(null);
+      continue;
+    }
+    unitVectors.push(baseResult.full);
+    addFullNutrients(beforeTotal, baseResult.full, ing.quantity);
+  }
+
+  const totalTarget: NutrientVec = {
+    energyKcal: (targetPerPortion.energyKcal ?? 0) * safeServings,
+    proteinG: (targetPerPortion.proteinG ?? 0) * safeServings,
+    carbohydrateG: (targetPerPortion.carbohydrateG ?? 0) * safeServings,
+    fatG: (targetPerPortion.fatG ?? 0) * safeServings,
+    fiberG: (targetPerPortion.fiberG ?? 0) * safeServings,
+  };
+  const weights: NutrientVec = {
+    energyKcal: totalTarget.energyKcal > 0 ? 2.0 : 0,
+    proteinG: totalTarget.proteinG > 0 ? 1.6 : 0,
+    carbohydrateG: totalTarget.carbohydrateG > 0 ? 1.2 : 0,
+    fatG: totalTarget.fatG > 0 ? 1.2 : 0,
+    fiberG: totalTarget.fiberG > 0 ? 0.5 : 0,
+  };
+  const weightSum =
+    weights.energyKcal +
+    weights.proteinG +
+    weights.carbohydrateG +
+    weights.fatG +
+    weights.fiberG;
+
+  const factors = ingredients.map(() => 1.0);
+  const adjustableIndices = ingredients
+    .map((ing, idx) =>
+      !ing.locked && ing.quantity > 0 && unitVectors[idx] !== null ? idx : -1
+    )
+    .filter((idx) => idx >= 0);
+
+  if (adjustableIndices.length > 0 && weightSum > 0) {
+    if (mode === "proportional") {
+      // Calcul d'un facteur global unique sur les ingrédients déverrouillés
+      let lockedKcal = 0;
+      let freeKcal = 0;
+      for (let i = 0; i < ingredients.length; i += 1) {
+        const uv = unitVectors[i];
+        if (!uv) continue;
+        const contribution = uv.energyKcal * ingredients[i].quantity;
+        if (ingredients[i].locked) lockedKcal += contribution;
+        else freeKcal += contribution;
+      }
+      let k = 1.0;
+      if (totalTarget.energyKcal > 0 && freeKcal > 1e-6) {
+        k = (totalTarget.energyKcal - lockedKcal) / freeKcal;
+      } else {
+        // Repli si l'énergie cible n'est pas définie : ratio sur la somme des macros pondérées
+        const current = nutrientVecFromFull(beforeTotal);
+        let num = 0;
+        let den = 0;
+        for (const key of ["proteinG", "carbohydrateG", "fatG", "fiberG"] as const) {
+          if (totalTarget[key] > 0 && current[key] > 1e-6) {
+            num += weights[key] * (totalTarget[key] / current[key]);
+            den += weights[key];
+          }
+        }
+        if (den > 0) k = num / den;
+      }
+      const clampedK = Math.min(defaultMax, Math.max(defaultMin, k));
+      for (const idx of adjustableIndices) {
+        const ing = ingredients[idx];
+        const minF = ing.minFactor ?? defaultMin;
+        const maxF = ing.maxFactor ?? defaultMax;
+        factors[idx] = Math.min(maxF, Math.max(minF, clampedK));
+      }
+    } else {
+      // Descente de coordonnées exacte (moindres carrés bornés) + faible régularisation
+      // pour préserver l'équilibre culinaire quand plusieurs solutions sont proches.
+      const regLambda = 0.015;
+      const currentTotal = nutrientVecFromFull(beforeTotal);
+      const keys = [
+        "energyKcal",
+        "proteinG",
+        "carbohydrateG",
+        "fatG",
+        "fiberG",
+      ] as const;
+
+      for (let iter = 0; iter < 60; iter += 1) {
+        let maxDelta = 0;
+        for (const idx of adjustableIndices) {
+          const ing = ingredients[idx];
+          const uv = unitVectors[idx]!;
+          const minF = ing.minFactor ?? defaultMin;
+          const maxF = ing.maxFactor ?? defaultMax;
+          const oldF = factors[idx];
+
+          // Solveur analytique 1D : minimise sum_m w_m * ((rest_m + f * a_m - t_m)/t_m)^2 + lambda*(f-1)^2
+          let num = regLambda * 1.0;
+          let den = regLambda;
+          for (const key of keys) {
+            const w = weights[key];
+            const t = totalTarget[key];
+            if (w <= 0 || t <= 0) continue;
+            const a = uv[key] * ing.quantity;
+            const rest = currentTotal[key] - oldF * a;
+            const coef = a / t;
+            const rhs = (t - rest) / t;
+            num += w * coef * rhs;
+            den += w * coef * coef;
+          }
+          const rawNext = den > 1e-12 ? num / den : oldF;
+          const nextF = Math.min(maxF, Math.max(minF, rawNext));
+          const delta = nextF - oldF;
+          if (Math.abs(delta) > 1e-9) {
+            factors[idx] = nextF;
+            for (const key of keys) {
+              currentTotal[key] += delta * uv[key] * ing.quantity;
+            }
+            if (Math.abs(delta) > maxDelta) maxDelta = Math.abs(delta);
+          }
+        }
+        if (maxDelta < 1e-4) break;
+      }
+    }
+  }
+
+  const afterTotal = emptyFullNutrients();
+  const items: RecipeOptimizerItemResult[] = ingredients.map((ing, idx) => {
+    const uv = unitVectors[idx];
+    const hasNutrition = uv !== null;
+    const rawSuggested = ing.locked || !hasNutrition ? ing.quantity : ing.quantity * factors[idx];
+    const suggestedQuantity =
+      ing.locked || !hasNutrition
+        ? ing.quantity
+        : roundIngredientQuantity(rawSuggested, ing.unit);
+    if (uv) {
+      addFullNutrients(afterTotal, uv, suggestedQuantity);
+    }
+    return {
+      productId: ing.productId,
+      productName: ing.productName,
+      unit: ing.unit,
+      locked: Boolean(ing.locked),
+      hasNutrition,
+      currentQuantity: ing.quantity,
+      suggestedQuantity,
+      factor: ing.quantity > 0 ? suggestedQuantity / ing.quantity : 1,
+    };
+  });
+
+  const residualError =
+    weightSum > 0
+      ? Math.sqrt(objectiveError(nutrientVecFromFull(afterTotal), totalTarget, weights) / weightSum)
+      : 0;
+
+  return {
+    mode,
+    items,
+    beforePerPortion: scaleFullNutrients(beforeTotal, 1 / safeServings),
+    afterPerPortion: scaleFullNutrients(afterTotal, 1 / safeServings),
+    targetPerPortion,
+    missing,
+    residualErrorPct: Math.round(residualError * 1000) / 10,
+    adjustable: adjustableIndices.length > 0 && weightSum > 0,
   };
 }
