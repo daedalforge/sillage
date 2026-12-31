@@ -7,15 +7,20 @@
     ChartCandlestick,
     ChartLine,
     ChartPie,
+    ChevronDown,
+    ChevronUp,
     HandCoins,
     House,
+    ListChecks,
     Package,
     Pencil,
     PiggyBank,
     Plus,
     ShieldCheck,
     Star,
+    Trash2,
     WalletCards,
+    X,
   } from "@lucide/svelte";
   import { api } from "../api";
   import {
@@ -28,14 +33,26 @@
     envelopeGain,
     envelopeKindLabel,
     envelopeValue,
+    formatAmountInput,
+    formatDateShort,
     formatMoney,
+    formatMonthLong,
     investmentEnvelopes,
     isDefaultCashAccount,
     provisionEnvelopes,
     parseAmount,
     plural,
+    round2,
     treasurySummary,
   } from "../domain";
+  import {
+    allTransferPresets,
+    computeAccountAutoForecast,
+    createCustomTransferPreset,
+    loadCustomTransferPresets,
+    saveCustomTransferPresets,
+    type TransferPreset,
+  } from "../transferPresets";
   import { app, handleMutation, openModal, showToast } from "../store.svelte";
   import type {
     Account,
@@ -118,6 +135,31 @@
   let transferAmount = $state("300,00");
   let transferDate = $state(initialTransfer.transferDate);
 
+  let customPresets = $state<TransferPreset[]>(loadCustomTransferPresets());
+  let activePresetId = $state<string>("free");
+  let targetOverride = $state<string>("");
+  let manualAmountEdited = $state(false);
+  let showCalcDetails = $state(false);
+  let showNewPresetForm = $state(false);
+  let newPresetName = $state("");
+  let newPresetTarget = $state("10");
+  let newPresetIncludeIncomes = $state(true);
+  let newPresetIncludeYearly = $state(true);
+
+  let batchDialog = $state<HTMLDialogElement | null>(null);
+  let batchSelected = $state<Record<number, boolean>>({});
+  let batchSubmitting = $state(false);
+
+  const presets = $derived(allTransferPresets(customPresets));
+  const activePreset = $derived(
+    presets.find((preset) => preset.id === activePresetId) ?? presets[0]
+  );
+  const effectiveTarget = $derived.by(() => {
+    if (activePreset.targetBalance === null) return null;
+    const parsed = parseAmount(targetOverride);
+    return parsed !== null ? round2(parsed) : activePreset.targetBalance;
+  });
+
   const source = $derived(
     sourceAccounts.find((account) => account.id === sourceId) ||
       defaultCashAccount(data) ||
@@ -145,11 +187,189 @@
     return list;
   });
   const destination = $derived(destinations.find((item) => item.value === destinationValue) || destinations[0]);
+  const destinationAccount = $derived(
+    destination?.toAccountId != null
+      ? sourceAccounts.find((account) => account.id === destination.toAccountId) ?? null
+      : null
+  );
   const destinationIsProvision = $derived.by(() => {
     const envelopeId = destination?.toEnvelopeId;
     if (!envelopeId) return false;
     return data.envelopes.find((envelope) => envelope.id === envelopeId)?.kind === "provision";
   });
+
+  const autoForecast = $derived.by(() => {
+    if (effectiveTarget === null || !destinationAccount) return null;
+    return computeAccountAutoForecast(data, destinationAccount, {
+      month: currentMonth,
+      targetBalance: effectiveTarget,
+      includeIncomes: activePreset.includeIncomes,
+      includeYearly: activePreset.includeYearly,
+    });
+  });
+
+  const batchPreset = $derived(
+    activePreset.targetBalance !== null
+      ? activePreset
+      : presets.find((preset) => preset.targetBalance !== null) ?? activePreset
+  );
+  const batchTarget = $derived(
+    activePreset.targetBalance !== null && effectiveTarget !== null
+      ? effectiveTarget
+      : batchPreset.targetBalance ?? 10
+  );
+  const batchRows = $derived.by(() => {
+    if (!source) return [];
+    return sourceAccounts
+      .filter((account) => account.id !== source.id)
+      .map((account) => ({
+        account,
+        forecast: computeAccountAutoForecast(data, account, {
+          month: currentMonth,
+          targetBalance: batchTarget,
+          includeIncomes: batchPreset.includeIncomes,
+          includeYearly: batchPreset.includeYearly,
+        }),
+      }));
+  });
+  const batchTotal = $derived(
+    round2(
+      batchRows.reduce(
+        (sum, row) => (batchSelected[row.account.id] ? sum + row.forecast.recommendedTransfer : sum),
+        0
+      )
+    )
+  );
+  const batchSelectedCount = $derived(
+    batchRows.filter((row) => batchSelected[row.account.id] && row.forecast.recommendedTransfer > 0).length
+  );
+
+  const previewAmount = $derived(parseAmount(transferAmount) ?? 0);
+  const previewSourceAfter = $derived(
+    source ? round2(accountCurrentBalance(data, source) - previewAmount) : 0
+  );
+  const previewDestEnd = $derived(
+    autoForecast ? round2(autoForecast.projectedBalance + previewAmount) : null
+  );
+
+  $effect(() => {
+    if (!autoForecast || manualAmountEdited) return;
+    transferAmount = formatAmountInput(autoForecast.recommendedTransfer);
+  });
+
+  function selectPreset(preset: TransferPreset): void {
+    activePresetId = preset.id;
+    targetOverride = preset.targetBalance === null ? "" : String(preset.targetBalance).replace(".", ",");
+    manualAmountEdited = false;
+    if (preset.targetBalance === null) {
+      showCalcDetails = false;
+      transferAmount = "300,00";
+    }
+  }
+
+  function saveNewPreset(): void {
+    const name = newPresetName.trim();
+    const target = parseAmount(newPresetTarget);
+    if (!name) {
+      showToast("Donnez un nom au pré-réglage.");
+      return;
+    }
+    if (target === null) {
+      showToast("Indiquez un solde cible valide.");
+      return;
+    }
+    const created = createCustomTransferPreset({
+      name,
+      targetBalance: target,
+      includeIncomes: newPresetIncludeIncomes,
+      includeYearly: newPresetIncludeYearly,
+    });
+    customPresets = [...customPresets, created];
+    saveCustomTransferPresets(customPresets);
+    newPresetName = "";
+    newPresetTarget = "10";
+    showNewPresetForm = false;
+    selectPreset(created);
+    showToast(`Pré-réglage « ${created.name} » enregistré.`);
+  }
+
+  function deleteCustomPreset(id: string): void {
+    customPresets = customPresets.filter((preset) => preset.id !== id);
+    saveCustomTransferPresets(customPresets);
+    if (activePresetId === id) {
+      selectPreset(presets[0]);
+    }
+    showToast("Pré-réglage supprimé.");
+  }
+
+  function openBatchModal(): void {
+    const next: Record<number, boolean> = {};
+    for (const row of batchRows) {
+      next[row.account.id] = row.account.kind === "checking" && row.forecast.recommendedTransfer > 0;
+    }
+    batchSelected = next;
+    batchDialog?.showModal();
+  }
+
+  function closeBatchModal(): void {
+    batchDialog?.close();
+  }
+
+  function handleBatchBackdrop(event: MouseEvent): void {
+    if (!batchDialog || event.target !== batchDialog) return;
+    const rect = batchDialog.getBoundingClientRect();
+    const inside =
+      event.clientX >= rect.left &&
+      event.clientX <= rect.right &&
+      event.clientY >= rect.top &&
+      event.clientY <= rect.bottom;
+    if (!inside) closeBatchModal();
+  }
+
+  async function submitBatchTransfers(): Promise<void> {
+    if (!source) return;
+    const toCreate = batchRows.filter(
+      (row) => batchSelected[row.account.id] && row.forecast.recommendedTransfer > 0
+    );
+    if (toCreate.length === 0) {
+      showToast("Sélectionnez au moins un compte avec un montant positif.");
+      return;
+    }
+    batchSubmitting = true;
+    let createdCount = 0;
+    let createdTotal = 0;
+    try {
+      for (const row of toCreate) {
+        const input: TransactionInput = {
+          id: null,
+          date: transferDate,
+          label: `Virement vers ${row.account.name}`,
+          amount: row.forecast.recommendedTransfer,
+          kind: "transfer",
+          categoryId: null,
+          accountId: source.id,
+          toAccountId: row.account.id,
+          toEnvelopeId: null,
+          creditId: null,
+          note: `Pré-réglage ${batchPreset.name} (${formatMonthLong(currentMonth)})`,
+          recurring: false,
+        };
+        const ok = await handleMutation(() => api.saveTransaction(input));
+        if (!ok) break;
+        createdCount += 1;
+        createdTotal = round2(createdTotal + row.forecast.recommendedTransfer);
+      }
+    } finally {
+      batchSubmitting = false;
+    }
+    if (createdCount > 0) {
+      closeBatchModal();
+      manualAmountEdited = false;
+      showToast(
+        `${createdCount} ${plural(createdCount, "virement enregistré", "virements enregistrés")} (${formatMoney(createdTotal, 2)}).`
+      );
+    }
+  }
 
   async function submitTransfer(): Promise<void> {
     const amount = parseAmount(transferAmount);
@@ -172,13 +392,19 @@
       toAccountId: destination.toAccountId ?? null,
       toEnvelopeId: destination.toEnvelopeId ?? null,
       creditId: null,
-      note: "",
+      note:
+        activePreset.targetBalance !== null
+          ? `Pré-réglage ${activePreset.name} (${formatMonthLong(currentMonth)})`
+          : "",
       recurring: false,
     };
     const ok = await handleMutation(() => api.saveTransaction(input));
     if (!ok) return;
     showToast("Virement enregistré.");
-    transferAmount = "300,00";
+    manualAmountEdited = false;
+    if (activePreset.targetBalance === null) {
+      transferAmount = "300,00";
+    }
   }
 
   function openAccountEditor(account: Account): void {
@@ -503,8 +729,23 @@
 
     <div class="stack">
       <article class="panel transfer-panel">
-        <p class="eyebrow">Virement interne</p>
-        <h2 class="section-title">Déplacer de l’argent</h2>
+        <div class="transfer-panel-head">
+          <div>
+            <p class="eyebrow">Virement interne</p>
+            <h2 class="section-title">Déplacer de l’argent</h2>
+          </div>
+          {#if sourceAccounts.length > 1}
+            <button
+              class="btn btn--soft btn--sm transfer-batch-btn"
+              type="button"
+              title="Préparer plusieurs virements de début de mois"
+              onclick={openBatchModal}
+            >
+              <ListChecks size={14} strokeWidth={1.75} aria-hidden="true" />
+              Multi-comptes
+            </button>
+          {/if}
+        </div>
         <p class="section-sub">Entre deux comptes, sans créer de dépense supplémentaire.</p>
         {#if sourceAccounts.length === 0}
           <div class="empty-state empty-state--compact">
@@ -512,10 +753,83 @@
             <span>Les virements sont possibles entre vos comptes et vos placements.</span>
           </div>
         {:else}
+          <div class="transfer-presets">
+            <div class="transfer-presets-head">
+              <span>Pré-réglage</span>
+              <button
+                type="button"
+                class="transfer-preset-add"
+                onclick={() => (showNewPresetForm = !showNewPresetForm)}
+              >
+                {showNewPresetForm ? "Fermer" : "+ Nouveau"}
+              </button>
+            </div>
+            <div class="transfer-preset-pills" role="group" aria-label="Pré-réglages de virement">
+              {#each presets as preset (preset.id)}
+                <div class={["transfer-preset-chip", preset.id === activePresetId && "is-active"]}>
+                  <button
+                    type="button"
+                    class="transfer-preset-btn"
+                    onclick={() => selectPreset(preset)}
+                  >
+                    {preset.name}
+                  </button>
+                  {#if !preset.builtIn}
+                    <button
+                      type="button"
+                      class="transfer-preset-del"
+                      aria-label={`Supprimer le pré-réglage ${preset.name}`}
+                      onclick={() => deleteCustomPreset(preset.id)}
+                    >
+                      <Trash2 size={11} strokeWidth={1.8} aria-hidden="true" />
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+
+            {#if showNewPresetForm}
+              <div class="transfer-new-preset">
+                <div class="transfer-new-preset-grid">
+                  <label class="field">
+                    <span>Nom</span>
+                    <input type="text" placeholder="Ex. Coussin 50 €" bind:value={newPresetName} />
+                  </label>
+                  <label class="field">
+                    <span>Cible fin de mois (€)</span>
+                    <input type="text" inputmode="decimal" bind:value={newPresetTarget} />
+                  </label>
+                </div>
+                <label class="transfer-check">
+                  <input type="checkbox" bind:checked={newPresetIncludeIncomes} />
+                  <span>Inclure les revenus et virements entrants automatiques</span>
+                </label>
+                <label class="transfer-check">
+                  <input type="checkbox" bind:checked={newPresetIncludeYearly} />
+                  <span>Inclure les récurrences annuelles du mois</span>
+                </label>
+                <div class="transfer-new-preset-actions">
+                  <button type="button" class="btn btn--soft btn--sm" onclick={() => (showNewPresetForm = false)}>
+                    Annuler
+                  </button>
+                  <button type="button" class="btn btn--dark btn--sm" onclick={saveNewPreset}>
+                    Enregistrer
+                  </button>
+                </div>
+              </div>
+            {/if}
+          </div>
+
           <form class="transfer-form" onsubmit={(event) => { event.preventDefault(); void submitTransfer(); }}>
             <label class="field">
               <span>Depuis</span>
-              <select value={source?.id ?? ""} onchange={(event) => (sourceId = Number(event.currentTarget.value))}>
+              <select
+                value={source?.id ?? ""}
+                onchange={(event) => {
+                  sourceId = Number(event.currentTarget.value);
+                  manualAmountEdited = false;
+                }}
+              >
                 {#each sourceAccounts as account (account.id)}
                   <option value={account.id}>{account.name}, {formatMoney(accountCurrentBalance(data, account))}</option>
                 {/each}
@@ -524,16 +838,122 @@
             <div class="transfer-arrow" aria-hidden="true"><ArrowDown size={15} strokeWidth={1.75} /></div>
             <label class="field">
               <span>Vers</span>
-              <select value={destination?.value ?? ""} onchange={(event) => (destinationValue = event.currentTarget.value)} disabled={destinations.length === 0}>
+              <select
+                value={destination?.value ?? ""}
+                onchange={(event) => {
+                  destinationValue = event.currentTarget.value;
+                  manualAmountEdited = false;
+                }}
+                disabled={destinations.length === 0}
+              >
                 {#each destinations as item (item.value)}
                   <option value={item.value}>{item.label}</option>
                 {/each}
               </select>
             </label>
+
+            {#if activePreset.targetBalance !== null}
+              {#if autoForecast}
+                <div class="transfer-calc">
+                  <div class="transfer-calc-head">
+                    <strong>Pré-calcul · {formatMonthLong(currentMonth)}</strong>
+                    <label class="transfer-calc-target">
+                      <span>Cible</span>
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        aria-label="Solde cible en fin de mois"
+                        bind:value={targetOverride}
+                        oninput={() => (manualAmountEdited = false)}
+                      />
+                      <span>€</span>
+                    </label>
+                  </div>
+
+                  <div class="transfer-calc-rows">
+                    <div class="transfer-calc-row">
+                      <span>Solde actuel</span>
+                      <strong>{formatMoney(autoForecast.currentBalance, 2)}</strong>
+                    </div>
+                    <div class="transfer-calc-row">
+                      <span>Prélèvements auto. ({autoForecast.expenseCount})</span>
+                      <strong class="is-negative">−{formatMoney(autoForecast.expensesTotal, 2)}</strong>
+                    </div>
+                    {#if autoForecast.includeIncomes && autoForecast.incomeCount > 0}
+                      <div class="transfer-calc-row">
+                        <span>Revenus auto. ({autoForecast.incomeCount})</span>
+                        <strong class="is-positive">+{formatMoney(autoForecast.incomesTotal, 2)}</strong>
+                      </div>
+                    {/if}
+                    <div class="transfer-calc-row transfer-calc-row--total">
+                      <span>Solde projeté sans virement</span>
+                      <strong class={autoForecast.projectedBalance < autoForecast.targetBalance ? "is-negative" : "is-positive"}>
+                        {formatMoney(autoForecast.projectedBalance, 2)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div class={["transfer-calc-result", autoForecast.recommendedTransfer > 0 ? "is-needed" : "is-covered"]}>
+                    <span>
+                      {autoForecast.recommendedTransfer > 0
+                        ? `À virer pour finir à ${formatMoney(autoForecast.targetBalance, 2)}`
+                        : "Objectif déjà couvert"}
+                    </span>
+                    <strong>{formatMoney(autoForecast.recommendedTransfer, 2)}</strong>
+                  </div>
+
+                  {#if autoForecast.items.length > 0}
+                    <button
+                      type="button"
+                      class="transfer-calc-toggle"
+                      onclick={() => (showCalcDetails = !showCalcDetails)}
+                    >
+                      {#if showCalcDetails}
+                        <ChevronUp size={13} strokeWidth={1.8} aria-hidden="true" />
+                        Masquer le détail des {autoForecast.items.length} échéances
+                      {:else}
+                        <ChevronDown size={13} strokeWidth={1.8} aria-hidden="true" />
+                        Voir le détail des {autoForecast.items.length} échéances
+                      {/if}
+                    </button>
+                    {#if showCalcDetails}
+                      <ul class="transfer-calc-list">
+                        {#each autoForecast.items as item (item.key)}
+                          <li class={item.alreadyPosted ? "is-posted" : ""}>
+                            <span class="transfer-calc-item-label">
+                              <span>{formatDateShort(item.date)} · {item.label}</span>
+                              {#if item.alreadyPosted}
+                                <em>déjà passé</em>
+                              {:else if item.frequency === "yearly"}
+                                <em>annuel</em>
+                              {/if}
+                            </span>
+                            <strong class={item.signedAmount >= 0 ? "is-positive" : "is-negative"}>
+                              {item.signedAmount >= 0 ? "+" : "−"}{formatMoney(Math.abs(item.signedAmount), 2)}
+                            </strong>
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
+                  {/if}
+                </div>
+              {:else}
+                <p class="transfer-calc-hint">
+                  Le pré-calcul est disponible pour les comptes courants, livrets et espèces.
+                </p>
+              {/if}
+            {/if}
+
             <label class="field">
               <span>Montant</span>
               <span class="input-suffix">
-                <input type="text" inputmode="decimal" bind:value={transferAmount} aria-label="Montant du virement" />
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  bind:value={transferAmount}
+                  oninput={() => (manualAmountEdited = true)}
+                  aria-label="Montant du virement"
+                />
                 <span>€</span>
               </span>
             </label>
@@ -541,6 +961,16 @@
               <span>Date</span>
               <input type="date" bind:value={transferDate} aria-label="Date du virement" />
             </label>
+
+            {#if previewAmount > 0 && source}
+              <div class="transfer-preview">
+                <span>Source après : <strong>{formatMoney(previewSourceAfter, 2)}</strong></span>
+                {#if previewDestEnd !== null}
+                  <span>Fin de mois dest. : <strong>{formatMoney(previewDestEnd, 2)}</strong></span>
+                {/if}
+              </div>
+            {/if}
+
             <button class="btn btn--dark btn--block" type="submit" disabled={app.saving || !destination}>
               Enregistrer le virement
             </button>
@@ -554,11 +984,108 @@
           {#if destinationIsProvision}
             Un virement vers une provision sort l’argent du compte source et l’ajoute à la
             réserve, sans créer de dépense.
+          {:else if activePreset.targetBalance !== null}
+            Seules les récurrences automatiques actives du mois sont comptées (jamais les
+            opérations manuelles). Un virement ne modifie pas votre budget.
           {:else}
             Un virement n’est pas une dépense : il ne modifie pas votre budget.
           {/if}
         </p>
       </article>
+
+      <dialog
+        bind:this={batchDialog}
+        class="dialog dialog--wide"
+        aria-labelledby="transfer-batch-title"
+        onclick={handleBatchBackdrop}
+      >
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow">Virements de début de mois · {formatMonthLong(currentMonth)}</p>
+            <h2 class="section-title" id="transfer-batch-title">Alimenter plusieurs comptes</h2>
+          </div>
+          <button class="icon-button icon-button--tiny" type="button" aria-label="Fermer" onclick={closeBatchModal}>
+            <X size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+        <p class="section-sub">
+          Depuis <strong>{source?.name ?? "—"}</strong> avec le pré-réglage
+          <strong>{batchPreset.name}</strong> (cible {formatMoney(batchTarget, 2)}).
+          Seules les opérations automatiques actives du mois sont prises en compte.
+        </p>
+        <div class="table-wrap transfer-batch-table-wrap">
+          <table class="ledger transfer-batch-table">
+            <thead>
+              <tr>
+                <th scope="col"><span class="sr-only">Inclure</span></th>
+                <th scope="col">Compte</th>
+                <th scope="col" class="num">Solde actuel</th>
+                <th scope="col" class="num">Auto. du mois</th>
+                <th scope="col" class="num">Projeté</th>
+                <th scope="col" class="num">À virer</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each batchRows as row (row.account.id)}
+                {const autoNet = $derived(round2(row.forecast.incomesTotal - row.forecast.expensesTotal))}
+                <tr class={batchSelected[row.account.id] ? "" : "is-muted"}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`Inclure ${row.account.name}`}
+                      checked={Boolean(batchSelected[row.account.id])}
+                      onchange={(event) => {
+                        batchSelected = {
+                          ...batchSelected,
+                          [row.account.id]: event.currentTarget.checked,
+                        };
+                      }}
+                    />
+                  </td>
+                  <td>
+                    <span class="op-label">{row.account.name}</span>
+                    <span class="op-account">{accountKindLabel(row.account.kind)}</span>
+                  </td>
+                  <td class="num">{formatMoney(row.forecast.currentBalance, 2)}</td>
+                  <td class={["num", autoNet < 0 ? "is-negative" : autoNet > 0 ? "is-positive" : ""]}>
+                    {autoNet === 0 ? "—" : `${autoNet > 0 ? "+" : "−"}${formatMoney(Math.abs(autoNet), 2)}`}
+                  </td>
+                  <td class={["num", row.forecast.projectedBalance < batchTarget ? "is-negative" : "is-positive"]}>
+                    {formatMoney(row.forecast.projectedBalance, 2)}
+                  </td>
+                  <td class="num">
+                    <strong>{row.forecast.recommendedTransfer > 0 ? formatMoney(row.forecast.recommendedTransfer, 2) : "—"}</strong>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        <div class="transfer-batch-footer">
+          <div class="transfer-batch-summary">
+            <span>Total à virer : <strong>{formatMoney(batchTotal, 2)}</strong></span>
+            {#if source}
+              <span>
+                Solde de {source.name} après :
+                <strong>{formatMoney(round2(accountCurrentBalance(data, source) - batchTotal), 2)}</strong>
+              </span>
+            {/if}
+          </div>
+          <div class="transfer-batch-actions">
+            <button class="btn btn--soft btn--sm" type="button" onclick={closeBatchModal}>Annuler</button>
+            <button
+              class="btn btn--dark btn--sm"
+              type="button"
+              disabled={batchSubmitting || app.saving || batchSelectedCount === 0}
+              onclick={() => void submitBatchTransfers()}
+            >
+              {batchSubmitting
+                ? "Enregistrement…"
+                : `Enregistrer ${batchSelectedCount} ${plural(batchSelectedCount, "virement", "virements")}`}
+            </button>
+          </div>
+        </div>
+      </dialog>
 
       <article class="panel local-panel">
         <span class="local-panel-icon"><ShieldCheck size={17} strokeWidth={1.75} aria-hidden="true" /></span>

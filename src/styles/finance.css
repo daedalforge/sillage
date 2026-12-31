@@ -2659,3 +2659,381 @@
   stroke-width: 2;
 }
 
+.transfer-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.transfer-batch-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.transfer-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.transfer-presets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.transfer-preset-add {
+  padding: 0;
+  color: var(--forest);
+  font-size: 11px;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.transfer-preset-add:hover {
+  text-decoration: underline;
+}
+
+.transfer-preset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.transfer-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.transfer-preset-chip.is-active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--on-dark);
+}
+
+.transfer-preset-btn {
+  padding: 5px 10px;
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.transfer-preset-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 7px 4px 2px;
+  color: inherit;
+  opacity: 0.72;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.transfer-preset-del:hover {
+  opacity: 1;
+}
+
+.transfer-new-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+}
+
+.transfer-new-preset-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 0.75fr;
+  gap: 8px;
+}
+
+.transfer-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.transfer-check input {
+  accent-color: var(--forest);
+}
+
+.transfer-new-preset-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.transfer-calc {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+}
+
+.transfer-calc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.transfer-calc-head strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.transfer-calc-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.transfer-calc-target input {
+  width: 56px;
+  height: 26px;
+  padding: 0 6px;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: right;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.transfer-calc-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 11.5px;
+}
+
+.transfer-calc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.transfer-calc-row strong {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.transfer-calc-row strong.is-positive {
+  color: var(--positive);
+}
+
+.transfer-calc-row strong.is-negative {
+  color: var(--negative);
+}
+
+.transfer-calc-row--total {
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink-soft);
+}
+
+.transfer-calc-row--total strong {
+  font-weight: 600;
+}
+
+.transfer-calc-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.transfer-calc-result.is-needed {
+  background: var(--lime-soft);
+  border-color: var(--lime-strong);
+  color: var(--ink);
+}
+
+.transfer-calc-result.is-covered {
+  background: var(--positive-soft);
+  border-color: var(--positive);
+  color: var(--positive);
+}
+
+.transfer-calc-result strong {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.transfer-calc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  color: var(--forest);
+  font-size: 11px;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.transfer-calc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 0 0;
+  margin: 0;
+  border-top: 1px solid var(--line-soft);
+  list-style: none;
+  font-size: 11px;
+}
+
+.transfer-calc-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.transfer-calc-list li.is-posted {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.transfer-calc-item-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.transfer-calc-item-label em {
+  color: var(--faint);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.transfer-calc-list strong {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.transfer-calc-list strong.is-positive {
+  color: var(--positive);
+}
+
+.transfer-calc-list strong.is-negative {
+  color: var(--negative);
+}
+
+.transfer-calc-hint {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.transfer-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.transfer-preview strong {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.transfer-batch-table-wrap {
+  margin-top: 14px;
+}
+
+.transfer-batch-table tr.is-muted {
+  opacity: 0.58;
+}
+
+.transfer-batch-table td.is-positive {
+  color: var(--positive);
+}
+
+.transfer-batch-table td.is-negative {
+  color: var(--negative);
+}
+
+.transfer-batch-table td .op-account {
+  display: block;
+}
+
+.transfer-batch-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.transfer-batch-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transfer-batch-summary strong {
+  color: var(--ink);
+  font-family: var(--font-mono);
+}
+
+.transfer-batch-actions {
+  display: flex;
+  gap: 8px;
+}
+
+
