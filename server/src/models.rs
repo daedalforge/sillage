@@ -46,6 +46,13 @@ pub struct Support {
     pub value: f64,
     pub color: String,
     pub is_cash: bool,
+    pub symbol: String,
+    pub resolved_symbol: String,
+    pub quantity: Option<f64>,
+    pub invested_amount: Option<f64>,
+    pub unit_price: Option<f64>,
+    pub quote_currency: String,
+    pub quoted_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -239,13 +246,27 @@ pub struct EnvelopeInput {
     pub contributions: f64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvelopeSupportInput {
     pub name: String,
     pub value: f64,
     pub color: String,
     pub is_cash: bool,
+    #[serde(default)]
+    pub symbol: String,
+    #[serde(default)]
+    pub resolved_symbol: String,
+    #[serde(default)]
+    pub quantity: Option<f64>,
+    #[serde(default)]
+    pub invested_amount: Option<f64>,
+    #[serde(default)]
+    pub unit_price: Option<f64>,
+    #[serde(default)]
+    pub quote_currency: String,
+    #[serde(default)]
+    pub quoted_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -360,4 +381,23 @@ pub struct ResetDataResult {
 pub struct RestoreBackupResult {
     pub state: AppState,
     pub safety_backup_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteLookupResult {
+    pub symbol: String,
+    pub resolved_symbol: String,
+    pub name: Option<String>,
+    pub unit_price: f64,
+    pub currency: String,
+    pub quoted_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshQuotesResult {
+    pub state: AppState,
+    pub updated_count: usize,
+    pub errors: Vec<String>,
 }

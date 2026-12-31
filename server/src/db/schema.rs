@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 3;
+pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 4;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS settings (
@@ -55,7 +55,14 @@ CREATE TABLE IF NOT EXISTS supports (
   name TEXT NOT NULL,
   value REAL NOT NULL DEFAULT 0,
   color TEXT NOT NULL DEFAULT '#5f8771',
-  is_cash INTEGER NOT NULL DEFAULT 0
+  is_cash INTEGER NOT NULL DEFAULT 0,
+  symbol TEXT NOT NULL DEFAULT '',
+  resolved_symbol TEXT NOT NULL DEFAULT '',
+  quantity REAL,
+  invested_amount REAL,
+  unit_price REAL,
+  quote_currency TEXT NOT NULL DEFAULT '',
+  quoted_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS recurrences (

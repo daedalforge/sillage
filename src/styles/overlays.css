@@ -814,7 +814,7 @@
     padding-left: 0;
   }
 
-  .support-row {
+  .support-row:not(.support-row--rich) {
     grid-template-columns: 10px minmax(0, 1fr) 30px 66px;
   }
 

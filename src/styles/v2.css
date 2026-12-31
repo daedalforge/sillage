@@ -60,6 +60,16 @@
   color: #7cdba8;
 }
 
+:root[data-theme="dark"] .envelope-badge--pea {
+  color: #8ee3b5;
+  background: rgba(94, 196, 142, 0.16);
+}
+
+:root[data-theme="dark"] .envelope-badge--av {
+  color: #e5b769;
+  background: rgba(229, 183, 105, 0.16);
+}
+
 :root[data-theme="dark"] .text-link,
 :root[data-theme="dark"] .link-button {
   color: var(--lime);

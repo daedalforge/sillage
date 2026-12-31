@@ -76,6 +76,7 @@ fn provision_input(name: &str, value: f64) -> EnvelopeFullInput {
             value,
             color: "#c9d8cc".to_string(),
             is_cash: true,
+            ..Default::default()
         }],
     }
 }
@@ -1693,7 +1694,89 @@ fn restore_backup_migrates_legacy_backup_on_restore() {
         "Ancienne Sauvegarde"
     );
     assert!(column_exists(&current, "accounts", "initial_balance").unwrap());
+    assert!(column_exists(&current, "supports", "symbol").unwrap());
+    assert!(column_exists(&current, "supports", "invested_amount").unwrap());
     assert_eq!(schema_version(&current).unwrap(), CURRENT_SCHEMA_VERSION);
 
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn tracked_pea_supports_persist_cost_basis_and_apply_quote_updates() {
+    let mut conn = seeded_connection();
+    save_envelope_full(
+        &mut conn,
+        EnvelopeFullInput {
+            id: None,
+            name: "PEA Fortuneo".to_string(),
+            kind: "pea".to_string(),
+            provider: "Fortuneo".to_string(),
+            contributions: 10500.0,
+            supports: vec![
+                EnvelopeSupportInput {
+                    name: "MSCI World PEA".to_string(),
+                    value: 10000.0,
+                    color: "#1e4d3b".to_string(),
+                    is_cash: false,
+                    symbol: " ie0002xzsho1 ".to_string(),
+                    quantity: Some(2000.0),
+                    invested_amount: Some(9800.0),
+                    ..Default::default()
+                },
+                EnvelopeSupportInput {
+                    name: "Liquidités".to_string(),
+                    value: 700.0,
+                    color: "#c9d8cc".to_string(),
+                    is_cash: true,
+                    ..Default::default()
+                },
+            ],
+        },
+    )
+    .unwrap();
+
+    let state = state_of(&conn);
+    let pea = state
+        .envelopes
+        .iter()
+        .find(|env| env.name == "PEA Fortuneo")
+        .unwrap();
+    let etf = pea.supports.iter().find(|s| !s.is_cash).unwrap();
+    assert_eq!(etf.symbol, "IE0002XZSHO1");
+    assert_eq!(etf.quantity, Some(2000.0));
+    assert_eq!(etf.invested_amount, Some(9800.0));
+    assert_eq!(etf.value, 10000.0);
+
+    let targets = list_tracked_supports(&conn, Some(pea.id)).unwrap();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].support_id, etf.id);
+
+    let updated = apply_support_quote_updates(
+        &mut conn,
+        &[SupportQuoteUpdate {
+            support_id: etf.id,
+            resolved_symbol: "WPEA.PA".to_string(),
+            unit_price: 5.4235,
+            quote_currency: "EUR".to_string(),
+            quoted_at: "2026-12-31T17:00:00Z".to_string(),
+        }],
+    )
+    .unwrap();
+    assert_eq!(updated, 1);
+
+    let refreshed = state_of(&conn);
+    let refreshed_pea = refreshed
+        .envelopes
+        .iter()
+        .find(|env| env.id == pea.id)
+        .unwrap();
+    let refreshed_etf = refreshed_pea.supports.iter().find(|s| !s.is_cash).unwrap();
+    assert_eq!(refreshed_etf.resolved_symbol, "WPEA.PA");
+    assert_eq!(refreshed_etf.unit_price, Some(5.4235));
+    assert_eq!(refreshed_etf.value, 10847.0);
+    assert_eq!(refreshed_etf.quote_currency, "EUR");
+    assert_eq!(
+        refreshed_etf.quoted_at.as_deref(),
+        Some("2026-12-31T17:00:00Z")
+    );
 }

@@ -89,7 +89,8 @@ pub(crate) fn query_envelopes(conn: &Connection) -> Result<Vec<Envelope>> {
 
 fn query_supports(conn: &Connection, envelope_id: i64) -> Result<Vec<Support>> {
     let mut statement = conn.prepare(
-        "SELECT id, envelope_id, name, value, color, is_cash
+        "SELECT id, envelope_id, name, value, color, is_cash,
+                symbol, resolved_symbol, quantity, invested_amount, unit_price, quote_currency, quoted_at
          FROM supports WHERE envelope_id = ?1 ORDER BY is_cash DESC, id",
     )?;
     let rows = statement.query_map(params![envelope_id], |row| {
@@ -100,6 +101,13 @@ fn query_supports(conn: &Connection, envelope_id: i64) -> Result<Vec<Support>> {
             value: row.get(3)?,
             color: row.get(4)?,
             is_cash: row.get::<_, i64>(5)? != 0,
+            symbol: row.get(6)?,
+            resolved_symbol: row.get(7)?,
+            quantity: row.get(8)?,
+            invested_amount: row.get(9)?,
+            unit_price: row.get(10)?,
+            quote_currency: row.get(11)?,
+            quoted_at: row.get(12)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -1079,6 +1087,26 @@ pub fn save_envelope_full(conn: &mut Connection, input: EnvelopeFullInput) -> Re
             bail!("Le nom d’un support est obligatoire.");
         }
         validate_finite(support.value, "La valeur d’un support")?;
+        if !support.is_cash {
+            if let Some(quantity) = support.quantity {
+                validate_finite(quantity, "La quantité d’un support")?;
+                if quantity <= 0.0 {
+                    bail!("La quantité d’un support doit être strictement positive.");
+                }
+            }
+            if let Some(invested) = support.invested_amount {
+                validate_finite(invested, "Le montant investi d’un support")?;
+                if invested < 0.0 {
+                    bail!("Le montant investi d’un support ne peut pas être négatif.");
+                }
+            }
+            if let Some(unit_price) = support.unit_price {
+                validate_finite(unit_price, "Le cours unitaire d’un support")?;
+                if unit_price < 0.0 {
+                    bail!("Le cours unitaire d’un support ne peut pas être négatif.");
+                }
+            }
+        }
     }
     let tx = conn.transaction()?;
     let envelope_id = if let Some(id) = input.id {
@@ -1127,21 +1155,183 @@ pub fn save_envelope_full(conn: &mut Connection, input: EnvelopeFullInput) -> Re
         } else {
             support.color.trim()
         };
+        let (
+            symbol,
+            resolved_symbol,
+            quantity,
+            invested_amount,
+            unit_price,
+            quote_currency,
+            quoted_at,
+            effective_value,
+        ) = if support.is_cash {
+            (
+                String::new(),
+                String::new(),
+                None,
+                None,
+                None,
+                String::new(),
+                None,
+                round2(support.value),
+            )
+        } else {
+            let clean_symbol = support.symbol.trim().to_uppercase();
+            let clean_resolved = if clean_symbol.is_empty() {
+                String::new()
+            } else {
+                support.resolved_symbol.trim().to_uppercase()
+            };
+            let clean_qty = support.quantity;
+            let clean_invested = support.invested_amount.map(round2);
+            let clean_price = if clean_symbol.is_empty() {
+                None
+            } else {
+                support.unit_price
+            };
+            let clean_currency = if clean_symbol.is_empty() {
+                String::new()
+            } else {
+                support.quote_currency.trim().to_uppercase()
+            };
+            let clean_quoted_at = if clean_symbol.is_empty() {
+                None
+            } else {
+                support
+                    .quoted_at
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+            };
+            let computed_value = match (clean_qty, clean_price) {
+                (Some(q), Some(p)) if !clean_symbol.is_empty() && p > 0.0 => round2(q * p),
+                _ => round2(support.value),
+            };
+            (
+                clean_symbol,
+                clean_resolved,
+                clean_qty,
+                clean_invested,
+                clean_price,
+                clean_currency,
+                clean_quoted_at,
+                computed_value,
+            )
+        };
         tx.execute(
-            "INSERT INTO supports(envelope_id, name, value, color, is_cash)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO supports(
+                envelope_id, name, value, color, is_cash,
+                symbol, resolved_symbol, quantity, invested_amount, unit_price, quote_currency, quoted_at
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 envelope_id,
                 support.name.trim(),
-                round2(support.value),
+                effective_value,
                 color,
-                if support.is_cash { 1 } else { 0 }
+                if support.is_cash { 1 } else { 0 },
+                symbol,
+                resolved_symbol,
+                quantity,
+                invested_amount,
+                unit_price,
+                quote_currency,
+                quoted_at,
             ],
         )?;
     }
     refresh_current_snapshot(&tx)?;
     tx.commit()?;
     Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct TrackedSupportTarget {
+    pub support_id: i64,
+    pub envelope_id: i64,
+    pub symbol: String,
+    pub resolved_symbol: String,
+    pub quantity: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SupportQuoteUpdate {
+    pub support_id: i64,
+    pub resolved_symbol: String,
+    pub unit_price: f64,
+    pub quote_currency: String,
+    pub quoted_at: String,
+}
+
+pub fn list_tracked_supports(
+    conn: &Connection,
+    envelope_id: Option<i64>,
+) -> Result<Vec<TrackedSupportTarget>> {
+    let mut statement = conn.prepare(
+        "SELECT s.id, s.envelope_id, s.symbol, s.resolved_symbol, s.quantity
+         FROM supports s
+         JOIN envelopes e ON e.id = s.envelope_id
+         WHERE s.is_cash = 0
+           AND e.kind <> 'provision'
+           AND TRIM(s.symbol) <> ''
+           AND s.quantity IS NOT NULL
+           AND s.quantity > 0
+           AND (?1 IS NULL OR s.envelope_id = ?1)
+         ORDER BY s.id",
+    )?;
+    let rows = statement.query_map(params![envelope_id], |row| {
+        Ok(TrackedSupportTarget {
+            support_id: row.get(0)?,
+            envelope_id: row.get(1)?,
+            symbol: row.get(2)?,
+            resolved_symbol: row.get(3)?,
+            quantity: row.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn apply_support_quote_updates(
+    conn: &mut Connection,
+    updates: &[SupportQuoteUpdate],
+) -> Result<usize> {
+    if updates.is_empty() {
+        return Ok(0);
+    }
+    let tx = conn.transaction()?;
+    let mut updated = 0_usize;
+    for update in updates {
+        validate_finite(update.unit_price, "Le cours unitaire")?;
+        if update.unit_price <= 0.0 {
+            continue;
+        }
+        let changed = tx.execute(
+            "UPDATE supports
+             SET resolved_symbol = ?1,
+                 unit_price = ?2,
+                 quote_currency = ?3,
+                 quoted_at = ?4,
+                 value = ROUND(quantity * ?2, 2)
+             WHERE id = ?5
+               AND is_cash = 0
+               AND quantity IS NOT NULL
+               AND quantity > 0",
+            params![
+                update.resolved_symbol.trim().to_uppercase(),
+                update.unit_price,
+                update.quote_currency.trim().to_uppercase(),
+                update.quoted_at.trim(),
+                update.support_id,
+            ],
+        )?;
+        updated += changed;
+    }
+    if updated > 0 {
+        refresh_current_snapshot(&tx)?;
+    }
+    tx.commit()?;
+    Ok(updated)
 }
 
 fn conn_envelope_guard(conn: &Connection, id: i64) -> Result<()> {

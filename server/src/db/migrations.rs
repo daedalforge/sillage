@@ -121,6 +121,7 @@ pub(crate) fn migrate_schema(conn: &mut Connection) -> Result<()> {
     .context("création de l’index d’import impossible")?;
     migrate_envelope_provisions(conn)?;
     migrate_detach_provisions(conn)?;
+    migrate_support_market_fields(conn)?;
     migrate_net_worth_basis(conn)?;
     conn.execute_batch(
         "DROP TABLE IF EXISTS shopping_state;
@@ -243,6 +244,28 @@ pub(crate) fn migrate_detach_provisions(conn: &mut Connection) -> Result<()> {
     tx.execute("ALTER TABLE envelopes DROP COLUMN account_id", [])
         .context("suppression du compte hébergeur des provisions impossible")?;
     tx.commit()?;
+    Ok(())
+}
+
+fn migrate_support_market_fields(conn: &Connection) -> Result<()> {
+    let columns = [
+        ("symbol", "TEXT NOT NULL DEFAULT ''"),
+        ("resolved_symbol", "TEXT NOT NULL DEFAULT ''"),
+        ("quantity", "REAL"),
+        ("invested_amount", "REAL"),
+        ("unit_price", "REAL"),
+        ("quote_currency", "TEXT NOT NULL DEFAULT ''"),
+        ("quoted_at", "TEXT"),
+    ];
+    for (column, ddl) in columns {
+        if !column_exists(conn, "supports", column)? {
+            conn.execute(
+                &format!("ALTER TABLE supports ADD COLUMN {column} {ddl}"),
+                [],
+            )
+            .with_context(|| format!("ajout de la colonne supports.{column} impossible"))?;
+        }
+    }
     Ok(())
 }
 

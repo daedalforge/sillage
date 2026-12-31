@@ -1,4 +1,5 @@
 import { api, UnauthorizedError } from "./api";
+import { hasStaleTrackedSupports } from "./domain";
 import {
   VIEW_META,
   workspaceOf,
@@ -47,6 +48,7 @@ export interface AppStore {
   toast: string;
   toastAction: ToastAction | null;
   saving: boolean;
+  quotesRefreshing: boolean;
   theme: ThemeMode;
   sidebarCollapsed: boolean;
   mobileMenuOpen: boolean;
@@ -98,6 +100,7 @@ export const app = $state<AppStore>({
   toast: "",
   toastAction: null,
   saving: false,
+  quotesRefreshing: false,
   theme: "light",
   sidebarCollapsed: false,
   mobileMenuOpen: false,
@@ -260,6 +263,9 @@ export async function loadApp(): Promise<void> {
     const data = await api.loadState();
     app.data = data;
     app.month = data.currentMonth;
+    if (!data.settings.demo && hasStaleTrackedSupports(data)) {
+      void refreshMarketQuotes({ force: false, silent: true });
+    }
   } catch (error) {
     if (error instanceof UnauthorizedError) {
       app.authRequired = true;
@@ -321,6 +327,45 @@ export async function handleMutation(action: () => Promise<AppState>): Promise<b
     return false;
   } finally {
     app.saving = false;
+  }
+}
+
+export async function refreshMarketQuotes(
+  options: { envelopeId?: number | null; force?: boolean; silent?: boolean } = {}
+): Promise<void> {
+  if (app.quotesRefreshing || !app.user) return;
+  app.quotesRefreshing = true;
+  try {
+    const result = await api.refreshQuotes({
+      envelopeId: options.envelopeId,
+      force: options.force ?? false,
+    });
+    app.data = result.state;
+    if (!options.silent) {
+      if (result.errors.length > 0 && result.updatedCount === 0) {
+        showToast(result.errors[0], 5000);
+      } else if (result.errors.length > 0) {
+        showToast(
+          `${result.updatedCount} cours mis à jour (${result.errors.length} indisponible).`,
+          4500
+        );
+      } else if (result.updatedCount > 0) {
+        showToast(
+          `Cours actualisés (${result.updatedCount} ${result.updatedCount > 1 ? "supports" : "support"}).`
+        );
+      } else {
+        showToast(
+          "Aucun support coté à actualiser (renseignez un code ISIN/ticker et une quantité).",
+          4500
+        );
+      }
+    }
+  } catch (error) {
+    if (!options.silent) {
+      showError(error);
+    }
+  } finally {
+    app.quotesRefreshing = false;
   }
 }
 

@@ -12,7 +12,9 @@ import type {
   GoalsInput,
   ImportInput,
   MonthGoalsInput,
+  QuoteLookupResult,
   RecurrenceInput,
+  RefreshQuotesResult,
   ResetDataResult,
   ResetInput,
   RestoreBackupResult,
@@ -107,6 +109,11 @@ export const api = {
   saveEnvelopeFull: (input: EnvelopeFullInput): Promise<AppState> =>
     rpc("save_envelope_full", { input }),
   deleteEnvelope: (id: number): Promise<AppState> => rpc("delete_envelope", { id }),
+  lookupQuote: (symbol: string, force = false): Promise<QuoteLookupResult> =>
+    rpc("lookup_quote", { symbol, force }),
+  refreshQuotes: (
+    options: { envelopeId?: number | null; force?: boolean } = {}
+  ): Promise<RefreshQuotesResult> => rpc("refresh_quotes", options),
   saveTransaction: (input: TransactionInput): Promise<AppState> =>
     rpc("save_transaction", { input }),
   deleteTransaction: (id: number): Promise<AppState> => rpc("delete_transaction", { id }),

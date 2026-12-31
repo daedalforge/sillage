@@ -10,6 +10,7 @@ import type {
   RecurrenceFrequency,
   RecurrenceInput,
   Snapshot,
+  Support,
   Transaction,
   TransactionKind,
 } from "./types";
@@ -321,6 +322,290 @@ export function envelopeGain(envelope: Envelope): number {
 export function envelopePerformance(envelope: Envelope): number {
   if (envelope.contributions <= 0) return 0;
   return (envelopeGain(envelope) / envelope.contributions) * 100;
+}
+
+const nfQuantity = new Intl.NumberFormat("fr-FR", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 4,
+});
+const quoteTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const quoteTodayTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+export function formatQuantity(quantity: number): string {
+  if (!Number.isFinite(quantity)) return "—";
+  return nfQuantity.format(quantity);
+}
+
+export function formatUnitPrice(price: number): string {
+  if (!Number.isFinite(price)) return "—";
+  const decimals = price < 10 && Math.round(price * 100) !== Math.round(price * 10000) / 100 ? 4 : 2;
+  const formatter =
+    decimals === 2
+      ? nf2
+      : new Intl.NumberFormat("fr-FR", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 4,
+        });
+  return `${formatter.format(price)}${NBSP}€`;
+}
+
+export function formatQuoteTimestamp(quotedAt: string | null | undefined, todayIso?: string): string {
+  if (!quotedAt) return "";
+  const parsed = new Date(quotedAt);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const localIso = toIsoDate(parsed);
+  if (todayIso && localIso === todayIso) {
+    return `aujourd’hui à ${quoteTodayTimeFormatter.format(parsed)}`;
+  }
+  return quoteTimeFormatter.format(parsed);
+}
+
+export function peaEnvelopes(state: AppState): Envelope[] {
+  return state.envelopes.filter((envelope) => envelope.kind === "pea");
+}
+
+export function isTrackedSupport(support: Support): boolean {
+  return (
+    !support.isCash &&
+    Boolean(support.symbol && support.symbol.trim().length > 0) &&
+    typeof support.quantity === "number" &&
+    Number.isFinite(support.quantity) &&
+    support.quantity > 0
+  );
+}
+
+export function hasTrackedSupports(state: AppState, envelopeId?: number): boolean {
+  return investmentEnvelopes(state)
+    .filter((env) => envelopeId == null || env.id === envelopeId)
+    .some((env) => env.supports.some(isTrackedSupport));
+}
+
+export function hasStaleTrackedSupports(state: AppState, maxAgeMs = 15 * 60 * 1000): boolean {
+  const now = Date.now();
+  return investmentEnvelopes(state).some((env) =>
+    env.supports.some((support) => {
+      if (!isTrackedSupport(support)) return false;
+      if (!support.quotedAt) return true;
+      const ts = new Date(support.quotedAt).getTime();
+      return Number.isNaN(ts) || now - ts > maxAgeMs;
+    })
+  );
+}
+
+export function supportTickerLabel(support: Support): string {
+  const resolved = support.resolvedSymbol?.trim() || "";
+  const symbol = support.symbol?.trim() || "";
+  return resolved || symbol;
+}
+
+export function supportPru(support: Support): number | null {
+  if (support.isCash) return null;
+  const invested = support.investedAmount;
+  const qty = support.quantity;
+  if (invested == null || !Number.isFinite(invested) || qty == null || !Number.isFinite(qty) || qty <= 0) {
+    return null;
+  }
+  return invested / qty;
+}
+
+export function supportGain(support: Support): number | null {
+  if (support.isCash || support.investedAmount == null || !Number.isFinite(support.investedAmount)) {
+    return null;
+  }
+  return round2(support.value - support.investedAmount);
+}
+
+export function supportGainPercent(support: Support): number | null {
+  const gain = supportGain(support);
+  if (gain == null || support.investedAmount == null || support.investedAmount <= 0) {
+    return null;
+  }
+  return (gain / support.investedAmount) * 100;
+}
+
+export interface PeaSupportRow {
+  support: Support;
+  envelopeId: number;
+  envelopeName: string;
+  tickerLabel: string;
+  quantity: number | null;
+  unitPrice: number | null;
+  pru: number | null;
+  investedAmount: number | null;
+  currentValue: number;
+  gain: number | null;
+  gainPercent: number | null;
+  weightPercent: number;
+  isTracked: boolean;
+}
+
+export interface PeaSummary {
+  envelopes: Envelope[];
+  supports: PeaSupportRow[];
+  totalValue: number;
+  supportsValue: number;
+  cashValue: number;
+  contributions: number;
+  investedBasis: number;
+  comparedValue: number;
+  gain: number;
+  gainPercent: number;
+  basisMode: "supports" | "partial_supports" | "contributions";
+  trackedCount: number;
+  missingCostCount: number;
+  latestQuotedAt: string | null;
+}
+
+export function envelopeCostSummary(envelope: Envelope): {
+  supportsValue: number;
+  cashValue: number;
+  totalValue: number;
+  investedBasis: number;
+  gain: number;
+  gainPercent: number;
+  basisMode: "supports" | "partial_supports" | "contributions";
+} {
+  const nonCash = envelope.supports.filter((s) => !s.isCash);
+  const cashValue = round2(
+    envelope.supports.filter((s) => s.isCash).reduce((sum, s) => sum + s.value, 0)
+  );
+  const supportsValue = round2(nonCash.reduce((sum, s) => sum + s.value, 0));
+  const totalValue = round2(supportsValue + cashValue);
+  const withCost = nonCash.filter(
+    (s) => s.investedAmount != null && Number.isFinite(s.investedAmount)
+  );
+  if (withCost.length > 0) {
+    const investedBasis = round2(
+      withCost.reduce((sum, s) => sum + (s.investedAmount ?? 0), 0)
+    );
+    const comparedValue = round2(withCost.reduce((sum, s) => sum + s.value, 0));
+    const gain = round2(comparedValue - investedBasis);
+    const gainPercent = investedBasis > 0 ? (gain / investedBasis) * 100 : 0;
+    return {
+      supportsValue,
+      cashValue,
+      totalValue,
+      investedBasis,
+      gain,
+      gainPercent,
+      basisMode: withCost.length === nonCash.length ? "supports" : "partial_supports",
+    };
+  }
+  const gain = round2(totalValue - envelope.contributions);
+  const gainPercent = envelope.contributions > 0 ? (gain / envelope.contributions) * 100 : 0;
+  return {
+    supportsValue,
+    cashValue,
+    totalValue,
+    investedBasis: round2(envelope.contributions),
+    gain,
+    gainPercent,
+    basisMode: "contributions",
+  };
+}
+
+export function peaSummary(state: AppState): PeaSummary {
+  const envelopes = peaEnvelopes(state);
+  let supportsValue = 0;
+  let cashValue = 0;
+  let contributions = 0;
+  let latestQuotedAt: string | null = null;
+
+  const rawRows: Omit<PeaSupportRow, "weightPercent">[] = [];
+
+  for (const envelope of envelopes) {
+    contributions = round2(contributions + envelope.contributions);
+    for (const support of envelope.supports) {
+      if (support.isCash) {
+        cashValue = round2(cashValue + support.value);
+        continue;
+      }
+      supportsValue = round2(supportsValue + support.value);
+      if (support.quotedAt && (!latestQuotedAt || support.quotedAt > latestQuotedAt)) {
+        latestQuotedAt = support.quotedAt;
+      }
+      const qty =
+        typeof support.quantity === "number" && Number.isFinite(support.quantity) && support.quantity > 0
+          ? support.quantity
+          : null;
+      const unitPrice =
+        typeof support.unitPrice === "number" && Number.isFinite(support.unitPrice) && support.unitPrice > 0
+          ? support.unitPrice
+          : qty != null && support.value > 0
+            ? support.value / qty
+            : null;
+      const invested =
+        support.investedAmount != null && Number.isFinite(support.investedAmount)
+          ? round2(support.investedAmount)
+          : null;
+      rawRows.push({
+        support,
+        envelopeId: envelope.id,
+        envelopeName: envelope.name,
+        tickerLabel: supportTickerLabel(support),
+        quantity: qty,
+        unitPrice,
+        pru: supportPru(support),
+        investedAmount: invested,
+        currentValue: round2(support.value),
+        gain: supportGain(support),
+        gainPercent: supportGainPercent(support),
+        isTracked: isTrackedSupport(support),
+      });
+    }
+  }
+
+  const totalValue = round2(supportsValue + cashValue);
+  const supports: PeaSupportRow[] = rawRows.map((row) => ({
+    ...row,
+    weightPercent: supportsValue > 0 ? (row.currentValue / supportsValue) * 100 : 0,
+  }));
+
+  const withCost = supports.filter((row) => row.investedAmount != null);
+  const missingCostCount = supports.length - withCost.length;
+  const trackedCount = supports.filter((row) => row.isTracked).length;
+
+  let investedBasis = 0;
+  let comparedValue = 0;
+  let basisMode: "supports" | "partial_supports" | "contributions" = "contributions";
+
+  if (withCost.length > 0) {
+    investedBasis = round2(withCost.reduce((sum, row) => sum + (row.investedAmount ?? 0), 0));
+    comparedValue = round2(withCost.reduce((sum, row) => sum + row.currentValue, 0));
+    basisMode = missingCostCount === 0 ? "supports" : "partial_supports";
+  } else {
+    investedBasis = contributions;
+    comparedValue = totalValue;
+    basisMode = "contributions";
+  }
+
+  const gain = round2(comparedValue - investedBasis);
+  const gainPercent = investedBasis > 0 ? (gain / investedBasis) * 100 : 0;
+
+  return {
+    envelopes,
+    supports,
+    totalValue,
+    supportsValue,
+    cashValue,
+    contributions,
+    investedBasis,
+    comparedValue,
+    gain,
+    gainPercent,
+    basisMode,
+    trackedCount,
+    missingCostCount,
+    latestQuotedAt,
+  };
 }
 
 export function lastContributionTo(state: AppState, envelopeId: number): Transaction | null {

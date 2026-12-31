@@ -15,11 +15,12 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use finance::{
-    delete_account, delete_category, delete_credit, delete_envelope, delete_recurrence,
-    delete_transaction, import_transactions, post_due_recurrences, post_recurrence, save_account,
-    save_budget, save_category, save_credit, save_envelope, save_envelope_full, save_goals,
-    save_month_goals, save_recurrence, save_settings, save_transaction, set_default_account,
-    set_recurrence_active, skip_recurrence,
+    apply_support_quote_updates, delete_account, delete_category, delete_credit, delete_envelope,
+    delete_recurrence, delete_transaction, import_transactions, list_tracked_supports,
+    post_due_recurrences, post_recurrence, save_account, save_budget, save_category, save_credit,
+    save_envelope, save_envelope_full, save_goals, save_month_goals, save_recurrence,
+    save_settings, save_transaction, set_default_account, set_recurrence_active, skip_recurrence,
+    SupportQuoteUpdate, TrackedSupportTarget,
 };
 
 use demo::{insert_default_categories, insert_demo};

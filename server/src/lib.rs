@@ -2,6 +2,7 @@ pub mod auth;
 pub mod crypto;
 pub mod db;
 pub mod models;
+pub mod quotes;
 pub mod registry;
 
 use auth::{AuthUser, SsoVerifier, SSO_COOKIE_NAME};
@@ -20,13 +21,15 @@ use crypto::MasterKey;
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
     EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, RecurrenceInput,
-    ResetDataResult, ResetInput, RestoreBackupResult, SettingsInput, TransactionInput,
+    RefreshQuotesResult, ResetDataResult, ResetInput, RestoreBackupResult, SettingsInput,
+    TransactionInput,
 };
+use quotes::QuoteService;
 use registry::{Registry, SpaceInfo, UserSpace};
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tower_http::services::{ServeDir, ServeFile};
@@ -42,6 +45,7 @@ pub struct ServerConfig {
     pub auth_base_url: String,
     pub sso_verifier: SsoVerifier,
     pub master_key: MasterKey,
+    pub quote_base_url: Option<String>,
 }
 
 struct UserDatabase {
@@ -53,6 +57,7 @@ struct UserDatabase {
 pub struct ServerState {
     config: ServerConfig,
     registry: Registry,
+    quotes: QuoteService,
     users: Mutex<HashMap<String, Arc<UserDatabase>>>,
 }
 
@@ -61,9 +66,11 @@ impl ServerState {
         std::fs::create_dir_all(config.data_dir.join("users"))?;
         std::fs::create_dir_all(config.data_dir.join("backups"))?;
         let registry = Registry::open(&config.data_dir, &config.master_key)?;
+        let quotes = QuoteService::new(config.quote_base_url.as_deref())?;
         Ok(Self {
             config,
             registry,
+            quotes,
             users: Mutex::new(HashMap::new()),
         })
     }
@@ -181,6 +188,92 @@ impl ServerState {
     fn require_user(&self, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
         self.current_user(headers)
             .ok_or_else(|| ApiError::unauthorized("Authentification Google requise."))
+    }
+
+    async fn refresh_user_quotes(
+        &self,
+        user_db: &UserDatabase,
+        envelope_id: Option<i64>,
+        force: bool,
+    ) -> Result<RefreshQuotesResult, ApiError> {
+        let targets = {
+            let conn = user_db.conn.lock().map_err(|_| {
+                ApiError::internal("La base de données est momentanément indisponible.")
+            })?;
+            db::list_tracked_supports(&conn, envelope_id)
+                .map_err(|e| ApiError::internal(e.to_string()))?
+        };
+
+        if targets.is_empty() {
+            return Ok(RefreshQuotesResult {
+                state: load_user_state(user_db)?,
+                updated_count: 0,
+                errors: Vec::new(),
+            });
+        }
+
+        let unique_symbols: BTreeSet<String> = targets
+            .iter()
+            .map(|t| {
+                if !t.resolved_symbol.trim().is_empty() {
+                    t.resolved_symbol.trim().to_ascii_uppercase()
+                } else {
+                    t.symbol.trim().to_ascii_uppercase()
+                }
+            })
+            .collect();
+
+        let mut fetched = HashMap::new();
+        let mut errors = Vec::new();
+        for sym in unique_symbols {
+            match self.quotes.lookup(&sym, force).await {
+                Ok(quote) => {
+                    fetched.insert(sym, quote);
+                }
+                Err(err) => {
+                    errors.push(format!("{sym} : {err}"));
+                }
+            }
+        }
+
+        let mut updates = Vec::new();
+        for target in &targets {
+            let lookup_key = if !target.resolved_symbol.trim().is_empty() {
+                target.resolved_symbol.trim().to_ascii_uppercase()
+            } else {
+                target.symbol.trim().to_ascii_uppercase()
+            };
+            if let Some(quote) = fetched.get(&lookup_key) {
+                updates.push(db::SupportQuoteUpdate {
+                    support_id: target.support_id,
+                    resolved_symbol: quote.resolved_symbol.clone(),
+                    unit_price: quote.unit_price,
+                    quote_currency: quote.currency.clone(),
+                    quoted_at: quote.quoted_at.clone(),
+                });
+            }
+        }
+
+        let (updated_count, next_state) = {
+            let mut conn = user_db.conn.lock().map_err(|_| {
+                ApiError::internal("La base de données est momentanément indisponible.")
+            })?;
+            let count = db::apply_support_quote_updates(&mut conn, &updates)
+                .map_err(|e| ApiError::internal(e.to_string()))?;
+            let state = db::load_state(
+                &conn,
+                &user_db.display_db_label,
+                Path::new("Téléchargement navigateur (.db)"),
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+            (count, state)
+        };
+
+        Ok(RefreshQuotesResult {
+            state: next_state,
+            updated_count,
+            errors,
+        })
     }
 }
 
@@ -657,10 +750,38 @@ async fn rpc_handler(
         }
         "save_envelope_full" => {
             let input: EnvelopeFullInput = parse_field(&body, "input")?;
-            Ok(Json(mutate_user_state(&user_db, |c| {
-                db::save_envelope_full(c, input)
-            })?)
-            .into_response())
+            let target_envelope_id = input.id;
+            let has_tracked = input.supports.iter().any(|s| {
+                !s.is_cash && !s.symbol.trim().is_empty() && s.quantity.unwrap_or(0.0) > 0.0
+            });
+            let saved_state = mutate_user_state(&user_db, |c| db::save_envelope_full(c, input))?;
+            if has_tracked {
+                if let Ok(refreshed) = state
+                    .refresh_user_quotes(&user_db, target_envelope_id, false)
+                    .await
+                {
+                    return Ok(Json(refreshed.state).into_response());
+                }
+            }
+            Ok(Json(saved_state).into_response())
+        }
+        "lookup_quote" => {
+            let symbol: String = parse_field(&body, "symbol")?;
+            let force = body.get("force").and_then(Value::as_bool).unwrap_or(false);
+            let quote = state
+                .quotes
+                .lookup(&symbol, force)
+                .await
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            Ok(Json(quote).into_response())
+        }
+        "refresh_quotes" => {
+            let envelope_id = body.get("envelopeId").and_then(Value::as_i64);
+            let force = body.get("force").and_then(Value::as_bool).unwrap_or(false);
+            let result = state
+                .refresh_user_quotes(&user_db, envelope_id, force)
+                .await?;
+            Ok(Json(result).into_response())
         }
         "delete_envelope" => {
             let id: i64 = parse_field(&body, "id")?;
@@ -897,6 +1018,7 @@ mod tests {
                 auth_base_url: "https://auth.daedalforge.fr".to_string(),
                 sso_verifier: verifier,
                 master_key: MasterKey::from_bytes([99u8; 32]),
+                quote_base_url: Some("http://127.0.0.1:9".to_string()),
             })
             .unwrap(),
         );
@@ -1348,6 +1470,233 @@ mod tests {
         let bob_after: Value =
             serde_json::from_slice(&to_bytes(r.into_body(), 1024 * 1024).await.unwrap()).unwrap();
         assert_eq!(bob_after["accounts"].as_array().unwrap().len(), 0);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn pea_isin_lookup_and_quote_refresh_work_with_mock_yahoo() {
+        use axum::extract::Query;
+
+        let mock_yahoo = Router::new()
+            .route(
+                "/v1/finance/search",
+                get(|Query(params): Query<HashMap<String, String>>| async move {
+                    let q = params.get("q").cloned().unwrap_or_default();
+                    if q == "LU1681043599" {
+                        Json(serde_json::json!({
+                            "quotes": [
+                                {
+                                    "symbol": "CW8.SG",
+                                    "exchange": "STU",
+                                    "quoteType": "ETF",
+                                    "shortname": "Amundi MSCI World STU"
+                                },
+                                {
+                                    "symbol": "CW8.PA",
+                                    "exchange": "PAR",
+                                    "quoteType": "ETF",
+                                    "longname": "Amundi MSCI World UCITS ETF EUR"
+                                }
+                            ]
+                        }))
+                        .into_response()
+                    } else {
+                        Json(serde_json::json!({ "quotes": [] })).into_response()
+                    }
+                }),
+            )
+            .route(
+                "/v8/finance/chart/{symbol}",
+                get(|AxumPath(symbol): AxumPath<String>| async move {
+                    match symbol.as_str() {
+                        "CW8.PA" => Json(serde_json::json!({
+                            "chart": {
+                                "result": [{
+                                    "meta": {
+                                        "symbol": "CW8.PA",
+                                        "currency": "EUR",
+                                        "regularMarketPrice": 715.5,
+                                        "longName": "Amundi MSCI World UCITS ETF EUR"
+                                    }
+                                }]
+                            }
+                        }))
+                        .into_response(),
+                        "AAPL" => Json(serde_json::json!({
+                            "chart": {
+                                "result": [{
+                                    "meta": {
+                                        "symbol": "AAPL",
+                                        "currency": "USD",
+                                        "regularMarketPrice": 200.0,
+                                        "shortName": "Apple Inc."
+                                    }
+                                }]
+                            }
+                        }))
+                        .into_response(),
+                        "USDEUR=X" => Json(serde_json::json!({
+                            "chart": {
+                                "result": [{
+                                    "meta": {
+                                        "symbol": "USDEUR=X",
+                                        "currency": "EUR",
+                                        "regularMarketPrice": 0.9
+                                    }
+                                }]
+                            }
+                        }))
+                        .into_response(),
+                        _ => (StatusCode::NOT_FOUND, "not found").into_response(),
+                    }
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mock_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, mock_yahoo).await;
+        });
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("sillage-quotes-{stamp}"));
+        let web_dist = root.join("dist");
+        fs::create_dir_all(&web_dist).unwrap();
+        fs::write(web_dist.join("index.html"), "ok").unwrap();
+        let (kp, pub_b64) = make_keypair();
+        let verifier = SsoVerifier::new(
+            Some(&pub_b64),
+            Some("https://auth.daedalforge.fr".to_string()),
+            None,
+            true,
+        )
+        .unwrap();
+        let state = Arc::new(
+            ServerState::new(ServerConfig {
+                data_dir: root.join("data"),
+                web_dist,
+                is_production: true,
+                app_origin: Some("https://sillage.daedalforge.fr".to_string()),
+                auth_base_url: "https://auth.daedalforge.fr".to_string(),
+                sso_verifier: verifier,
+                master_key: MasterKey::from_bytes([77u8; 32]),
+                quote_base_url: Some(format!("http://{mock_addr}")),
+            })
+            .unwrap(),
+        );
+        let app = build_router(state);
+        let cookie = issue_sso_cookie(&kp, "google-pea-1", "pea@gmail.com", "Investisseur");
+
+        // 1. lookup_quote par ISIN -> résout CW8.PA sur Euronext Paris
+        let lookup_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/rpc/lookup_quote")
+                    .header("content-type", "application/json")
+                    .header("x-requested-with", "sillage")
+                    .header("origin", "https://sillage.daedalforge.fr")
+                    .header("cookie", &cookie)
+                    .body(Body::from(r#"{"symbol":"lu1681043599"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(lookup_res.status(), StatusCode::OK);
+        let lookup_json: Value =
+            serde_json::from_slice(&to_bytes(lookup_res.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(lookup_json["resolvedSymbol"], "CW8.PA");
+        assert_eq!(lookup_json["unitPrice"], 715.5);
+        assert_eq!(lookup_json["currency"], "EUR");
+
+        // 2. save_envelope_full hydrate automatiquement la valeur actuelle depuis le cours
+        let save_payload = serde_json::json!({
+            "input": {
+                "id": null,
+                "name": "PEA BoursoBank",
+                "kind": "pea",
+                "provider": "BoursoBank",
+                "contributions": 15000.0,
+                "supports": [
+                    {
+                        "name": "MSCI World",
+                        "value": 14000.0,
+                        "color": "#1e4d3b",
+                        "isCash": false,
+                        "symbol": "LU1681043599",
+                        "quantity": 20.0,
+                        "investedAmount": 12000.0
+                    },
+                    {
+                        "name": "Apple CTO",
+                        "value": 1000.0,
+                        "color": "#4b7c9b",
+                        "isCash": false,
+                        "symbol": "AAPL",
+                        "quantity": 10.0,
+                        "investedAmount": 1500.0
+                    }
+                ]
+            }
+        });
+        let save_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/rpc/save_envelope_full")
+                    .header("content-type", "application/json")
+                    .header("x-requested-with", "sillage")
+                    .header("origin", "https://sillage.daedalforge.fr")
+                    .header("cookie", &cookie)
+                    .body(Body::from(save_payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(save_res.status(), StatusCode::OK);
+        let state_json: Value =
+            serde_json::from_slice(&to_bytes(save_res.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        let supports = state_json["envelopes"][0]["supports"].as_array().unwrap();
+        // 20 * 715.5 = 14310.0 EUR
+        assert_eq!(supports[0]["resolvedSymbol"], "CW8.PA");
+        assert_eq!(supports[0]["value"], 14310.0);
+        assert_eq!(supports[0]["investedAmount"], 12000.0);
+        // 10 * (200 USD * 0.9 EUR/USD) = 1800.0 EUR
+        assert_eq!(supports[1]["value"], 1800.0);
+        assert_eq!(supports[1]["quoteCurrency"], "USD→EUR");
+
+        // 3. refresh_quotes forcé
+        let refresh_res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/rpc/refresh_quotes")
+                    .header("content-type", "application/json")
+                    .header("x-requested-with", "sillage")
+                    .header("origin", "https://sillage.daedalforge.fr")
+                    .header("cookie", &cookie)
+                    .body(Body::from(r#"{"force":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(refresh_res.status(), StatusCode::OK);
+        let refresh_json: Value = serde_json::from_slice(
+            &to_bytes(refresh_res.into_body(), 1024 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(refresh_json["updatedCount"], 2);
+        assert_eq!(refresh_json["errors"].as_array().unwrap().len(), 0);
 
         let _ = fs::remove_dir_all(root);
     }

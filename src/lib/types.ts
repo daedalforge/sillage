@@ -56,6 +56,13 @@ export interface Support {
   value: number;
   color: string;
   isCash: boolean;
+  symbol?: string;
+  resolvedSymbol?: string;
+  quantity?: number | null;
+  investedAmount?: number | null;
+  unitPrice?: number | null;
+  quoteCurrency?: string;
+  quotedAt?: string | null;
 }
 
 export interface Envelope {
@@ -202,6 +209,13 @@ export interface EnvelopeSupportInput {
   value: number;
   color: string;
   isCash: boolean;
+  symbol?: string;
+  resolvedSymbol?: string;
+  quantity?: number | null;
+  investedAmount?: number | null;
+  unitPrice?: number | null;
+  quoteCurrency?: string;
+  quotedAt?: string | null;
 }
 
 export interface EnvelopeFullInput extends EnvelopeInput {
@@ -299,6 +313,21 @@ export interface ResetDataResult {
 export interface RestoreBackupResult {
   state: AppState;
   safetyBackupPath: string;
+}
+
+export interface QuoteLookupResult {
+  symbol: string;
+  resolvedSymbol: string;
+  name: string | null;
+  unitPrice: number;
+  currency: string;
+  quotedAt: string;
+}
+
+export interface RefreshQuotesResult {
+  state: AppState;
+  updatedCount: number;
+  errors: string[];
 }
 
 export interface AuthSessionUser {

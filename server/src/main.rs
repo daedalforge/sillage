@@ -60,6 +60,10 @@ async fn main() -> Result<()> {
     )?;
 
     let master_key = MasterKey::from_env_or_dir(&data_dir, is_production)?;
+    let quote_base_url = std::env::var("YAHOO_FINANCE_BASE_URL")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
     let state = Arc::new(ServerState::new(ServerConfig {
         data_dir: data_dir.clone(),
         web_dist,
@@ -68,6 +72,7 @@ async fn main() -> Result<()> {
         auth_base_url,
         sso_verifier,
         master_key,
+        quote_base_url,
     })?);
 
     let host = env_or(

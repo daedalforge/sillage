@@ -3,9 +3,12 @@
     ArrowDownRight,
     ArrowRight,
     ArrowUpRight,
+    ChartCandlestick,
     Check,
     CircleCheck,
     Info,
+    Plus,
+    RefreshCw,
     Repeat2,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
@@ -23,9 +26,14 @@
     formatMoneyAbs,
     formatMonthLong,
     formatNumber,
+    formatPercent,
+    formatQuantity,
+    formatQuoteTimestamp,
     formatSignedMoney,
+    formatUnitPrice,
     monthTransactions,
     netWorth,
+    peaSummary,
     pendingRecurrences,
     plural,
     previousSnapshot,
@@ -36,7 +44,14 @@
     treasurySummary,
     upcomingRecurring,
   } from "../domain";
-  import { app, handleMutation, navigate, showToast } from "../store.svelte";
+  import {
+    app,
+    handleMutation,
+    navigate,
+    openModal,
+    refreshMarketQuotes,
+    showToast,
+  } from "../store.svelte";
 
   type HistoryRange = "6M" | "1Y" | "ALL";
 
@@ -110,6 +125,30 @@
   const pending = $derived(pendingRecurrences(data));
   const dueCount = $derived(dueRecurrenceCount(data));
   const monthLabelLower = $derived(formatMonthLong(app.month).toLowerCase());
+  const pea = $derived(peaSummary(data));
+  const peaSubtitle = $derived.by(() => {
+    if (pea.envelopes.length === 0) return "";
+    const label =
+      pea.envelopes.length === 1
+        ? pea.envelopes[0].name
+        : `${pea.envelopes.length} enveloppes PEA`;
+    const quoteStamp = formatQuoteTimestamp(pea.latestQuotedAt, data.today);
+    if (quoteStamp) {
+      return `${label} · cours Yahoo Finance (${quoteStamp})`;
+    }
+    if (pea.trackedCount > 0) {
+      return `${label} · ${pea.trackedCount} ${plural(pea.trackedCount, "support coté", "supports cotés")}`;
+    }
+    return `${label} · valeurs saisies manuellement`;
+  });
+
+  function editPeaEnvelope(envelopeId?: number): void {
+    const target =
+      (envelopeId != null
+        ? pea.envelopes.find((env) => env.id === envelopeId)
+        : pea.envelopes[0]) ?? undefined;
+    openModal({ type: "envelope", envelope: target, presetKind: "pea" });
+  }
 
   async function confirmFirstDue(): Promise<void> {
     const first = pending[0];
@@ -354,6 +393,226 @@
       {/if}
     </article>
   </div>
+
+  <article class="panel pea-dashboard-card" aria-label="Placements PEA">
+    {#if pea.envelopes.length === 0}
+      <div class="pea-empty-banner">
+        <div class="pea-head-identity">
+          <span class="envelope-badge envelope-badge--pea">
+            <ChartCandlestick size={17} strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div>
+            <p class="eyebrow">Placements PEA</p>
+            <h2 class="section-title">Suivez vos supports PEA et leur plus/moins-value en direct</h2>
+            <p class="section-sub">
+              Ajoutez votre PEA avec le code ISIN ou ticker de chaque support, vos quantités et vos montants achetés.
+            </p>
+          </div>
+        </div>
+        <button
+          class="btn btn--soft btn--sm"
+          type="button"
+          onclick={() => openModal({ type: "envelope", presetKind: "pea" })}
+        >
+          <Plus size={14} strokeWidth={1.8} aria-hidden="true" />
+          Configurer mon PEA
+        </button>
+      </div>
+    {:else}
+      <header class="pea-card-head">
+        <div class="pea-head-identity">
+          <span class="envelope-badge envelope-badge--pea">
+            <ChartCandlestick size={17} strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div>
+            <p class="eyebrow">Placements PEA</p>
+            <h2 class="section-title">
+              {formatMoney(pea.supportsValue, 2)}
+              <span class="pea-hero-caption">de supports cotés</span>
+            </h2>
+            <p class="section-sub">{peaSubtitle}</p>
+          </div>
+        </div>
+
+        <div class="pea-head-actions">
+          <span class={`status ${pea.gain >= 0 ? "status--good" : "status--warn"}`}>
+            {#if pea.gain >= 0}
+              <ArrowUpRight size={13} strokeWidth={1.85} aria-hidden="true" />
+            {:else}
+              <ArrowDownRight size={13} strokeWidth={1.85} aria-hidden="true" />
+            {/if}
+            {formatSignedMoney(pea.gain, 2)} ({pea.gain >= 0 ? "+" : ""}{formatPercent(pea.gainPercent, 1)})
+          </span>
+
+          {#if pea.trackedCount > 0}
+            <button
+              class="btn btn--outline btn--sm"
+              type="button"
+              disabled={app.quotesRefreshing}
+              onclick={() => void refreshMarketQuotes({ force: true })}
+            >
+              <RefreshCw
+                size={13}
+                strokeWidth={1.85}
+                class={app.quotesRefreshing ? "is-spinning" : undefined}
+                aria-hidden="true"
+              />
+              <span>{app.quotesRefreshing ? "Actualisation…" : "Actualiser les cours"}</span>
+            </button>
+          {/if}
+
+          <button
+            class="btn btn--soft btn--sm"
+            type="button"
+            onclick={() => editPeaEnvelope()}
+          >
+            Gérer les supports
+          </button>
+        </div>
+      </header>
+
+      <div class="pea-kpi-grid">
+        <div class="pea-kpi">
+          <span>Valeur actuelle des supports</span>
+          <strong>{formatMoney(pea.supportsValue, 2)}</strong>
+        </div>
+        <div class="pea-kpi">
+          <span>
+            {pea.basisMode === "contributions"
+              ? "Versements cumulés"
+              : pea.basisMode === "partial_supports"
+                ? "Montant acheté (lignes renseignées)"
+                : "Montant total acheté"}
+          </span>
+          <strong>{formatMoney(pea.investedBasis, 2)}</strong>
+        </div>
+        <div class="pea-kpi">
+          <span>Plus / moins-value latente</span>
+          <strong class={pea.gain >= 0 ? "is-positive" : "text-danger"}>
+            {formatSignedMoney(pea.gain, 2)}
+            <small>({pea.gain >= 0 ? "+" : ""}{formatPercent(pea.gainPercent, 1)})</small>
+          </strong>
+        </div>
+        <div class="pea-kpi">
+          <span>Total PEA{pea.cashValue > 0 ? " (avec espèces)" : ""}</span>
+          <strong>
+            {formatMoney(pea.totalValue, 2)}
+            {#if pea.cashValue > 0}
+              <small>dont {formatMoney(pea.cashValue, 0)} espèces</small>
+            {/if}
+          </strong>
+        </div>
+      </div>
+
+      {#if pea.supports.length === 0}
+        <p class="empty-inline pea-empty-supports">
+          Aucun support hors liquidités sur ce PEA.
+          <button class="text-link" type="button" onclick={() => editPeaEnvelope()}>
+            Ajouter vos lignes PEA <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        </p>
+      {:else}
+        <div class="allocation-bar allocation-bar--support pea-allocation-bar" aria-hidden="true">
+          {#each pea.supports as row (row.support.id)}
+            <span style={`width: ${row.weightPercent}%; background: ${row.support.color}`}></span>
+          {/each}
+        </div>
+
+        <div class="pea-supports-table" role="table" aria-label="Détail des supports PEA">
+          <div class="pea-supports-head" role="row">
+            <span role="columnheader">Support</span>
+            <span role="columnheader" class="num">PRU → Cours</span>
+            <span role="columnheader" class="num">Acheté</span>
+            <span role="columnheader" class="num">Valeur actuelle</span>
+            <span role="columnheader" class="num">+/- value</span>
+          </div>
+
+          {#each pea.supports as row (row.support.id)}
+            <div class="pea-support-line" role="row">
+              <div class="pea-support-identity" role="cell">
+                <i class="legend-dot" style={`background:${row.support.color}`}></i>
+                <div class="pea-support-copy">
+                  <div class="pea-support-title-row">
+                    <strong>{row.support.name}</strong>
+                    {#if row.tickerLabel}
+                      <span class="ticker-pill">{row.tickerLabel}</span>
+                    {/if}
+                    {#if pea.envelopes.length > 1}
+                      <span class="pea-env-tag">{row.envelopeName}</span>
+                    {/if}
+                  </div>
+                  <span class="pea-support-meta">
+                    {#if row.quantity !== null}
+                      {formatQuantity(row.quantity)} {plural(row.quantity, "part", "parts")} ·
+                    {/if}
+                    {formatPercent(row.weightPercent, 0)} des supports
+                  </span>
+                </div>
+              </div>
+
+              <div class="pea-support-cell num" role="cell" data-label="PRU → Cours">
+                {#if row.pru !== null && row.unitPrice !== null}
+                  <span>{formatUnitPrice(row.pru)} → <strong>{formatUnitPrice(row.unitPrice)}</strong></span>
+                {:else if row.unitPrice !== null}
+                  <span>Cours <strong>{formatUnitPrice(row.unitPrice)}</strong></span>
+                {:else}
+                  <span class="pea-muted-cell">Saisie manuelle</span>
+                {/if}
+              </div>
+
+              <div class="pea-support-cell num" role="cell" data-label="Acheté">
+                {#if row.investedAmount !== null}
+                  <span>{formatMoney(row.investedAmount, 2)}</span>
+                {:else}
+                  <button
+                    class="link-button pea-fill-cost"
+                    type="button"
+                    onclick={() => editPeaEnvelope(row.envelopeId)}
+                  >
+                    Renseigner
+                  </button>
+                {/if}
+              </div>
+
+              <div class="pea-support-cell num" role="cell" data-label="Valeur actuelle">
+                <strong>{formatMoney(row.currentValue, 2)}</strong>
+              </div>
+
+              <div class="pea-support-cell pea-support-gain num" role="cell" data-label="+/- value">
+                {#if row.gain !== null}
+                  <strong class={row.gain >= 0 ? "is-positive" : "text-danger"}>
+                    {formatSignedMoney(row.gain, 2)}
+                  </strong>
+                  {#if row.gainPercent !== null}
+                    <span class={["pea-gain-pill", row.gain >= 0 ? "is-up" : "is-down"]}>
+                      {row.gain >= 0 ? "+" : ""}{formatPercent(row.gainPercent, 1)}
+                    </span>
+                  {/if}
+                {:else}
+                  <span class="pea-muted-cell">—</span>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+
+      <footer class="pea-card-foot">
+        <span class="fine-print">
+          {#if pea.missingCostCount > 0 && pea.supports.length > 0}
+            {pea.missingCostCount} {plural(pea.missingCostCount, "ligne sans montant acheté", "lignes sans montant acheté")} — renseignez le PRU ou le montant investi pour affiner la +/- value par support.
+          {:else if pea.trackedCount === 0 && pea.supports.length > 0}
+            Ajoutez un code ISIN ou ticker Euronext (ex. <code>CW8.PA</code>) sur vos lignes pour récupérer les cours automatiquement.
+          {:else}
+            Valorisation calculée sur vos quantités × dernier cours récupéré.
+          {/if}
+        </span>
+        <button class="text-link" type="button" onclick={() => navigate("investissements")}>
+          Tous les placements <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      </footer>
+    {/if}
+  </article>
 
   <div class="dashboard-grid">
     <article class="panel panel--table">

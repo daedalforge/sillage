@@ -16,12 +16,14 @@ import {
   defaultCashAccount,
   dueRecurrenceCount,
   emergencySavingsBalance,
+  envelopeCostSummary,
   formatAmountInput,
   formatMoney,
   formatPercent,
   formatPreciseMoney,
   formatSignedMoney,
   getProjection,
+  hasStaleTrackedSupports,
   simulateProjection,
   investmentEnvelopes,
   isDefaultCashAccount,
@@ -33,11 +35,15 @@ import {
   openingBankBalance,
   openingBankDeficit,
   parseAmount,
+  peaSummary,
   provisionEnvelopes,
   recurrenceDatesInMonth,
   recurrencePresetFromTransaction,
   pendingRecurrences,
   recurrenceStatus,
+  supportGain,
+  supportGainPercent,
+  supportPru,
   totalCashBalanceOnDate,
   totalCashAvailableOnDate,
   treasurySummary,
@@ -1739,5 +1745,130 @@ describe("récurrences", () => {
       recurrence({ id: 4, label: "Lointaine", nextDate: "2027-02-01" }),
     ];
     expect(upcomingRecurring(state, 14).map((item) => item.label)).toEqual(["Assurance"]);
+  });
+});
+
+describe("PEA et plus/moins-value par support", () => {
+  it("calcule le PRU, la valeur actuelle et la +/- value support par support et au global", () => {
+    const state = demoState();
+    state.envelopes = [
+      {
+        id: 1,
+        name: "Bourse Direct",
+        kind: "pea",
+        provider: "Bourse Direct",
+        contributions: 21500,
+        supports: [
+          {
+            id: 10,
+            envelopeId: 1,
+            name: "Amundi MSCI World",
+            value: 16960,
+            color: "#1e4d3b",
+            isCash: false,
+            symbol: "LU1681043599",
+            resolvedSymbol: "CW8.PA",
+            quantity: 32,
+            investedAmount: 14400,
+            unitPrice: 530,
+            quoteCurrency: "EUR",
+            quotedAt: new Date().toISOString(),
+          },
+          {
+            id: 11,
+            envelopeId: 1,
+            name: "Amundi PEA Emerging",
+            value: 3650,
+            color: "#4e8a6a",
+            isCash: false,
+            symbol: "PAEEM.PA",
+            resolvedSymbol: "PAEEM.PA",
+            quantity: 146,
+            investedAmount: 3800,
+            unitPrice: 25,
+            quoteCurrency: "EUR",
+            quotedAt: null,
+          },
+          {
+            id: 12,
+            envelopeId: 1,
+            name: "Liquidités",
+            value: 1700,
+            color: "#c9d8cc",
+            isCash: true,
+          },
+        ],
+      },
+    ];
+
+    const summary = peaSummary(state);
+    expect(summary.supports).toHaveLength(2);
+    expect(summary.supportsValue).toBe(20610);
+    expect(summary.cashValue).toBe(1700);
+    expect(summary.totalValue).toBe(22310);
+    expect(summary.basisMode).toBe("supports");
+    expect(summary.investedBasis).toBe(18200);
+    expect(summary.gain).toBe(2410);
+    expect(summary.gainPercent).toBeCloseTo((2410 / 18200) * 100, 5);
+    expect(summary.trackedCount).toBe(2);
+    expect(summary.missingCostCount).toBe(0);
+
+    const world = summary.supports[0];
+    expect(world.tickerLabel).toBe("CW8.PA");
+    expect(world.pru).toBe(450);
+    expect(world.gain).toBe(2560);
+    expect(supportPru(world.support)).toBe(450);
+    expect(supportGain(world.support)).toBe(2560);
+    expect(supportGainPercent(world.support)).toBeCloseTo((2560 / 14400) * 100, 5);
+
+    const em = summary.supports[1];
+    expect(em.gain).toBe(-150);
+    expect(hasStaleTrackedSupports(state)).toBe(true);
+  });
+
+  it("n’inclut pas une ligne sans montant acheté dans la plus-value partielle et bascule sur les versements si aucun achat n’est renseigné", () => {
+    const state = demoState();
+    state.envelopes = [
+      {
+        id: 1,
+        name: "PEA Test",
+        kind: "pea",
+        provider: "",
+        contributions: 5000,
+        supports: [
+          {
+            id: 1,
+            envelopeId: 1,
+            name: "Ligne avec PRU",
+            value: 3300,
+            color: "#1e4d3b",
+            isCash: false,
+            investedAmount: 3000,
+          },
+          {
+            id: 2,
+            envelopeId: 1,
+            name: "Ligne ancienne sans PRU",
+            value: 2200,
+            color: "#4e8a6a",
+            isCash: false,
+          },
+        ],
+      },
+    ];
+
+    const partial = peaSummary(state);
+    expect(partial.basisMode).toBe("partial_supports");
+    expect(partial.investedBasis).toBe(3000);
+    expect(partial.comparedValue).toBe(3300);
+    expect(partial.gain).toBe(300);
+    expect(partial.missingCostCount).toBe(1);
+
+    state.envelopes[0].supports[0].investedAmount = null;
+    const legacy = peaSummary(state);
+    expect(legacy.basisMode).toBe("contributions");
+    expect(legacy.investedBasis).toBe(5000);
+    expect(legacy.gain).toBe(500);
+    expect(envelopeCostSummary(state.envelopes[0]).gain).toBe(500);
   });
 });

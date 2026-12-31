@@ -7,33 +7,50 @@
     ChartPie,
     HandCoins,
     Plus,
+    RefreshCw,
     ShieldCheck,
   } from "@lucide/svelte";
   import {
-    envelopeGain,
+    envelopeCostSummary,
     envelopeKindLabel,
-    envelopePerformance,
     envelopeValue,
     formatDateShort,
     formatMoney,
     formatPercent,
+    formatQuantity,
     formatSignedMoney,
+    formatUnitPrice,
+    hasTrackedSupports,
     investmentEnvelopes,
     lastContributionTo,
     plural,
     provisionEnvelopes,
+    supportGain,
+    supportTickerLabel,
   } from "../domain";
-  import { app, navigate, openModal } from "../store.svelte";
+  import { app, navigate, openModal, refreshMarketQuotes } from "../store.svelte";
   import type { Envelope, EnvelopeKind } from "../types";
 
   const data = $derived(app.data!);
   const envelopes = $derived(investmentEnvelopes(data));
   const provisionCount = $derived(provisionEnvelopes(data).length);
-  const totalValue = $derived(envelopes.reduce((total, envelope) => total + envelopeValue(envelope), 0));
-  const totalContributions = $derived(envelopes.reduce((total, envelope) => total + envelope.contributions, 0));
-  const totalGain = $derived(envelopes.reduce((total, envelope) => total + envelopeGain(envelope), 0));
-  const totalPerformance = $derived(totalContributions > 0 ? (totalGain / totalContributions) * 100 : 0);
-  const supportCount = $derived(envelopes.reduce((total, envelope) => total + envelope.supports.length, 0));
+  const canRefreshQuotes = $derived(hasTrackedSupports(data));
+  const totalValue = $derived(
+    envelopes.reduce((total, envelope) => total + envelopeValue(envelope), 0)
+  );
+  const totalContributions = $derived(
+    envelopes.reduce((total, envelope) => total + envelope.contributions, 0)
+  );
+  const totalGain = $derived(
+    envelopes.reduce((total, envelope) => total + envelopeCostSummary(envelope).gain, 0)
+  );
+  const totalBasis = $derived(
+    envelopes.reduce((total, envelope) => total + envelopeCostSummary(envelope).investedBasis, 0)
+  );
+  const totalPerformance = $derived(totalBasis > 0 ? (totalGain / totalBasis) * 100 : 0);
+  const supportCount = $derived(
+    envelopes.reduce((total, envelope) => total + envelope.supports.length, 0)
+  );
 
   const envelopeIcons: Record<EnvelopeKind, Component> = {
     pea: ChartCandlestick,
@@ -67,14 +84,32 @@
         <div class="portfolio-figure">{formatMoney(totalValue)}</div>
         <p class="section-sub">
           {#if envelopes.length > 0}
-            <span class={totalGain < 0 ? "text-danger" : undefined}>{formatSignedMoney(totalGain, 0)} de plus-value</span>,
-            soit {formatPercent(totalPerformance, 1)} depuis les versements.
+            <span class={totalGain < 0 ? "text-danger" : undefined}>
+              {formatSignedMoney(totalGain, 0)} de {totalGain >= 0 ? "plus-value" : "moins-value"}
+            </span>,
+            soit {totalGain >= 0 ? "+" : ""}{formatPercent(totalPerformance, 1)}.
           {:else}
             Ajoutez une enveloppe pour suivre vos placements.
           {/if}
         </p>
       </div>
       <div class="portfolio-actions">
+        {#if canRefreshQuotes}
+          <button
+            class="btn btn--outline btn--sm"
+            type="button"
+            disabled={app.quotesRefreshing}
+            onclick={() => void refreshMarketQuotes({ force: true })}
+          >
+            <RefreshCw
+              size={14}
+              strokeWidth={1.8}
+              class={app.quotesRefreshing ? "is-spinning" : undefined}
+              aria-hidden="true"
+            />
+            {app.quotesRefreshing ? "Actualisation…" : "Actualiser les cours"}
+          </button>
+        {/if}
         <button class="btn btn--outline btn--sm" type="button" onclick={() => openEnvelope()}>
           <Plus size={15} strokeWidth={1.75} aria-hidden="true" />Ajouter une enveloppe
         </button>
@@ -85,8 +120,18 @@
     </div>
     <div class="portfolio-facts">
       <div><span>Versements cumulés</span><strong>{formatMoney(totalContributions)}</strong></div>
-      <div><span>Plus-value</span><strong class={totalGain < 0 ? "text-danger" : undefined}>{formatMoney(totalGain)}</strong></div>
-      <div><span>Performance</span><strong class={totalGain >= 0 ? "is-positive" : "is-negative"}>{formatPercent(totalPerformance, 1)}</strong></div>
+      <div>
+        <span>Plus/moins-value</span>
+        <strong class={totalGain < 0 ? "text-danger" : "is-positive"}>
+          {formatSignedMoney(totalGain, 0)}
+        </strong>
+      </div>
+      <div>
+        <span>Performance</span>
+        <strong class={totalGain >= 0 ? "is-positive" : "is-negative"}>
+          {totalGain >= 0 ? "+" : ""}{formatPercent(totalPerformance, 1)}
+        </strong>
+      </div>
       <div><span>Supports suivis</span><strong>{supportCount}</strong></div>
     </div>
   </article>
@@ -96,7 +141,10 @@
       <h2 class="section-title">Vos placements</h2>
       <p class="section-sub">
         {envelopes.length} {plural(envelopes.length, "placement", "placements")},
-        {supportCount} {plural(supportCount, "support", "supports")}. Valeurs mises à jour manuellement.
+        {supportCount} {plural(supportCount, "support", "supports")}.
+        {canRefreshQuotes
+          ? "Cours cotés actualisés via Yahoo Finance, autres supports en saisie manuelle."
+          : "Valeurs mises à jour manuellement ou par code ISIN / ticker."}
       </p>
     </div>
   </header>
@@ -104,7 +152,9 @@
   {#if envelopes.length === 0}
     <article class="panel">
       <div class="empty-state empty-state--panel">
-        <span class="empty-icon"><ChartCandlestick size={17} strokeWidth={1.75} aria-hidden="true" /></span>
+        <span class="empty-icon">
+          <ChartCandlestick size={17} strokeWidth={1.75} aria-hidden="true" />
+        </span>
         <strong>Aucun placement</strong>
         <span>Ajoutez un PEA, une assurance vie ou un compte-titres pour suivre vos supports.</span>
         <button class="btn btn--soft btn--sm empty-action" type="button" onclick={() => openEnvelope()}>
@@ -116,28 +166,41 @@
     <div class="envelopes-grid">
       {#each envelopes as envelope (envelope.id)}
         {const Icon = $derived(envelopeIcons[envelope.kind])}
-        {const value = $derived(envelopeValue(envelope))}
-        {const performance = $derived(envelopePerformance(envelope))}
-        {const gain = $derived(envelopeGain(envelope))}
+        {const summary = $derived(envelopeCostSummary(envelope))}
+        {const value = $derived(summary.totalValue)}
+        {const performance = $derived(summary.gainPercent)}
+        {const gain = $derived(summary.gain)}
         {const lastContribution = $derived(lastContributionTo(data, envelope.id))}
         <article class="panel envelope-card">
           <header class="envelope-head">
             <div class="envelope-identity">
-              <span class={`envelope-badge ${envelopeBadgeClasses[envelope.kind]}`}><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>
+              <span class={`envelope-badge ${envelopeBadgeClasses[envelope.kind]}`}>
+                <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
+              </span>
               <div>
                 <p class="eyebrow">{envelopeKindLabel(envelope.kind)}</p>
                 <h2 class="envelope-name">{envelope.name}</h2>
               </div>
             </div>
-            <span class={`status ${gain >= 0 ? "status--good" : "status--warn"}`}>{formatPercent(performance, 1)}</span>
+            <span class={`status ${gain >= 0 ? "status--good" : "status--warn"}`}>
+              {gain >= 0 ? "+" : ""}{formatPercent(performance, 1)}
+            </span>
           </header>
           <div class="envelope-value">
             <strong>{formatMoney(value)}</strong>
             <span>valeur actuelle</span>
           </div>
           <div class="envelope-facts">
-            <div><span>Versements</span><strong>{formatMoney(envelope.contributions)}</strong></div>
-            <div><span>Plus-value</span><strong class={gain < 0 ? "text-danger" : undefined}>{formatMoney(gain)}</strong></div>
+            <div>
+              <span>{summary.basisMode === "contributions" ? "Versements" : "Montant acheté"}</span>
+              <strong>{formatMoney(summary.investedBasis)}</strong>
+            </div>
+            <div>
+              <span>+/- value</span>
+              <strong class={gain < 0 ? "text-danger" : "is-positive"}>
+                {formatSignedMoney(gain, 0)}
+              </strong>
+            </div>
             <div>
               <span>Dernier versement</span>
               <strong>
@@ -156,16 +219,41 @@
           {#if envelope.supports.length > 0}
             <div class="allocation-bar allocation-bar--support" aria-hidden="true">
               {#each envelope.supports as support (support.id)}
-                <span style={`width: ${value > 0 ? (support.value / value) * 100 : 0}%; background: ${support.color}`}></span>
+                <span
+                  style={`width: ${value > 0 ? (support.value / value) * 100 : 0}%; background: ${support.color}`}
+                ></span>
               {/each}
             </div>
             <div class="support-list">
               {#each envelope.supports as support (support.id)}
-                <div class="support-row">
+                {const ticker = $derived(supportTickerLabel(support))}
+                {const lineGain = $derived(supportGain(support))}
+                <div class="support-row support-row--rich">
                   <i class="legend-dot" style={`background:${support.color}`}></i>
-                  <span>{support.name}</span>
-                  <small>{formatPercent(value > 0 ? (support.value / value) * 100 : 0, 0)}</small>
-                  <strong>{formatMoney(support.value)}</strong>
+                  <div class="support-row-main">
+                    <span class="support-row-title">{support.name}</span>
+                    {#if ticker || (support.quantity != null && support.quantity > 0)}
+                      <small class="support-row-sub">
+                        {#if ticker}<span class="ticker-pill">{ticker}</span>{/if}
+                        {#if support.quantity != null && support.quantity > 0}
+                          {formatQuantity(support.quantity)} {plural(support.quantity, "part", "parts")}
+                          {#if support.unitPrice != null && support.unitPrice > 0}
+                            × {formatUnitPrice(support.unitPrice)}
+                          {/if}
+                        {/if}
+                      </small>
+                    {/if}
+                  </div>
+                  <div class="support-row-figures">
+                    <strong>{formatMoney(support.value)}</strong>
+                    {#if lineGain !== null}
+                      <small class={lineGain >= 0 ? "is-positive" : "text-danger"}>
+                        {formatSignedMoney(lineGain, 0)}
+                      </small>
+                    {:else}
+                      <small>{formatPercent(value > 0 ? (support.value / value) * 100 : 0, 0)}</small>
+                    {/if}
+                  </div>
                 </div>
               {/each}
             </div>
@@ -180,7 +268,10 @@
     </div>
   {/if}
   <p class="fine-print investments-note">
-    Les performances passées ne préjugent pas des performances futures. Les valeurs sont saisies manuellement, sans cours en temps réel.
+    Les performances passées ne préjugent pas des performances futures.
+    {canRefreshQuotes
+      ? "Les cours boursiers proviennent de Yahoo Finance (avec léger différé selon la place de cotation)."
+      : "Ajoutez un code ISIN ou ticker et un nombre de parts sur un support pour activer le suivi automatique des cours."}
   </p>
   {#if provisionCount > 0}
     <p class="fine-print investments-note">
