@@ -8,6 +8,8 @@
     ChartLine,
     ChartPie,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     ChevronUp,
     HandCoins,
     House,
@@ -39,6 +41,7 @@
     formatMonthLong,
     investmentEnvelopes,
     isDefaultCashAccount,
+    monthShift,
     provisionEnvelopes,
     parseAmount,
     plural,
@@ -137,6 +140,7 @@
 
   let customPresets = $state<TransferPreset[]>(loadCustomTransferPresets());
   let activePresetId = $state<string>("free");
+  let forecastMonth = $state<string>(untrack(() => data.currentMonth));
   let targetOverride = $state<string>("");
   let manualAmountEdited = $state(false);
   let showCalcDetails = $state(false);
@@ -201,7 +205,7 @@
   const autoForecast = $derived.by(() => {
     if (effectiveTarget === null || !destinationAccount) return null;
     return computeAccountAutoForecast(data, destinationAccount, {
-      month: currentMonth,
+      month: forecastMonth,
       targetBalance: effectiveTarget,
       includeIncomes: activePreset.includeIncomes,
       includeYearly: activePreset.includeYearly,
@@ -225,7 +229,7 @@
       .map((account) => ({
         account,
         forecast: computeAccountAutoForecast(data, account, {
-          month: currentMonth,
+          month: forecastMonth,
           targetBalance: batchTarget,
           includeIncomes: batchPreset.includeIncomes,
           includeYearly: batchPreset.includeYearly,
@@ -302,6 +306,11 @@
     showToast("Pré-réglage supprimé.");
   }
 
+  function shiftForecastMonth(delta: number): void {
+    forecastMonth = monthShift(forecastMonth, delta);
+    manualAmountEdited = false;
+  }
+
   function openBatchModal(): void {
     const next: Record<number, boolean> = {};
     for (const row of batchRows) {
@@ -351,7 +360,7 @@
           toAccountId: row.account.id,
           toEnvelopeId: null,
           creditId: null,
-          note: `Pré-réglage ${batchPreset.name} (${formatMonthLong(currentMonth)})`,
+          note: `Pré-réglage ${batchPreset.name} (${formatMonthLong(forecastMonth)})`,
           recurring: false,
         };
         const ok = await handleMutation(() => api.saveTransaction(input));
@@ -394,7 +403,7 @@
       creditId: null,
       note:
         activePreset.targetBalance !== null
-          ? `Pré-réglage ${activePreset.name} (${formatMonthLong(currentMonth)})`
+          ? `Pré-réglage ${activePreset.name} (${formatMonthLong(forecastMonth)})`
           : "",
       recurring: false,
     };
@@ -856,7 +865,25 @@
               {#if autoForecast}
                 <div class="transfer-calc">
                   <div class="transfer-calc-head">
-                    <strong>Pré-calcul · {formatMonthLong(currentMonth)}</strong>
+                    <div class="transfer-month-nav" role="group" aria-label="Mois du pré-calcul">
+                      <button
+                        type="button"
+                        class="transfer-month-btn"
+                        aria-label="Mois précédent"
+                        onclick={() => shiftForecastMonth(-1)}
+                      >
+                        <ChevronLeft size={13} strokeWidth={1.9} aria-hidden="true" />
+                      </button>
+                      <span class="transfer-month-label">{formatMonthLong(forecastMonth)}</span>
+                      <button
+                        type="button"
+                        class="transfer-month-btn"
+                        aria-label="Mois suivant"
+                        onclick={() => shiftForecastMonth(1)}
+                      >
+                        <ChevronRight size={13} strokeWidth={1.9} aria-hidden="true" />
+                      </button>
+                    </div>
                     <label class="transfer-calc-target">
                       <span>Cible</span>
                       <input
@@ -1001,12 +1028,33 @@
       >
         <div class="modal-head">
           <div>
-            <p class="eyebrow">Virements de début de mois · {formatMonthLong(currentMonth)}</p>
+            <p class="eyebrow">Virements de début de mois</p>
             <h2 class="section-title" id="transfer-batch-title">Alimenter plusieurs comptes</h2>
           </div>
-          <button class="icon-button icon-button--tiny" type="button" aria-label="Fermer" onclick={closeBatchModal}>
-            <X size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          <div class="transfer-batch-head-controls">
+            <div class="transfer-month-nav" role="group" aria-label="Mois du calcul">
+              <button
+                type="button"
+                class="transfer-month-btn"
+                aria-label="Mois précédent"
+                onclick={() => shiftForecastMonth(-1)}
+              >
+                <ChevronLeft size={13} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+              <span class="transfer-month-label">{formatMonthLong(forecastMonth)}</span>
+              <button
+                type="button"
+                class="transfer-month-btn"
+                aria-label="Mois suivant"
+                onclick={() => shiftForecastMonth(1)}
+              >
+                <ChevronRight size={13} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            </div>
+            <button class="icon-button icon-button--tiny" type="button" aria-label="Fermer" onclick={closeBatchModal}>
+              <X size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
         </div>
         <p class="section-sub">
           Depuis <strong>{source?.name ?? "—"}</strong> avec le pré-réglage
