@@ -82,7 +82,13 @@
   const activePersonId = $derived(myMenuPersonId());
   const people = $derived(menuPeopleOf(shopping));
   const activePerson = $derived(
-    people.find((person) => person.id === activePersonId) ?? people[0]
+    people.find((person) => person.id === activePersonId) ?? null
+  );
+  const activePersonName = $derived(
+    activePerson?.name || app.user?.displayName?.trim() || ""
+  );
+  const showActivePerson = $derived(
+    (people.length > 1 || Boolean(app.space?.isShared)) && Boolean(activePersonName)
   );
   const mealsToShow = $derived(visibleMenuMeals(shopping));
   const todayMeals = $derived(
@@ -92,7 +98,7 @@
         currentWeekStart,
         todayDayIndex,
         meal,
-        activePerson?.id
+        activePersonId
       );
       const hasContent = slotHasContent(shopping, slot);
       return {
@@ -108,16 +114,16 @@
     todayMeals.filter((item) => item.hasContent && item.status === "done").length
   );
   const weekSummary = $derived(
-    getMenuSummary(shopping, currentWeekStart, activePerson?.id)
+    getMenuSummary(shopping, currentWeekStart, activePersonId)
   );
-  const todayGoals = $derived(personNutritionGoals(shopping, activePerson?.id));
+  const todayGoals = $derived(personNutritionGoals(shopping, activePersonId));
   const todayConsumedNutrition = $derived(
     menuDayNutrition(
       shopping,
       data.nutrition,
       currentWeekStart,
       todayDayIndex,
-      activePerson?.id,
+      activePersonId,
       { onlyDone: true }
     )
   );
@@ -127,7 +133,7 @@
       data.nutrition,
       currentWeekStart,
       todayDayIndex,
-      activePerson?.id
+      activePersonId
     )
   );
 
@@ -320,8 +326,8 @@
       consumed={todayConsumedNutrition}
       planned={todayPlannedNutrition}
       goals={todayGoals}
-      personName={activePerson?.name ?? ""}
-      showPerson={people.length > 1 && Boolean(activePerson)}
+      personName={activePersonName}
+      showPerson={showActivePerson}
       doneMealsCount={todayDoneCount}
       totalMealsCount={mealsToShow.length}
       onOpenMenus={() => navigate("shopping-menus")}
@@ -334,8 +340,8 @@
       <div class="global-kpi-head">
         <span class="eyebrow">
           Au menu aujourd’hui
-          {#if people.length > 1 && activePerson}
-            · {activePerson.name}
+          {#if showActivePerson}
+            · {activePersonName}
           {/if}
         </span>
         <span class="global-kpi-meta">{todayDoneCount}/{mealsToShow.length} fait{todayDoneCount > 1 ? "s" : ""}</span>
@@ -367,7 +373,7 @@
                     weekStart: currentWeekStart,
                     dayIndex: todayDayIndex,
                     meal: item.meal,
-                    personId: activePerson?.id,
+                    personId: activePersonId,
                   })}
               >
                 <Check size={13} strokeWidth={2} aria-hidden="true" />
