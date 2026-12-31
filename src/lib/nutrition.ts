@@ -1068,7 +1068,7 @@ export interface RecipeOptimizationResult {
   adjustable: boolean;
 }
 
-/** Arrondit une quantité à une précision pratique en cuisine selon son unité. */
+/** Arrondit une quantité à une précision pratique en cuisine selon son unité (jamais 0 pour une valeur positive). */
 export function roundIngredientQuantity(value: number, unit: string): number {
   if (!Number.isFinite(value) || value <= 0) return 0;
   const normalized = unit.trim().toLowerCase();
@@ -1076,15 +1076,17 @@ export function roundIngredientQuantity(value: number, unit: string): number {
     return Math.max(0.5, Math.round(value * 2) / 2);
   }
   if (normalized === "g" || normalized === "ml") {
-    return value >= 10 ? Math.round(value) : Math.round(value * 2) / 2;
+    return value >= 10 ? Math.round(value) : Math.max(0.5, Math.round(value * 2) / 2);
   }
   if (normalized === "cl") {
-    return Math.round(value * 10) / 10;
+    return Math.max(0.1, Math.round(value * 10) / 10);
   }
   if (normalized === "kg" || normalized === "l" || normalized === "litre" || normalized === "litres") {
-    return Math.round(value * 100) / 100;
+    return Math.max(0.001, Math.round(value * 1000) / 1000);
   }
-  return value >= 10 ? Math.round(value * 10) / 10 : Math.round(value * 100) / 100;
+  return value >= 10
+    ? Math.round(value * 10) / 10
+    : Math.max(0.01, Math.round(value * 100) / 100);
 }
 
 interface NutrientVec {

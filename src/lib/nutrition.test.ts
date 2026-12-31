@@ -687,5 +687,7 @@ describe("nutrition des journées de menu", () => {
     expect(Math.abs(optimized.afterPerPortion.fatG - 28)).toBeLessThan(4);
     expect(roundIngredientQuantity(12.4, "g")).toBe(12);
     expect(roundIngredientQuantity(2.3, "pièce")).toBe(2.5);
+    expect(roundIngredientQuantity(0.0342, "kg")).toBe(0.034);
+    expect(roundIngredientQuantity(0.0002, "kg")).toBe(0.001);
   });
 });

@@ -215,6 +215,9 @@
     for (const ing of ingredients) {
       const suggestion = byProductId.get(ing.productId);
       if (!suggestion || suggestion.locked || !suggestion.hasNutrition) continue;
+      if (!Number.isFinite(suggestion.suggestedQuantity) || suggestion.suggestedQuantity <= 0) {
+        continue;
+      }
       ing.quantity = String(suggestion.suggestedQuantity);
     }
     showToast("Poids ajustés selon la cible du repas. Pensez à enregistrer la recette.");
@@ -415,7 +418,7 @@
       }
       const quantity = parseAmount(ingredient.quantity);
       if (quantity === null || quantity <= 0) {
-        error = "Chaque ingrédient doit avoir une quantité positive.";
+        error = `La quantité de « ${product.name} » doit être positive (valeur actuelle : « ${ingredient.quantity || "vide"} »).`;
         return;
       }
       const unit = ingredient.unit.trim() || defaultUnit(product.id);
