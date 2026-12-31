@@ -142,12 +142,16 @@
     return Math.min(100, pct);
   }
 
+  function hasDistinctPlanned(metric: NutritionMetric): boolean {
+    return metric.planned > 0 && formatNumber(metric.planned, metric.decimals) !== formatNumber(metric.consumed, metric.decimals);
+  }
+
   function ariaLabelFor(metric: NutritionMetric): string {
     if (metric.target === null) {
       return `${metric.label} : objectif non défini`;
     }
     const base = `${metric.label} : ${formatNumber(metric.consumed, metric.decimals)} ${metric.unit} consommés sur ${formatNumber(metric.target, metric.decimals)} ${metric.unit} (${metric.consumedPct ?? 0} %)`;
-    if (metric.planned > metric.consumed) {
+    if (metric.planned !== metric.consumed) {
       return `${base}, ${formatNumber(metric.planned, metric.decimals)} ${metric.unit} prévus au total`;
     }
     return base;
@@ -203,7 +207,13 @@
             </span>
             <span class="glance-value nutrition-value">
               {#if metric.target !== null}
-                {formatNumber(metric.consumed, metric.decimals)} / {formatNumber(metric.target, metric.decimals)} {metric.unit}
+                <span class="nutrition-consumed">{formatNumber(metric.consumed, metric.decimals)}</span>
+                {#if hasDistinctPlanned(metric)}
+                  <span class={["nutrition-planned", (metric.plannedPct !== null && metric.plannedPct > 115) && "is-over", (metric.plannedPct !== null && metric.plannedPct > 100 && metric.plannedPct <= 115) && "is-warn"]} title="Total prévu pour la journée">
+                    ({formatNumber(metric.planned, metric.decimals)} prévu)
+                  </span>
+                {/if}
+                <span class="nutrition-target">/ {formatNumber(metric.target, metric.decimals)} {metric.unit}</span>
                 <span class={["nutrition-pct", metric.tone !== "normal" && `is-${metric.tone}`]}>
                   · {metric.consumedPct ?? 0} %
                 </span>
@@ -346,6 +356,32 @@
 
   .nutrition-value {
     font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.3em;
+    white-space: nowrap;
+  }
+
+  .nutrition-consumed {
+    font-weight: 700;
+  }
+
+  .nutrition-planned {
+    color: color-mix(in srgb, var(--bar-color) 85%, var(--muted));
+    font-weight: 500;
+    font-size: 0.92em;
+  }
+
+  .nutrition-planned.is-over {
+    color: var(--negative);
+  }
+
+  .nutrition-planned.is-warn {
+    color: var(--warning);
+  }
+
+  .nutrition-target {
+    color: var(--muted);
   }
 
   .nutrition-pct {
@@ -375,12 +411,17 @@
     inset: 0 auto 0 0;
     height: 100%;
     border-radius: inherit;
-    background: var(--bar-color);
     transition: width 280ms ease;
   }
 
+  .nutrition-meter-fill--consumed {
+    background: var(--bar-color);
+  }
+
   .nutrition-meter-fill--planned {
-    opacity: 0.28;
+    background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--bar-color) 42%, transparent) 0 4px, color-mix(in srgb, var(--bar-color) 16%, transparent) 4px 8px);
+    border-right: 2px solid color-mix(in srgb, var(--bar-color) 75%, transparent);
+    box-sizing: border-box;
   }
 
   .nutrition-bars-foot {
@@ -421,7 +462,22 @@
     background: var(--bar-calories);
   }
 
+  .nutrition-legend-swatch.is-solid {
+    background: var(--bar-calories);
+  }
+
   .nutrition-legend-swatch.is-planned {
-    opacity: 0.28;
+    background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--bar-calories) 42%, transparent) 0 4px, color-mix(in srgb, var(--bar-calories) 16%, transparent) 4px 8px);
+    border-right: 2px solid color-mix(in srgb, var(--bar-calories) 75%, transparent);
+    box-sizing: border-box;
+  }
+
+  @media (max-width: 480px) {
+    .nutrition-value {
+      font-size: 0.95em;
+    }
+    .nutrition-planned {
+      font-size: 0.88em;
+    }
   }
 </style>
