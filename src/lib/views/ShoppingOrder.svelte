@@ -91,6 +91,7 @@
   let refreshing = $state(false);
   let adding = $state(false);
   let addProductId = $state("");
+  let addLotId = $state("");
   let addStore = $state("");
   let addQuantity = $state("1");
   let addPrice = $state("");
@@ -146,13 +147,65 @@
     if (accountId === null) return undefined;
     return accountChoices.find((account) => account.id === accountId);
   });
-  const addChoices = $derived(
-    shopping.products
-      .filter(
-        (product) => !order.rows.some((row) => row.product.id === product.id)
-      )
-      .sort((left, right) => left.name.localeCompare(right.name, "fr"))
+  const usedReturnLotIds = $derived(
+    new Set(
+      isReturn
+        ? order.rows
+            .map((row) => row.lotId)
+            .filter((id): id is number => typeof id === "number" && id > 0)
+        : []
+    )
   );
+  const availableReturnLots = $derived(
+    isReturn
+      ? shopping.lots
+          .filter((lot) => lot.quantity > 1e-9 && !usedReturnLotIds.has(lot.id))
+          .slice()
+          .sort(
+            (left, right) =>
+              right.purchaseDate.localeCompare(left.purchaseDate) || right.id - left.id
+          )
+      : []
+  );
+  const addChoices = $derived(
+    (isReturn
+      ? shopping.products.filter((product) =>
+          availableReturnLots.some((lot) => lot.productId === product.id)
+        )
+      : shopping.products.filter(
+          (product) => !order.rows.some((row) => row.product.id === product.id)
+        )
+    ).sort((left, right) => left.name.localeCompare(right.name, "fr"))
+  );
+  const addProductLots = $derived(
+    isReturn
+      ? availableReturnLots.filter((lot) => lot.productId === Number(addProductId))
+      : []
+  );
+  const addSelectedLot = $derived(
+    isReturn
+      ? (addProductLots.find((lot) => String(lot.id) === addLotId) ??
+          addProductLots[0] ??
+          null)
+      : null
+  );
+  $effect(() => {
+    if (!adding || !isReturn) return;
+    if (addProductLots.length === 0) {
+      if (addLotId !== "") addLotId = "";
+      return;
+    }
+    const valid = addProductLots.some((lot) => String(lot.id) === addLotId);
+    if (!valid) {
+      const first = addProductLots[0];
+      addLotId = String(first.id);
+      addStore = first.store;
+      const qty = Math.min(1, first.quantity);
+      addQuantity = String(roundQuantity(qty));
+    } else if (addSelectedLot) {
+      addStore = addSelectedLot.store;
+    }
+  });
   const addSelectedPrice = $derived.by(() => {
     const product = shopping.products.find(
       (entry) => entry.id === Number(addProductId)
@@ -165,6 +218,7 @@
       : prices[0];
   });
   const addSelectedUnit = $derived.by(() => {
+    if (isReturn && addSelectedLot) return addSelectedLot.unit;
     const product = shopping.products.find(
       (entry) => entry.id === Number(addProductId)
     );
@@ -177,7 +231,9 @@
       : { factor: 1, label: addSelectedUnit, fieldLabel: "Prix unitaire" }
   );
   const addSuggestedPrice = $derived.by(() => {
-    const raw = addSelectedPrice?.packPrice ?? null;
+    const raw = isReturn
+      ? (addSelectedLot?.unitPrice ?? null)
+      : (addSelectedPrice?.packPrice ?? null);
     if (raw === null) return null;
     return addPriceScale.factor === 1
       ? raw
@@ -263,6 +319,18 @@
     addQuantity = "1";
     addPrice = "";
     addProductId = addChoices[0] ? String(addChoices[0].id) : "";
+    if (isReturn) {
+      const firstLot = availableReturnLots.find(
+        (lot) => String(lot.productId) === addProductId
+      );
+      addLotId = firstLot ? String(firstLot.id) : "";
+      if (firstLot) {
+        addStore = firstLot.store;
+        addQuantity = String(roundQuantity(Math.min(1, firstLot.quantity)));
+      }
+    } else {
+      addLotId = "";
+    }
   }
 
   async function setLine(
@@ -273,7 +341,8 @@
         "store" | "quantity" | "unitPrice" | "included"
       >
     >,
-    message?: string
+    message?: string,
+    lotId?: number | null
   ): Promise<boolean> {
     const orderId = selectedOrderId;
     return updateShopping((next) => {
@@ -288,7 +357,7 @@
         if (patch.store !== undefined) savedPatch.store = patch.store;
         if (typeof patch.quantity === "number") savedPatch.quantity = patch.quantity;
         if (patch.unitPrice !== undefined) savedPatch.unitPrice = patch.unitPrice;
-        setOrderLine(next, orderId, productId, savedPatch);
+        setOrderLine(next, orderId, productId, savedPatch, lotId);
       }
     }, message);
   }
@@ -301,11 +370,22 @@
       showToast("La quantité doit être un nombre positif.");
       return;
     }
+    if (isReturn && typeof row.lotId === "number") {
+      const lot = shopping.lots.find((entry) => entry.id === row.lotId);
+      if (lot && value > lot.quantity + 1e-9) {
+        input.value = String(row.quantity);
+        showToast(
+          `La quantité ne peut pas dépasser le lot disponible (${roundQuantity(lot.quantity)} ${lot.unit}).`
+        );
+        return;
+      }
+    }
     input.value = String(value);
-    void setLine(row.product.id, { quantity: value });
+    void setLine(row.product.id, { quantity: value }, undefined, row.lotId);
   }
 
   function updateUnitPrice(row: WeeklyOrderRow, input: HTMLInputElement): void {
+    if (isReturn) return;
     const scaleFactor = !isDiscretePackUnit(row.unit)
       ? referencePriceScale(row.unit).factor
       : 1;
@@ -383,7 +463,7 @@
       return;
     }
     void updateShopping(
-      (next) => removeOrderLine(next, orderId, row.product.id),
+      (next) => removeOrderLine(next, orderId, row.product.id, row.lotId),
       "Ligne supprimée du bon."
     );
   }
@@ -393,7 +473,7 @@
   }
 
   function handleLineDragStart(event: DragEvent, row: WeeklyOrderRow): void {
-    if (!orderEditable || app.saving || validating || order.groups.length < 2) {
+    if (!orderEditable || isReturn || app.saving || validating || order.groups.length < 2) {
       event.preventDefault();
       return;
     }
@@ -445,7 +525,7 @@
   }
 
   function moveLineToStore(row: WeeklyOrderRow, store: string): void {
-    if (!orderEditable || app.saving || validating) return;
+    if (!orderEditable || isReturn || app.saving || validating) return;
     const targetStore = store.trim();
     if (!targetStore || targetStore === row.store) return;
     void setLine(
@@ -480,16 +560,47 @@
       addError = "Choisissez un produit à ajouter.";
       return;
     }
-    const store = addStore.trim();
-    if (!store) {
-      addError = "L’enseigne est obligatoire.";
-      return;
-    }
     const parsedQuantity = parseAmount(addQuantity);
     const quantity =
       parsedQuantity === null ? null : roundQuantity(parsedQuantity);
     if (quantity === null || quantity <= 0) {
       addError = "La quantité doit être un nombre positif.";
+      return;
+    }
+    const orderId = selectedOrderId;
+    if (isReturn && orderId !== null) {
+      const lot = addSelectedLot;
+      if (!lot) {
+        addError = "Choisissez un lot existant à retourner.";
+        return;
+      }
+      if (quantity > lot.quantity + 1e-9) {
+        addError = `La quantité ne peut pas dépasser le lot disponible (${roundQuantity(lot.quantity)} ${lot.unit}).`;
+        return;
+      }
+      const ok = await updateShopping((next) => {
+        addOrderLine(next, orderId, {
+          productId: product.id,
+          lotId: lot.id,
+          store: lot.store,
+          brand: lot.brand,
+          unit: lot.unit,
+          unitPlural: lot.unitPlural,
+          netQuantity: lot.netQuantity,
+          netUnit: lot.netUnit,
+          quantity,
+          unitPrice: lot.unitPrice,
+          added: true,
+        });
+      });
+      if (!ok) return;
+      showToast("Ligne ajoutée au bon de retour.");
+      cancelAdd();
+      return;
+    }
+    const store = addStore.trim();
+    if (!store) {
+      addError = "L’enseigne est obligatoire.";
       return;
     }
     let unitPrice: number | null = null;
@@ -502,7 +613,6 @@
       unitPrice =
         addPriceScale.factor === 1 ? price : price / addPriceScale.factor;
     }
-    const orderId = selectedOrderId;
     const ok = await updateShopping((next) => {
       if (orderId === null) {
         setOrderOverride(next, previewStart, product.id, {
@@ -550,13 +660,18 @@
     addError = "";
     showToast(`Bon de retour #${createdId} créé. Ajoutez les produits ramenés.`);
     adding = true;
-    addStore = knownStores[0] ?? "";
-    addQuantity = "1";
     addPrice = "";
-    addProductId = shopping.products
+    const firstLot = shopping.lots
+      .filter((lot) => lot.quantity > 1e-9)
       .slice()
-      .sort((left, right) => left.name.localeCompare(right.name, "fr"))[0]
-      ?.id.toString() ?? "";
+      .sort(
+        (left, right) =>
+          right.purchaseDate.localeCompare(left.purchaseDate) || right.id - left.id
+      )[0];
+    addProductId = firstLot ? String(firstLot.productId) : "";
+    addLotId = firstLot ? String(firstLot.id) : "";
+    addStore = firstLot?.store ?? "";
+    addQuantity = firstLot ? String(roundQuantity(Math.min(1, firstLot.quantity))) : "1";
   }
 
   async function removeOrder(entry: ShoppingOrder): Promise<void> {
@@ -1054,6 +1169,9 @@
       <ShoppingOrderAddForm
         choices={addChoices}
         {knownStores}
+        {isReturn}
+        lots={addProductLots}
+        bind:lotId={addLotId}
         bind:productId={addProductId}
         bind:store={addStore}
         bind:quantity={addQuantity}

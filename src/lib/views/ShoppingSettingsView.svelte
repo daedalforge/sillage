@@ -3,6 +3,13 @@
   import { Plus, RotateCcw, Trash } from "@lucide/svelte";
   import { cashAccounts, formatNumber, parseAmount } from "../domain";
   import {
+    goalsFromPercentages,
+    macroPercentTotal,
+    NUTRITION_GOAL_PRESETS,
+    percentagesFromGoals,
+    type NutritionGoalPreset,
+  } from "../nutrition";
+  import {
     DEFAULT_MENU_PERSON_ID,
     menuPeopleOf,
     personNutritionGoals,
@@ -37,12 +44,33 @@
   const initialGoalFields = untrack(() =>
     goalsToFields(personNutritionGoals(shopping, myMenuPersonId()))
   );
+  const initialGoalData = untrack(() => personNutritionGoals(shopping, myMenuPersonId()));
+  const initialPercentFields = untrack(() => {
+    const pcts = percentagesFromGoals(initialGoalData?.energyKcal ?? null, {
+      proteinG: initialGoalData?.proteinG ?? null,
+      carbohydrateG: initialGoalData?.carbohydrateG ?? null,
+      fatG: initialGoalData?.fatG ?? null,
+      fiberG: initialGoalData?.fiberG ?? null,
+    });
+    return {
+      protein: pcts.proteinPct !== null ? formatNumber(pcts.proteinPct, pcts.proteinPct % 1 === 0 ? 0 : 1) : "",
+      carbs: pcts.carbohydratePct !== null ? formatNumber(pcts.carbohydratePct, pcts.carbohydratePct % 1 === 0 ? 0 : 1) : "",
+      fat: pcts.fatPct !== null ? formatNumber(pcts.fatPct, pcts.fatPct % 1 === 0 ? 0 : 1) : "",
+      fiber: pcts.fiberPct !== null ? formatNumber(pcts.fiberPct, pcts.fiberPct % 1 === 0 ? 0 : 1) : "",
+    };
+  });
+  let goalMode = $state<"percent" | "grams">("percent");
+  let activePresetId = $state<string | null>(null);
   let goalKcal = $state(initialGoalFields.kcal);
   let goalProtein = $state(initialGoalFields.protein);
   let goalCarbs = $state(initialGoalFields.carbs);
   let goalFat = $state(initialGoalFields.fat);
   let goalFiber = $state(initialGoalFields.fiber);
   let goalSalt = $state(initialGoalFields.salt);
+  let goalProteinPct = $state(initialPercentFields.protein);
+  let goalCarbsPct = $state(initialPercentFields.carbs);
+  let goalFatPct = $state(initialPercentFields.fat);
+  let goalFiberPct = $state(initialPercentFields.fiber);
   let goalsError = $state("");
 
   function parseGoal(raw: string, label: string): { ok: true; value: number | null } | { ok: false; error: string } {
@@ -55,28 +83,179 @@
     return { ok: true, value };
   }
 
+  function optionalNumber(raw: string): number | null {
+    const clean = raw.trim();
+    if (!clean) return null;
+    const value = parseAmount(clean);
+    return value !== null && Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
+  function formatPctField(value: number | null): string {
+    if (value === null) return "";
+    const rounded = Math.round(value * 10) / 10;
+    return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
+  }
+
+  const parsedKcal = $derived(optionalNumber(goalKcal));
+  const parsedProteinPct = $derived(optionalNumber(goalProteinPct));
+  const parsedCarbsPct = $derived(optionalNumber(goalCarbsPct));
+  const parsedFatPct = $derived(optionalNumber(goalFatPct));
+  const parsedFiberPct = $derived(optionalNumber(goalFiberPct));
+  const totalPct = $derived(
+    macroPercentTotal({
+      proteinPct: parsedProteinPct,
+      carbohydratePct: parsedCarbsPct,
+      fatPct: parsedFatPct,
+      fiberPct: parsedFiberPct,
+    })
+  );
+  const anyPctSet = $derived(
+    parsedProteinPct !== null ||
+      parsedCarbsPct !== null ||
+      parsedFatPct !== null ||
+      parsedFiberPct !== null
+  );
+  const computedGrams = $derived(
+    goalsFromPercentages(parsedKcal, {
+      proteinPct: parsedProteinPct,
+      carbohydratePct: parsedCarbsPct,
+      fatPct: parsedFatPct,
+      fiberPct: parsedFiberPct,
+    })
+  );
+  const liveGramsPct = $derived(
+    percentagesFromGoals(parsedKcal, {
+      proteinG: optionalNumber(goalProtein),
+      carbohydrateG: optionalNumber(goalCarbs),
+      fatG: optionalNumber(goalFat),
+      fiberG: optionalNumber(goalFiber),
+    })
+  );
+  const activePreset = $derived(
+    activePresetId ? NUTRITION_GOAL_PRESETS.find((preset) => preset.id === activePresetId) ?? null : null
+  );
+
+  function switchGoalMode(nextMode: "percent" | "grams"): void {
+    if (goalMode === nextMode) return;
+    goalsError = "";
+    if (nextMode === "percent") {
+      const pcts = percentagesFromGoals(optionalNumber(goalKcal), {
+        proteinG: optionalNumber(goalProtein),
+        carbohydrateG: optionalNumber(goalCarbs),
+        fatG: optionalNumber(goalFat),
+        fiberG: optionalNumber(goalFiber),
+      });
+      if (pcts.proteinPct !== null) goalProteinPct = formatPctField(pcts.proteinPct);
+      if (pcts.carbohydratePct !== null) goalCarbsPct = formatPctField(pcts.carbohydratePct);
+      if (pcts.fatPct !== null) goalFatPct = formatPctField(pcts.fatPct);
+      if (pcts.fiberPct !== null) goalFiberPct = formatPctField(pcts.fiberPct);
+    } else {
+      const grams = goalsFromPercentages(optionalNumber(goalKcal), {
+        proteinPct: optionalNumber(goalProteinPct),
+        carbohydratePct: optionalNumber(goalCarbsPct),
+        fatPct: optionalNumber(goalFatPct),
+        fiberPct: optionalNumber(goalFiberPct),
+      });
+      if (grams.proteinG !== null) goalProtein = formatNumber(grams.proteinG, 0);
+      if (grams.carbohydrateG !== null) goalCarbs = formatNumber(grams.carbohydrateG, 0);
+      if (grams.fatG !== null) goalFat = formatNumber(grams.fatG, 0);
+      if (grams.fiberG !== null) goalFiber = formatNumber(grams.fiberG, 0);
+    }
+    goalMode = nextMode;
+  }
+
+  function applyPreset(preset: NutritionGoalPreset): void {
+    goalsError = "";
+    activePresetId = preset.id;
+    goalMode = "percent";
+    const kcal = optionalNumber(goalKcal) ?? preset.defaultKcal;
+    goalKcal = formatNumber(kcal, 0);
+    goalProteinPct = formatPctField(preset.split.proteinPct);
+    goalCarbsPct = formatPctField(preset.split.carbohydratePct);
+    goalFatPct = formatPctField(preset.split.fatPct);
+    goalFiberPct = formatPctField(preset.split.fiberPct);
+    goalSalt = formatNumber(preset.saltG, 0);
+    const grams = goalsFromPercentages(kcal, preset.split);
+    goalProtein = grams.proteinG !== null ? formatNumber(grams.proteinG, 0) : "";
+    goalCarbs = grams.carbohydrateG !== null ? formatNumber(grams.carbohydrateG, 0) : "";
+    goalFat = grams.fatG !== null ? formatNumber(grams.fatG, 0) : "";
+    goalFiber = grams.fiberG !== null ? formatNumber(grams.fiberG, 0) : "";
+  }
+
   async function saveNutritionGoals(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     goalsError = "";
     const energy = parseGoal(goalKcal, "L’objectif calorique");
-    const protein = parseGoal(goalProtein, "L’objectif de protéines");
-    const carbs = parseGoal(goalCarbs, "L’objectif de glucides");
-    const fat = parseGoal(goalFat, "L’objectif de lipides");
-    const fiber = parseGoal(goalFiber, "L’objectif de fibres");
     const salt = parseGoal(goalSalt, "Le plafond de sel");
-    for (const check of [energy, protein, carbs, fat, fiber, salt]) {
-      if (!check.ok) {
-        goalsError = check.error;
+    if (!energy.ok) {
+      goalsError = energy.error;
+      return;
+    }
+    if (!salt.ok) {
+      goalsError = salt.error;
+      return;
+    }
+
+    let proteinG: number | null;
+    let carbohydrateG: number | null;
+    let fatG: number | null;
+    let fiberG: number | null;
+
+    if (goalMode === "percent") {
+      const pPct = parseGoal(goalProteinPct, "Le pourcentage de protéines");
+      const cPct = parseGoal(goalCarbsPct, "Le pourcentage de glucides");
+      const fPct = parseGoal(goalFatPct, "Le pourcentage de lipides");
+      const fibPct = parseGoal(goalFiberPct, "Le pourcentage de fibres");
+      for (const check of [pPct, cPct, fPct, fibPct]) {
+        if (!check.ok) {
+          goalsError = check.error;
+          return;
+        }
+      }
+      const split = {
+        proteinPct: pPct.ok ? pPct.value : null,
+        carbohydratePct: cPct.ok ? cPct.value : null,
+        fatPct: fPct.ok ? fPct.value : null,
+        fiberPct: fibPct.ok ? fibPct.value : null,
+      };
+      const hasSplit = Object.values(split).some((v) => v !== null);
+      if (hasSplit && (energy.value === null || energy.value <= 0)) {
+        goalsError = "Renseignez l’énergie journalière en kcal pour calculer les besoins en grammes.";
         return;
       }
+      const grams = goalsFromPercentages(energy.value, split);
+      proteinG = grams.proteinG;
+      carbohydrateG = grams.carbohydrateG;
+      fatG = grams.fatG;
+      fiberG = grams.fiberG;
+      goalProtein = proteinG !== null ? formatNumber(proteinG, 0) : "";
+      goalCarbs = carbohydrateG !== null ? formatNumber(carbohydrateG, 0) : "";
+      goalFat = fatG !== null ? formatNumber(fatG, 0) : "";
+      goalFiber = fiberG !== null ? formatNumber(fiberG, 0) : "";
+    } else {
+      const protein = parseGoal(goalProtein, "L’objectif de protéines");
+      const carbs = parseGoal(goalCarbs, "L’objectif de glucides");
+      const fat = parseGoal(goalFat, "L’objectif de lipides");
+      const fiber = parseGoal(goalFiber, "L’objectif de fibres");
+      for (const check of [protein, carbs, fat, fiber]) {
+        if (!check.ok) {
+          goalsError = check.error;
+          return;
+        }
+      }
+      proteinG = protein.ok ? protein.value : null;
+      carbohydrateG = carbs.ok ? carbs.value : null;
+      fatG = fat.ok ? fat.value : null;
+      fiberG = fiber.ok ? fiber.value : null;
     }
+
     const goals: NutritionGoals = {
-      energyKcal: energy.ok ? energy.value : null,
-      proteinG: protein.ok ? protein.value : null,
-      carbohydrateG: carbs.ok ? carbs.value : null,
-      fatG: fat.ok ? fat.value : null,
-      fiberG: fiber.ok ? fiber.value : null,
-      saltG: salt.ok ? salt.value : null,
+      energyKcal: energy.value,
+      proteinG,
+      carbohydrateG,
+      fatG,
+      fiberG,
+      saltG: salt.value,
     };
     const anySet = Object.values(goals).some((v) => v !== null);
     const nextGoals = anySet ? goals : null;
@@ -375,15 +554,63 @@
     {/if}
 
     <article class="panel settings-panel">
-      <header class="section-head">
+      <header class="section-head nutrition-goals-head">
         <div>
           <h2 class="section-title">Objectifs nutritionnels journaliers</h2>
           <p class="section-sub">
-            Repères facultatifs affichés dans le suivi de votre menu de la semaine. Laissez vide
-            un champ pour ne pas le suivre.
+            Repères facultatifs affichés dans le suivi de votre menu. Choisissez une répartition en
+            pourcentage de l’énergie (calcul automatique en g/j) ou saisissez directement vos grammes.
           </p>
         </div>
+        <div class="nutrition-mode-toggle" role="group" aria-label="Mode de saisie des objectifs">
+          <button
+            type="button"
+            class={["nutrition-mode-btn", goalMode === "percent" && "is-active"]}
+            aria-pressed={goalMode === "percent"}
+            onclick={() => switchGoalMode("percent")}
+          >
+            % kcal
+          </button>
+          <button
+            type="button"
+            class={["nutrition-mode-btn", goalMode === "grams" && "is-active"]}
+            aria-pressed={goalMode === "grams"}
+            onclick={() => switchGoalMode("grams")}
+          >
+            g / j
+          </button>
+        </div>
       </header>
+
+      <div class="nutrition-presets" aria-label="Pré-réglages nutritionnels">
+        <div class="nutrition-presets-label">Pré-réglages recommandés</div>
+        <div class="nutrition-presets-grid">
+          {#each NUTRITION_GOAL_PRESETS as preset (preset.id)}
+            <button
+              type="button"
+              class={["nutrition-preset-card", activePresetId === preset.id && "is-active"]}
+              onclick={() => applyPreset(preset)}
+              title={`${preset.source} — ${preset.note}`}
+            >
+              <span class="nutrition-preset-title">{preset.label}</span>
+              <span class="nutrition-preset-tagline">{preset.tagline}</span>
+              <span class="nutrition-preset-split">
+                P {preset.split.proteinPct}% · G {preset.split.carbohydratePct}% · L {preset.split.fatPct}% · F {preset.split.fiberPct}%
+              </span>
+            </button>
+          {/each}
+        </div>
+        {#if activePreset}
+          <p class="nutrition-preset-note">
+            <strong>{activePreset.label}</strong> ({activePreset.source}) — {activePreset.note}
+          </p>
+        {:else}
+          <p class="nutrition-preset-note">
+            Calcul basé sur les facteurs standards : protéines 4 kcal/g, glucides 4 kcal/g, lipides
+            9 kcal/g, fibres 2 kcal/g (UE / ANSES).
+          </p>
+        {/if}
+      </div>
 
       <form onsubmit={saveNutritionGoals}>
         <div class="nutrition-goals-form-grid">
@@ -394,42 +621,175 @@
               <span>kcal / j</span>
             </span>
           </label>
-          <label class="field">
-            <span>Protéines</span>
-            <span class="input-suffix">
-              <input type="text" inputmode="decimal" placeholder="Ex. 100" bind:value={goalProtein} />
-              <span>g / j</span>
-            </span>
-          </label>
-          <label class="field">
-            <span>Glucides</span>
-            <span class="input-suffix">
-              <input type="text" inputmode="decimal" placeholder="Ex. 230" bind:value={goalCarbs} />
-              <span>g / j</span>
-            </span>
-          </label>
-          <label class="field">
-            <span>Lipides</span>
-            <span class="input-suffix">
-              <input type="text" inputmode="decimal" placeholder="Ex. 65" bind:value={goalFat} />
-              <span>g / j</span>
-            </span>
-          </label>
-          <label class="field">
-            <span>Fibres</span>
-            <span class="input-suffix">
-              <input type="text" inputmode="decimal" placeholder="Ex. 30" bind:value={goalFiber} />
-              <span>g / j</span>
-            </span>
-          </label>
+          {#if goalMode === "percent"}
+            <label class="field">
+              <span>Protéines</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Ex. 20"
+                  bind:value={goalProteinPct}
+                  oninput={() => (activePresetId = null)}
+                />
+                <span>%</span>
+              </span>
+              <span class="nutrition-goal-hint">
+                {computedGrams.proteinG !== null ? `= ${formatNumber(computedGrams.proteinG, 0)} g / j (4 kcal/g)` : "4 kcal / g"}
+              </span>
+            </label>
+            <label class="field">
+              <span>Glucides</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Ex. 45"
+                  bind:value={goalCarbsPct}
+                  oninput={() => (activePresetId = null)}
+                />
+                <span>%</span>
+              </span>
+              <span class="nutrition-goal-hint">
+                {computedGrams.carbohydrateG !== null ? `= ${formatNumber(computedGrams.carbohydrateG, 0)} g / j (4 kcal/g)` : "4 kcal / g"}
+              </span>
+            </label>
+            <label class="field">
+              <span>Lipides</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Ex. 32"
+                  bind:value={goalFatPct}
+                  oninput={() => (activePresetId = null)}
+                />
+                <span>%</span>
+              </span>
+              <span class="nutrition-goal-hint">
+                {computedGrams.fatG !== null ? `= ${formatNumber(computedGrams.fatG, 0)} g / j (9 kcal/g)` : "9 kcal / g"}
+              </span>
+            </label>
+            <label class="field">
+              <span>Fibres</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Ex. 3"
+                  bind:value={goalFiberPct}
+                  oninput={() => (activePresetId = null)}
+                />
+                <span>%</span>
+              </span>
+              <span class="nutrition-goal-hint">
+                {computedGrams.fiberG !== null ? `= ${formatNumber(computedGrams.fiberG, 0)} g / j (2 kcal/g)` : "2 kcal / g"}
+              </span>
+            </label>
+          {:else}
+            <label class="field">
+              <span>Protéines</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Ex. 100"
+                  bind:value={goalProtein}
+                  oninput={() => (activePresetId = null)}
+                />
+                <span>g / j</span>
+              </span>
+              {#if liveGramsPct.proteinPct !== null}
+                <span class="nutrition-goal-hint">{formatPctField(liveGramsPct.proteinPct)} % de l’énergie</span>
+              {/if}
+            </label>
+            <label class="field">
+              <span>Glucides</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Ex. 230"
+                  bind:value={goalCarbs}
+                  oninput={() => (activePresetId = null)}
+                />
+                <span>g / j</span>
+              </span>
+              {#if liveGramsPct.carbohydratePct !== null}
+                <span class="nutrition-goal-hint">{formatPctField(liveGramsPct.carbohydratePct)} % de l’énergie</span>
+              {/if}
+            </label>
+            <label class="field">
+              <span>Lipides</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Ex. 65"
+                  bind:value={goalFat}
+                  oninput={() => (activePresetId = null)}
+                />
+                <span>g / j</span>
+              </span>
+              {#if liveGramsPct.fatPct !== null}
+                <span class="nutrition-goal-hint">{formatPctField(liveGramsPct.fatPct)} % de l’énergie</span>
+              {/if}
+            </label>
+            <label class="field">
+              <span>Fibres</span>
+              <span class="input-suffix">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Ex. 30"
+                  bind:value={goalFiber}
+                  oninput={() => (activePresetId = null)}
+                />
+                <span>g / j</span>
+              </span>
+              {#if liveGramsPct.fiberPct !== null}
+                <span class="nutrition-goal-hint">{formatPctField(liveGramsPct.fiberPct)} % de l’énergie</span>
+              {/if}
+            </label>
+          {/if}
           <label class="field">
             <span>Sel (plafond)</span>
             <span class="input-suffix">
               <input type="text" inputmode="decimal" placeholder="Ex. 5" bind:value={goalSalt} />
               <span>g / j</span>
             </span>
+            <span class="nutrition-goal-hint">OMS : ≤ 5 g / j</span>
           </label>
         </div>
+
+        {#if goalMode === "percent" && anyPctSet}
+          <div
+            class={[
+              "nutrition-pct-summary",
+              Math.abs(totalPct - 100) < 0.05 ? "is-balanced" : "is-unbalanced",
+            ]}
+            role="status"
+          >
+            <span>
+              Total de la répartition : <strong>{formatPctField(totalPct)} %</strong>
+            </span>
+            {#if Math.abs(totalPct - 100) < 0.05}
+              <span>Répartition équilibrée (100 %).</span>
+            {:else if totalPct < 100}
+              <span>Il manque {formatPctField(100 - totalPct)} % pour atteindre 100 %.</span>
+            {:else}
+              <span>Dépassement de {formatPctField(totalPct - 100)} % par rapport à 100 %.</span>
+            {/if}
+          </div>
+        {:else if goalMode === "grams" && liveGramsPct.totalPct > 0}
+          <div class="nutrition-pct-summary is-neutral" role="status">
+            <span>
+              Équivalent énergétique : <strong>{formatPctField(liveGramsPct.totalPct)} %</strong> de
+              l’objectif ({formatNumber(parsedKcal ?? 0, 0)} kcal/j).
+            </span>
+          </div>
+        {/if}
+
         {#if goalsError}
           <p class="form-error" role="alert">{goalsError}</p>
         {/if}
@@ -498,9 +858,141 @@
     margin-top: 1rem;
   }
 
+  .nutrition-goals-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .nutrition-mode-toggle {
+    display: inline-flex;
+    padding: 0.2rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--line, var(--border, #d5d9de));
+    background: var(--surface-alt, rgba(127, 138, 148, 0.08));
+    gap: 0.2rem;
+  }
+
+  .nutrition-mode-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted, #5d6773);
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 0.35rem 0.7rem;
+    border-radius: 0.5rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .nutrition-mode-btn.is-active {
+    background: var(--surface, #fff);
+    color: var(--ink, #17211d);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  .nutrition-presets {
+    margin-bottom: 1.1rem;
+  }
+
+  .nutrition-presets-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted, #5d6773);
+    margin-bottom: 0.45rem;
+  }
+
+  .nutrition-presets-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 0.5rem;
+  }
+
+  .nutrition-preset-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.15rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--line, var(--border, #d5d9de));
+    background: var(--surface, transparent);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+
+  .nutrition-preset-card:hover {
+    border-color: var(--accent, #27745a);
+  }
+
+  .nutrition-preset-card.is-active {
+    border-color: var(--accent, #27745a);
+    background: color-mix(in srgb, var(--accent, #27745a) 10%, transparent);
+  }
+
+  .nutrition-preset-title {
+    font-size: 0.88rem;
+    font-weight: 650;
+  }
+
+  .nutrition-preset-tagline {
+    font-size: 0.76rem;
+    color: var(--muted, #5d6773);
+  }
+
+  .nutrition-preset-split {
+    font-family: var(--font-mono, monospace);
+    font-size: 0.71rem;
+    color: var(--muted, #5d6773);
+    margin-top: 0.15rem;
+  }
+
+  .nutrition-preset-note {
+    margin: 0.55rem 0 0;
+    font-size: 0.8rem;
+    color: var(--muted, #5d6773);
+  }
+
   .nutrition-goals-form-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     gap: 0.85rem;
+  }
+
+  .nutrition-goal-hint {
+    font-size: 0.76rem;
+    color: var(--muted, #5d6773);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nutrition-pct-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.9rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.6rem;
+    font-size: 0.83rem;
+    border: 1px solid var(--line, var(--border, #d5d9de));
+  }
+
+  .nutrition-pct-summary.is-balanced {
+    border-color: color-mix(in srgb, var(--accent, #27745a) 55%, transparent);
+    background: color-mix(in srgb, var(--accent, #27745a) 10%, transparent);
+  }
+
+  .nutrition-pct-summary.is-unbalanced {
+    border-color: color-mix(in srgb, var(--warning, #b7791f) 55%, transparent);
+    background: color-mix(in srgb, var(--warning, #b7791f) 10%, transparent);
+  }
+
+  .nutrition-pct-summary.is-neutral {
+    background: var(--surface-alt, rgba(127, 138, 148, 0.08));
   }
 </style>

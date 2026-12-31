@@ -176,6 +176,7 @@ export interface PurchaseInput {
 
 export interface PurchaseOrderReceiptRow {
   productId: number;
+  lotId?: number | null;
   store: string | null;
   brand?: string;
   unit?: string;
@@ -2258,15 +2259,30 @@ export function returnPurchaseOrder(
     let remaining = cleanQuantity(row.quantity * contentInBase);
     const targetStore = row.store!.trim().toLocaleLowerCase();
 
-    const candidateLots = state.lots
-      .filter((lot) => lot.productId === row.productId && lot.quantity > STOCK_EPSILON)
-      .slice()
-      .sort((left, right) => {
-        const leftSameStore = left.store.trim().toLocaleLowerCase() === targetStore ? 0 : 1;
-        const rightSameStore = right.store.trim().toLocaleLowerCase() === targetStore ? 0 : 1;
-        if (leftSameStore !== rightSameStore) return leftSameStore - rightSameStore;
-        return right.purchaseDate.localeCompare(left.purchaseDate) || right.id - left.id;
-      });
+    let candidateLots: ShoppingLot[];
+    if (typeof row.lotId === "number" && row.lotId > 0) {
+      const targetLot = state.lots.find((lot) => lot.id === row.lotId);
+      if (!targetLot || targetLot.productId !== row.productId) {
+        return {
+          ok: false,
+          error: `Le lot sélectionné pour « ${product.name} » est introuvable.`,
+          purchased: 0,
+          skipped,
+          events: [],
+        };
+      }
+      candidateLots = [targetLot];
+    } else {
+      candidateLots = state.lots
+        .filter((lot) => lot.productId === row.productId && lot.quantity > STOCK_EPSILON)
+        .slice()
+        .sort((left, right) => {
+          const leftSameStore = left.store.trim().toLocaleLowerCase() === targetStore ? 0 : 1;
+          const rightSameStore = right.store.trim().toLocaleLowerCase() === targetStore ? 0 : 1;
+          if (leftSameStore !== rightSameStore) return leftSameStore - rightSameStore;
+          return right.purchaseDate.localeCompare(left.purchaseDate) || right.id - left.id;
+        });
+    }
 
     const items: StockEventItem[] = [];
     for (const lot of candidateLots) {

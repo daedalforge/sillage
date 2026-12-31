@@ -921,10 +921,27 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if let Some(validated_at) = &order.validated_at {
             validate_date(validated_at)?;
         }
-        let mut line_product_ids = HashSet::new();
+        let mut line_keys: HashSet<(i64, Option<i64>)> = HashSet::new();
+        let is_return = order.kind == "return";
         for line in &order.lines {
             if !product_by_id.contains_key(&line.product_id) {
                 bail!("Un bon de commande référence un produit inconnu.");
+            }
+            if let Some(lot_id) = line.lot_id {
+                if !is_return {
+                    bail!("Seul un bon de retour peut cibler un lot précis.");
+                }
+                if lot_id <= 0 {
+                    bail!("L’identifiant de lot d’une ligne de retour est invalide.");
+                }
+                if order.validated_at.is_none() {
+                    let Some(lot) = lot_by_id.get(&lot_id) else {
+                        bail!("Le bon de retour référence un lot inconnu.");
+                    };
+                    if lot.product_id != line.product_id {
+                        bail!("Le lot sélectionné ne correspond pas au produit de la ligne.");
+                    }
+                }
             }
             if line.unit.trim().is_empty() || line.unit_plural.trim().is_empty() {
                 bail!("Le conditionnement d’une ligne de bon de commande est obligatoire.");
@@ -946,7 +963,15 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
                     );
                 }
             }
-            if !line_product_ids.insert(line.product_id) {
+            let key = if is_return {
+                (line.product_id, line.lot_id)
+            } else {
+                (line.product_id, None)
+            };
+            if !line_keys.insert(key) {
+                if is_return && line.lot_id.is_some() {
+                    bail!("Ce lot figure deux fois dans le même bon de retour.");
+                }
                 bail!("Un produit figure deux fois dans le même bon de commande.");
             }
             if !line.quantity.is_finite() || line.quantity <= 0.0 {

@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   computeMacroSplit,
   defaultYieldFactor,
+  goalsFromPercentages,
+  macroPercentTotal,
   menuDayNutrition,
   menuWeekNutrition,
+  NUTRITION_GOAL_PRESETS,
   nutritionEntry,
+  percentagesFromGoals,
   pickBestVariantForMethod,
   productMacros,
   recipeNutrition,
@@ -549,5 +553,55 @@ describe("nutrition des journées de menu", () => {
     expect(doneOnly.meals).toBe(1);
     expect(doneOnly.total?.energyKcal).toBeCloseTo(165, 3);
     expect(doneOnly.total?.proteinG).toBeCloseTo(31, 3);
+  });
+
+  it("convertit proprement les objectifs entre pourcentages (% kcal) et grammes", () => {
+    const grams = goalsFromPercentages(2000, {
+      proteinPct: 17,
+      carbohydratePct: 45,
+      fatPct: 35,
+      fiberPct: 3,
+    });
+    expect(grams).toEqual({
+      proteinG: 85,
+      carbohydrateG: 225,
+      fatG: 78,
+      fiberG: 30,
+    });
+
+    const pcts = percentagesFromGoals(2000, grams);
+    expect(pcts.proteinPct).toBeCloseTo(17, 1);
+    expect(pcts.carbohydratePct).toBeCloseTo(45, 1);
+    expect(pcts.fatPct).toBeCloseTo(35.1, 1);
+    expect(pcts.fiberPct).toBeCloseTo(3, 1);
+    expect(macroPercentTotal(pcts)).toBeCloseTo(100.1, 1);
+
+    // Sans énergie renseignée, aucune conversion n'est forcée.
+    expect(
+      goalsFromPercentages(null, {
+        proteinPct: 25,
+        carbohydratePct: 45,
+        fatPct: 27,
+        fiberPct: 3,
+      })
+    ).toEqual({
+      proteinG: null,
+      carbohydrateG: null,
+      fatG: null,
+      fiberG: null,
+    });
+  });
+
+  it("propose des pré-réglages nutritionnels cohérents totalisant 100 %", () => {
+    expect(NUTRITION_GOAL_PRESETS.length).toBeGreaterThanOrEqual(5);
+    for (const preset of NUTRITION_GOAL_PRESETS) {
+      expect(macroPercentTotal(preset.split)).toBe(100);
+      expect(preset.defaultKcal).toBeGreaterThan(1000);
+      const grams = goalsFromPercentages(preset.defaultKcal, preset.split);
+      expect(grams.proteinG).toBeGreaterThan(50);
+      expect(grams.carbohydrateG).toBeGreaterThan(50);
+      expect(grams.fatG).toBeGreaterThan(30);
+      expect(grams.fiberG).toBeGreaterThanOrEqual(25);
+    }
   });
 });

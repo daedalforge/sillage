@@ -5,6 +5,7 @@ import type {
   MenuSlotItem,
   NutritionEntry,
   NutritionFoodState,
+  NutritionGoals,
   Recipe,
   ShoppingLot,
   ShoppingProduct,
@@ -105,6 +106,188 @@ export interface MenuWeekNutrition {
   average: MacroValues | null;
   fullAverage: FullNutrients | null;
   macroSplit: MacroSplit | null;
+}
+
+/**
+ * Facteurs énergétiques standards (Atwater / Règlement UE INCO 1169/2011 / ANSES).
+ * Les fibres fermentescibles sont comptées à 2 kcal/g.
+ */
+export const KCAL_PER_GRAM = {
+  protein: 4,
+  carbohydrate: 4,
+  fat: 9,
+  fiber: 2,
+} as const;
+
+export interface MacroPercentSplit {
+  proteinPct: number;
+  carbohydratePct: number;
+  fatPct: number;
+  fiberPct: number;
+}
+
+export interface NutritionGoalPreset {
+  id: string;
+  label: string;
+  tagline: string;
+  defaultKcal: number;
+  split: MacroPercentSplit;
+  saltG: number;
+  source: string;
+  note: string;
+}
+
+/**
+ * Pré-réglages fondés sur les recommandations ANSES, OMS, IOM/NASEM et ISSN.
+ * La somme P% + G% + L% + Fibres% vaut exactement 100 % pour chaque profil.
+ */
+export const NUTRITION_GOAL_PRESETS: NutritionGoalPreset[] = [
+  {
+    id: "balanced-anses",
+    label: "Équilibré",
+    tagline: "Référence adulte",
+    defaultKcal: 2000,
+    split: { proteinPct: 17, carbohydratePct: 45, fatPct: 35, fiberPct: 3 },
+    saltG: 5,
+    source: "ANSES · OMS",
+    note: "Référence adulte ANSES (P 10–20 %, G 40–55 %, L 35–40 %, fibres ≈ 30 g/j à 2000 kcal, sel ≤ 5 g/j).",
+  },
+  {
+    id: "fat-loss",
+    label: "Perte de gras",
+    tagline: "Sèche · satiété",
+    defaultKcal: 1800,
+    split: { proteinPct: 30, carbohydratePct: 36, fatPct: 30, fiberPct: 4 },
+    saltG: 5,
+    source: "ISSN (Diets & Body Composition)",
+    note: "Protéines élevées pour préserver la masse maigre et la satiété en déficit calorique ; fibres renforcées.",
+  },
+  {
+    id: "muscle-gain",
+    label: "Prise de muscle",
+    tagline: "Surplus léger",
+    defaultKcal: 2600,
+    split: { proteinPct: 24, carbohydratePct: 48, fatPct: 25, fiberPct: 3 },
+    saltG: 5,
+    source: "ISSN (Protein & Exercise)",
+    note: "Glucides prioritaires pour recharger le glycogène et soutenir l’entraînement ; apport protéique soutenu.",
+  },
+  {
+    id: "recomposition",
+    label: "Recomposition",
+    tagline: "Maintien actif",
+    defaultKcal: 2200,
+    split: { proteinPct: 28, carbohydratePct: 42, fatPct: 27, fiberPct: 3 },
+    saltG: 5,
+    source: "ISSN · ACSM",
+    note: "Autour du maintien calorique : protéines élevées pour gagner du muscle tout en limitant la masse grasse.",
+  },
+  {
+    id: "low-carb",
+    label: "Low-carb modéré",
+    tagline: "Glucides réduits",
+    defaultKcal: 1900,
+    split: { proteinPct: 25, carbohydratePct: 26, fatPct: 45, fiberPct: 4 },
+    saltG: 5,
+    source: "Approche modérée · IOM",
+    note: "Glucides abaissés au profit des lipides (insaturés de préférence) et des fibres pour le contrôle glycémique.",
+  },
+  {
+    id: "endurance",
+    label: "Endurance",
+    tagline: "Effort prolongé",
+    defaultKcal: 2800,
+    split: { proteinPct: 18, carbohydratePct: 55, fatPct: 24, fiberPct: 3 },
+    saltG: 5,
+    source: "ACSM · ISSN",
+    note: "Part glucidique élevée pour maximiser les réserves de glycogène lors d’entraînements longs et fréquents.",
+  },
+];
+
+export function macroPercentTotal(split: {
+  proteinPct: number | null;
+  carbohydratePct: number | null;
+  fatPct: number | null;
+  fiberPct: number | null;
+}): number {
+  const sum =
+    (split.proteinPct ?? 0) +
+    (split.carbohydratePct ?? 0) +
+    (split.fatPct ?? 0) +
+    (split.fiberPct ?? 0);
+  return Math.round(sum * 10) / 10;
+}
+
+/**
+ * Convertit des pourcentages d'énergie (% kcal) en grammes journaliers arrondis.
+ * Un champ `null` ou une énergie <= 0 renvoie `null`.
+ */
+export function goalsFromPercentages(
+  energyKcal: number | null,
+  split: {
+    proteinPct: number | null;
+    carbohydratePct: number | null;
+    fatPct: number | null;
+    fiberPct: number | null;
+  }
+): Pick<NutritionGoals, "proteinG" | "carbohydrateG" | "fatG" | "fiberG"> {
+  if (energyKcal === null || !Number.isFinite(energyKcal) || energyKcal <= 0) {
+    return {
+      proteinG: null,
+      carbohydrateG: null,
+      fatG: null,
+      fiberG: null,
+    };
+  }
+  const toGrams = (pct: number | null, kcalPerG: number): number | null => {
+    if (pct === null || !Number.isFinite(pct) || pct < 0) return null;
+    return Math.round(((energyKcal * pct) / 100) / kcalPerG);
+  };
+  return {
+    proteinG: toGrams(split.proteinPct, KCAL_PER_GRAM.protein),
+    carbohydrateG: toGrams(split.carbohydratePct, KCAL_PER_GRAM.carbohydrate),
+    fatG: toGrams(split.fatPct, KCAL_PER_GRAM.fat),
+    fiberG: toGrams(split.fiberPct, KCAL_PER_GRAM.fiber),
+  };
+}
+
+/**
+ * Convertit des objectifs en grammes en pourcentages d'énergie (% kcal).
+ * Si l'énergie est absente ou nulle, les pourcentages sont `null`.
+ */
+export function percentagesFromGoals(
+  energyKcal: number | null,
+  goals: Pick<NutritionGoals, "proteinG" | "carbohydrateG" | "fatG" | "fiberG">
+): {
+  proteinPct: number | null;
+  carbohydratePct: number | null;
+  fatPct: number | null;
+  fiberPct: number | null;
+  totalPct: number;
+} {
+  if (energyKcal === null || !Number.isFinite(energyKcal) || energyKcal <= 0) {
+    return {
+      proteinPct: null,
+      carbohydratePct: null,
+      fatPct: null,
+      fiberPct: null,
+      totalPct: 0,
+    };
+  }
+  const toPct = (grams: number | null, kcalPerG: number): number | null => {
+    if (grams === null || !Number.isFinite(grams) || grams < 0) return null;
+    return Math.round(((grams * kcalPerG) / energyKcal) * 1000) / 10;
+  };
+  const result = {
+    proteinPct: toPct(goals.proteinG, KCAL_PER_GRAM.protein),
+    carbohydratePct: toPct(goals.carbohydrateG, KCAL_PER_GRAM.carbohydrate),
+    fatPct: toPct(goals.fatG, KCAL_PER_GRAM.fat),
+    fiberPct: toPct(goals.fiberG, KCAL_PER_GRAM.fiber),
+  };
+  return {
+    ...result,
+    totalPct: macroPercentTotal(result),
+  };
 }
 
 const ALL_MENU_MEALS: MenuMeal[] = ["breakfast", "lunch", "snack", "dinner"];

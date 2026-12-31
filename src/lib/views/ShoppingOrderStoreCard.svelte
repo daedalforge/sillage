@@ -100,7 +100,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each group.items as item (item.product.id)}
+        {#each group.items as item (item.lotId ? `${item.product.id}:${item.lotId}` : String(item.product.id))}
           {const priceScale = $derived(
             !isDiscretePackUnit(item.unit)
               ? referencePriceScale(item.unit)
@@ -108,7 +108,7 @@
           )}
           <tr class={dragProductId === item.product.id ? "is-dragging" : undefined}>
             <td class="shop-order-drag-cell">
-              {#if editable && groupCount > 1}
+              {#if editable && !isReturn && groupCount > 1}
                 <button
                   class="shop-order-drag-handle"
                   type="button"
@@ -127,7 +127,9 @@
             <td>
               <div class="shop-order-product">
                 <strong>{item.product.name}</strong>
-                {#if item.added}
+                {#if isReturn && item.lotId}
+                  <small>Lot #{item.lotId}</small>
+                {:else if item.added}
                   <small>Ligne ajoutée</small>
                 {/if}
               </div>
@@ -165,7 +167,7 @@
                       )}
                   placeholder="—"
                   aria-label={`Prix unitaire pour ${item.product.name}`}
-                  disabled={!editable || busy}
+                  disabled={!editable || isReturn || busy}
                   onchange={(event) => onUpdateUnitPrice(item, event.currentTarget)}
                 />
                 <small>/ {priceScale.label}</small>
@@ -182,7 +184,7 @@
             </td>
             <td>
               <div class="shop-order-row-actions">
-                {#if editable && moveTargets.length > 0}
+                {#if editable && !isReturn && moveTargets.length > 0}
                   <select
                     class="shop-order-move"
                     value=""

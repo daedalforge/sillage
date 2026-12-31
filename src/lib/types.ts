@@ -398,6 +398,8 @@ export interface ShoppingOrderOverride {
 
 export interface ShoppingOrderLine {
   productId: number;
+  /** Lot d’origine ciblé par une ligne de bon de retour. */
+  lotId?: number | null;
   store: string | null;
   brand: string;
   unit: string;

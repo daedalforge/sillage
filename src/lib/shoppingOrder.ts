@@ -30,6 +30,8 @@ export const UNASSIGNED_STORE = "Enseigne à définir";
 
 export interface WeeklyOrderRow {
   product: ShoppingProduct;
+  /** Lot d’origine ciblé par une ligne de bon de retour. */
+  lotId?: number | null;
   /** Stock disponible, dans l’unité de base du produit. */
   stock: number;
   /** Ingrédients des repas prévus sur les dates exactes de la période. */
@@ -367,6 +369,7 @@ export function getOrderSummary(
     const baseUnit = line.netUnit?.trim() || baseUnitOf(state, product.id);
     rows.push({
       product,
+      lotId: line.lotId ?? null,
       stock,
       usage,
       need: preciseNeed(usage - stock),
@@ -475,10 +478,15 @@ export function setOrderLine(
   state: ShoppingState,
   orderId: number,
   productId: number,
-  patch: Partial<Pick<ShoppingOrderLine, "store" | "quantity" | "unitPrice">>
+  patch: Partial<Pick<ShoppingOrderLine, "store" | "quantity" | "unitPrice">>,
+  lotId?: number | null
 ): void {
   const order = getOrder(state, orderId);
-  const line = order?.lines.find((entry) => entry.productId === productId);
+  const line = order?.lines.find((entry) =>
+    lotId !== undefined && lotId !== null
+      ? entry.productId === productId && entry.lotId === lotId
+      : entry.productId === productId
+  );
   if (!line) return;
   const next = { ...patch };
   if (typeof next.quantity === "number") next.quantity = roundQuantity(next.quantity);
@@ -491,6 +499,7 @@ export function addOrderLine(
   orderId: number,
   input: {
     productId: number;
+    lotId?: number | null;
     store: string | null;
     quantity: number;
     unitPrice: number | null;
@@ -504,6 +513,8 @@ export function addOrderLine(
 ): void {
   const order = getOrder(state, orderId);
   if (!order) return;
+  const returning = isReturnOrder(order);
+  const targetLotId = input.lotId ?? null;
   const prices = storePrices(state, input.productId);
   const store = normalizedStore(input.store);
   const selected = store
@@ -528,13 +539,19 @@ export function addOrderLine(
     quantity: roundQuantity(input.quantity),
     unitPrice: input.unitPrice,
   };
-  const existing = order.lines.find((line) => line.productId === input.productId);
+  const existing = order.lines.find((line) =>
+    returning
+      ? line.productId === input.productId && (line.lotId ?? null) === targetLotId
+      : line.productId === input.productId
+  );
   if (existing) {
     Object.assign(existing, normalized);
+    if (returning && targetLotId !== null) existing.lotId = targetLotId;
     return;
   }
   order.lines.push({
     productId: input.productId,
+    ...(returning && targetLotId !== null ? { lotId: targetLotId } : {}),
     ...normalized,
     added: input.added ?? true,
   });
@@ -543,11 +560,16 @@ export function addOrderLine(
 export function removeOrderLine(
   state: ShoppingState,
   orderId: number,
-  productId: number
+  productId: number,
+  lotId?: number | null
 ): void {
   const order = getOrder(state, orderId);
   if (!order) return;
-  order.lines = order.lines.filter((line) => line.productId !== productId);
+  order.lines = order.lines.filter((line) =>
+    lotId !== undefined && lotId !== null
+      ? !(line.productId === productId && line.lotId === lotId)
+      : line.productId !== productId
+  );
 }
 
 /**
@@ -803,6 +825,7 @@ export function receiveOrder(
   }
   const rows = (order.lines ?? []).map((line) => ({
     productId: line.productId,
+    lotId: line.lotId ?? null,
     store: line.store,
     brand: line.brand,
     unit: line.unit,

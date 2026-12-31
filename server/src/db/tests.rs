@@ -335,6 +335,7 @@ fn shopping_orders_round_trip_and_are_validated() {
         account_id: None,
         lines: vec![ShoppingOrderLine {
             product_id: 1,
+            lot_id: None,
             store: Some("Carrefour Market".to_string()),
             brand: String::new(),
             unit: "paquet".to_string(),
@@ -400,6 +401,7 @@ fn shopping_orders_round_trip_and_are_validated() {
     let mut duplicate_line = shopping.clone();
     duplicate_line.orders[0].lines.push(ShoppingOrderLine {
         product_id: 1,
+        lot_id: None,
         store: None,
         brand: String::new(),
         unit: "paquet".to_string(),
@@ -477,6 +479,7 @@ fn shopping_order_validation_saves_transactions_and_marks_order() {
         account_id: Some(1),
         lines: vec![ShoppingOrderLine {
             product_id: 1,
+            lot_id: None,
             store: Some("Carrefour Market".to_string()),
             brand: String::new(),
             unit: "paquet".to_string(),
@@ -602,6 +605,7 @@ fn shopping_return_order_credits_account_and_accepts_return_event() {
         account_id: Some(1),
         lines: vec![ShoppingOrderLine {
             product_id: 1,
+            lot_id: Some(lot_id),
             store: Some(store.clone()),
             brand: String::new(),
             unit,

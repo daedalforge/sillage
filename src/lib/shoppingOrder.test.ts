@@ -805,6 +805,87 @@ describe("adaptations du bon de commande", () => {
     expect(shopping.lots[0].quantity).toBe(1);
     expect(shopping.stockEvents).toHaveLength(0);
   });
+
+  it("autorise plusieurs lignes pour le même produit sur des lots différents et déduit chaque lot précis", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Café" })],
+      lots: [
+        lot({
+          id: 1,
+          productId: 1,
+          store: "Lidl",
+          quantity: 2,
+          unitPrice: 3,
+          purchaseDate: "2026-12-20",
+        }),
+        lot({
+          id: 2,
+          productId: 1,
+          store: "E.Leclerc",
+          quantity: 3,
+          unitPrice: 4.5,
+          purchaseDate: "2026-12-25",
+        }),
+      ],
+    });
+
+    const ret = createReturnOrder(shopping, "2026-12-26", "2026-12-26");
+    addOrderLine(shopping, ret.id, {
+      productId: 1,
+      lotId: 1,
+      store: "Lidl",
+      quantity: 1,
+      unitPrice: 3,
+    });
+    addOrderLine(shopping, ret.id, {
+      productId: 1,
+      lotId: 2,
+      store: "E.Leclerc",
+      quantity: 2,
+      unitPrice: 4.5,
+    });
+
+    expect(ret.lines).toHaveLength(2);
+    const summary = getOrderSummary(shopping, ret);
+    expect(summary.total).toBe(12);
+
+    const txs = orderRefundTransactions(summary, {
+      orderId: ret.id,
+      accountId: 1,
+      categoryId: 12,
+      date: "2026-12-27",
+      rangeLabel: "26 déc. – 1 janv.",
+    });
+    expect(txs).toHaveLength(2);
+
+    const result = receiveOrder(shopping, ret.id, "2026-12-27");
+    expect(result.ok).toBe(true);
+    expect(shopping.lots.find((l) => l.id === 1)?.quantity).toBe(1);
+    expect(shopping.lots.find((l) => l.id === 2)?.quantity).toBe(1);
+  });
+
+  it("refuse de valider un bon de retour ciblant un lot si la quantité dépasse ce lot", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Café" })],
+      lots: [
+        lot({ id: 1, productId: 1, store: "Lidl", quantity: 1, unitPrice: 3 }),
+        lot({ id: 2, productId: 1, store: "Lidl", quantity: 5, unitPrice: 3 }),
+      ],
+    });
+    const ret = createReturnOrder(shopping, "2026-12-26", "2026-12-26");
+    addOrderLine(shopping, ret.id, {
+      productId: 1,
+      lotId: 1,
+      store: "Lidl",
+      quantity: 2,
+      unitPrice: 3,
+    });
+    const result = receiveOrder(shopping, ret.id, "2026-12-27");
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Stock insuffisant");
+    expect(shopping.lots.find((l) => l.id === 1)?.quantity).toBe(1);
+    expect(shopping.lots.find((l) => l.id === 2)?.quantity).toBe(5);
+  });
 });
 
 describe("refreshDraftOrder", () => {

@@ -566,6 +566,8 @@ pub struct ShoppingOrderOverride {
 #[serde(rename_all = "camelCase")]
 pub struct ShoppingOrderLine {
     pub product_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lot_id: Option<i64>,
     #[serde(default)]
     pub store: Option<String>,
     #[serde(default)]
