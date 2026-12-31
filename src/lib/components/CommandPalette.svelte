@@ -4,7 +4,6 @@
     Check,
     FileUp,
     Moon,
-    Package,
     Plus,
     Repeat2,
     Search,
@@ -57,12 +56,7 @@
     id,
     title: VIEW_META[id].title,
     subtitle: VIEW_META[id].subtitle,
-    module:
-      VIEW_META[id].workspace === "shopping"
-        ? "nutrition courses"
-        : VIEW_META[id].workspace === "finance"
-          ? "finances"
-          : "",
+    module: VIEW_META[id].workspace === "finance" ? "finances" : "",
   }));
 
   const needle = $derived(normalizeText(query.trim()));
@@ -294,17 +288,6 @@
                   <span>Ajouter une opération détaillée</span>
                 </span>
                 <kbd class="kbd-chip">N</kbd>
-              </button>
-              <button
-                class="palette-item"
-                type="button"
-                onclick={() => openModal({ type: "shopping-lot" })}
-              >
-                <span class="palette-item-main">
-                  <Package size={15} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Ajouter un lot au stock courses</span>
-                </span>
-                <span class="palette-item-hint">Stock</span>
               </button>
               <button
                 class="palette-item"

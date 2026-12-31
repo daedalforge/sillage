@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { emptyShoppingState } from "./shopping";
 import {
   BUILTIN_TRANSFER_PRESETS,
   allTransferPresets,
@@ -79,8 +78,6 @@ function makeState(overrides: Partial<AppState> = {}): AppState {
     monthPlans: [],
     monthGoals: [],
     snapshots: [],
-    shopping: emptyShoppingState(),
-    nutrition: [],
     settings: {
       demo: false,
       profileName: "Test",

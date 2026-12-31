@@ -7,19 +7,16 @@ import type {
   CategoryDeleteInput,
   CategoryInput,
   CreditInput,
-  CustomNutritionInput,
   EnvelopeFullInput,
   EnvelopeInput,
   GoalsInput,
   ImportInput,
   MonthGoalsInput,
-  NutritionEntry,
   RecurrenceInput,
   ResetDataResult,
   ResetInput,
   RestoreBackupResult,
   SettingsInput,
-  ShoppingState,
   SpaceInfo,
   TransactionInput,
 } from "./types";
@@ -131,32 +128,6 @@ export const api = {
   setDefaultAccount: (id: number | null): Promise<AppState> =>
     rpc("set_default_account", { id }),
   resetData: (input: ResetInput): Promise<ResetDataResult> => rpc("reset_data", { input }),
-  saveShopping: (shopping: ShoppingState): Promise<AppState> =>
-    rpc("save_shopping", { shopping }),
-  saveShoppingOrder: (
-    orderId: number,
-    shopping: ShoppingState,
-    transactions: TransactionInput[]
-  ): Promise<AppState> =>
-    rpc("save_shopping_order", { orderId, shopping, transactions }),
-  searchNutrition: (
-    query: string,
-    stateFilter?: string | null,
-    sourceFilter?: string | null
-  ): Promise<NutritionEntry[]> =>
-    rpc("search_nutrition", {
-      query,
-      stateFilter: stateFilter ?? null,
-      sourceFilter: sourceFilter ?? null,
-    }),
-  nutritionVariants: (entryId: number): Promise<NutritionEntry[]> =>
-    rpc("nutrition_variants", { entryId }),
-  saveCustomNutrition: (input: CustomNutritionInput): Promise<NutritionEntry> =>
-    rpc("save_custom_nutrition", { input }),
-  deleteCustomNutrition: (id: number): Promise<void> =>
-    rpc("delete_custom_nutrition", { id }),
-  searchOpenFoodFacts: (query: string): Promise<NutritionEntry[]> =>
-    rpc("search_openfoodfacts", { query }),
   exportBackup: async (): Promise<string> => {
     const response = await fetch("/api/backup/export", {
       method: "POST",

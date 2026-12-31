@@ -3,15 +3,12 @@ import {
   VIEW_META,
   workspaceOf,
   WORKSPACE_HOME_VIEW,
-  type DomainWorkspaceId,
   type WorkspaceId,
 } from "./navigation";
-import { cloneShoppingState, DEFAULT_MENU_PERSON_ID, emptyShoppingState } from "./shopping";
 import type {
   AppState,
   AuthSessionUser,
   ModalState,
-  ShoppingState,
   SpaceInfo,
   ViewId,
 } from "./types";
@@ -42,9 +39,7 @@ export interface AppStore {
   loading: boolean;
   error: string | null;
   view: ViewId;
-  lastDomainWorkspace: DomainWorkspaceId;
   lastFinanceView: ViewId;
-  lastShoppingView: ViewId;
   month: string;
   modal: ModalState | null;
   paletteOpen: boolean;
@@ -94,10 +89,8 @@ export const app = $state<AppStore>({
   logoutUrl: "/logout",
   loading: true,
   error: null,
-  view: "home",
-  lastDomainWorkspace: "finance",
+  view: "dashboard",
   lastFinanceView: "dashboard",
-  lastShoppingView: "shopping",
   month: "",
   modal: null,
   paletteOpen: false,
@@ -233,10 +226,6 @@ export function startLogout(): void {
   window.location.assign(`${app.logoutUrl}?return_to=${returnTo}`);
 }
 
-export function myMenuPersonId(): string {
-  return app.space?.myMenuPersonId || DEFAULT_MENU_PERSON_ID;
-}
-
 export async function refreshSpaceInfo(): Promise<void> {
   if (!app.user) return;
   try {
@@ -291,13 +280,8 @@ export async function retryLoad(): Promise<void> {
 export function navigate(view: ViewId): void {
   if (!VIEW_META[view]) return;
   app.view = view;
-  const ws = workspaceOf(view);
-  if (ws === "shopping") {
-    app.lastShoppingView = view;
-    app.lastDomainWorkspace = "shopping";
-  } else if (ws === "finance") {
+  if (workspaceOf(view) === "finance") {
     app.lastFinanceView = view;
-    app.lastDomainWorkspace = "finance";
   }
   app.modal = null;
   app.paletteOpen = false;
@@ -306,18 +290,12 @@ export function navigate(view: ViewId): void {
 }
 
 export function switchWorkspace(workspace: WorkspaceId): void {
-  if (workspace === "home") {
-    navigate("home");
-    return;
-  }
   if (workspace === "settings") {
     navigate("settings");
     return;
   }
   if (workspaceOf(app.view) === workspace) {
     navigate(WORKSPACE_HOME_VIEW[workspace]);
-  } else if (workspace === "shopping") {
-    navigate(app.lastShoppingView || "shopping");
   } else {
     navigate(app.lastFinanceView || "dashboard");
   }
@@ -344,18 +322,6 @@ export async function handleMutation(action: () => Promise<AppState>): Promise<b
   } finally {
     app.saving = false;
   }
-}
-
-export async function updateShopping(
-  mutate: (shopping: ShoppingState) => void,
-  successMessage?: string
-): Promise<boolean> {
-  if (!app.data) return false;
-  const shopping = cloneShoppingState(app.data.shopping ?? emptyShoppingState());
-  mutate(shopping);
-  const ok = await handleMutation(() => api.saveShopping(shopping));
-  if (ok && successMessage) showToast(successMessage);
-  return ok;
 }
 
 export function closeModalAfterSuccess(): void {

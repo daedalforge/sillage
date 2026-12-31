@@ -7,7 +7,6 @@
     CircleCheck,
     Info,
     Repeat2,
-    ShoppingBasket,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
   import { api } from "../api";
@@ -37,7 +36,6 @@
     treasurySummary,
     upcomingRecurring,
   } from "../domain";
-  import { emptyShoppingState, getPlanSummary } from "../shopping";
   import { app, handleMutation, navigate, showToast } from "../store.svelte";
 
   type HistoryRange = "6M" | "1Y" | "ALL";
@@ -112,9 +110,6 @@
   const pending = $derived(pendingRecurrences(data));
   const dueCount = $derived(dueRecurrenceCount(data));
   const monthLabelLower = $derived(formatMonthLong(app.month).toLowerCase());
-
-  const shopping = $derived(data.shopping ?? emptyShoppingState());
-  const shoppingPlan = $derived(getPlanSummary(shopping, app.month));
 
   async function confirmFirstDue(): Promise<void> {
     const first = pending[0];
@@ -465,31 +460,6 @@
           </button>
         </div>
       </div>
-
-      {#if shopping.products.length > 0}
-        <article class="panel shopping-bridge-card">
-          <div class="shopping-bridge-head">
-            <span class="shopping-bridge-icon" aria-hidden="true">
-              <ShoppingBasket size={16} strokeWidth={1.8} />
-            </span>
-            <div>
-              <p class="eyebrow">Passerelle Courses</p>
-              <h2 class="section-title">
-                {shoppingPlan.rows.length > 0
-                  ? `${shoppingPlan.rows.length} ${plural(shoppingPlan.rows.length, "produit à prévoir", "produits à prévoir")}`
-                  : "Stock à jour"}
-              </h2>
-            </div>
-            <strong class="shopping-bridge-total">{formatMoney(shoppingPlan.total, 2)}</strong>
-          </div>
-          <div class="card-foot">
-            <span class="hint">Budget courses : {formatMoney(shoppingPlan.budget, 2)}</span>
-            <button class="text-link" type="button" onclick={() => navigate("shopping")}>
-              Ouvrir Courses <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
-            </button>
-          </div>
-        </article>
-      {/if}
     </div>
   </div>
 </section>

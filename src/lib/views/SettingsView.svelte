@@ -58,9 +58,8 @@
   const inventorySummary = $derived.by(() => {
     const txCount = data.transactions.length;
     const accCount = data.accounts.length;
-    const prodCount = data.shopping?.products.length ?? 0;
-    const recipeCount = data.shopping?.recipes.length ?? 0;
-    return `${txCount} ${plural(txCount, "opération", "opérations")}, ${accCount} ${plural(accCount, "compte", "comptes")}, ${prodCount} ${plural(prodCount, "produit", "produits")} et ${recipeCount} ${plural(recipeCount, "recette", "recettes")}`;
+    const envCount = data.envelopes.length;
+    return `${txCount} ${plural(txCount, "opération", "opérations")}, ${accCount} ${plural(accCount, "compte", "comptes")} et ${envCount} ${plural(envCount, "enveloppe", "enveloppes")}`;
   });
 
   function normalizePhrase(value: string): string {
@@ -411,9 +410,9 @@
           <div>
             <h2 class="section-title">Comptes reliés</h2>
             <p class="section-sub">
-              Invitez un autre compte Google pour partager cette même base de données (finances,
-              courses, recettes et stock). Chaque compte ne possède qu’une seule base : lorsqu’une
-              invitation est acceptée, l’ancienne base de l’invité est supprimée.
+              Invitez un autre compte Google pour partager cette même base de données (comptes,
+              opérations, budgets et patrimoine). Chaque compte ne possède qu’une seule base :
+              lorsqu’une invitation est acceptée, l’ancienne base de l’invité est supprimée.
             </p>
           </div>
           {#if space?.isShared}

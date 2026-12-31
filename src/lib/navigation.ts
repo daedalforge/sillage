@@ -1,7 +1,6 @@
 import type { ViewId } from "./types";
 
-export type DomainWorkspaceId = "finance" | "shopping";
-export type WorkspaceId = "home" | DomainWorkspaceId | "settings";
+export type WorkspaceId = "finance" | "settings";
 
 export interface ViewMeta {
   title: string;
@@ -11,14 +10,8 @@ export interface ViewMeta {
 }
 
 export const VIEW_META: Record<ViewId, ViewMeta> = {
-  home: {
-    title: "Tableau de bord",
-    subtitle: "L’essentiel de vos finances et de votre nutrition en un coup d’œil.",
-    month: false,
-    workspace: "home",
-  },
   dashboard: {
-    title: "Vue finances",
+    title: "Tableau de bord",
     subtitle: "Le mois en cours, vos actions prioritaires et le patrimoine.",
     month: true,
     workspace: "finance",
@@ -77,42 +70,6 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     month: false,
     workspace: "finance",
   },
-  shopping: {
-    title: "Courses",
-    subtitle: "Le plan d’achat relié à votre budget.",
-    month: true,
-    workspace: "shopping",
-  },
-  "shopping-menus": {
-    title: "Menus",
-    subtitle: "Planifiez vos repas de la semaine.",
-    month: true,
-    workspace: "shopping",
-  },
-  "shopping-recipes": {
-    title: "Recettes",
-    subtitle: "Gérez vos recettes et ingrédients.",
-    month: false,
-    workspace: "shopping",
-  },
-  "shopping-stock": {
-    title: "Stock",
-    subtitle: "Produits, lots, prix et historique des mouvements.",
-    month: false,
-    workspace: "shopping",
-  },
-  "shopping-order": {
-    title: "Bon de commande",
-    subtitle: "Préparez et validez vos bons de commande par enseigne.",
-    month: false,
-    workspace: "shopping",
-  },
-  "shopping-settings": {
-    title: "Réglages nutrition",
-    subtitle: "Catégories, compte par défaut et objectifs nutritionnels.",
-    month: false,
-    workspace: "shopping",
-  },
   "finance-settings": {
     title: "Paramètres finances",
     subtitle: "Objectifs d’épargne de précaution et part à investir.",
@@ -134,51 +91,27 @@ export const FINANCE_NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
   { label: "Organiser", items: ["categories", "finance-settings"] },
 ];
 
-export const SHOPPING_NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
-  {
-    label: "Nutrition",
-    items: [
-      "shopping-menus",
-      "shopping-recipes",
-      "shopping-stock",
-      "shopping",
-      "shopping-order",
-      "shopping-settings",
-    ],
-  },
-];
-
 export const NAV_GROUPS: Array<{ label: string; items: ViewId[] }> = [
-  { label: "Accueil", items: ["home"] },
   ...FINANCE_NAV_GROUPS,
-  ...SHOPPING_NAV_GROUPS,
   { label: "Application", items: ["settings"] },
-];
-
-export const NAV_MODULES: Array<{ id: DomainWorkspaceId; label: string; groups: Array<{ label: string; items: ViewId[] }> }> = [
-  { id: "finance", label: "Finances", groups: FINANCE_NAV_GROUPS },
-  { id: "shopping", label: "Nutrition", groups: SHOPPING_NAV_GROUPS },
 ];
 
 export const MOBILE_NAV_BREAKPOINT = "(max-width: 940px)";
 
 export const WORKSPACE_HOME_VIEW: Record<WorkspaceId, ViewId> = {
-  home: "home",
   finance: "dashboard",
-  shopping: "shopping",
   settings: "settings",
 };
 
 export function workspaceOf(view: ViewId): WorkspaceId {
   const meta = VIEW_META[view];
-  if (!meta) return "home";
+  if (!meta) return "finance";
   return meta.workspace;
 }
 
 export function navGroupsForWorkspace(
   workspace: WorkspaceId
 ): Array<{ label: string; items: ViewId[] }> {
-  if (workspace === "shopping") return SHOPPING_NAV_GROUPS;
-  if (workspace === "settings" || workspace === "home") return [];
+  if (workspace === "settings") return [];
   return FINANCE_NAV_GROUPS;
 }

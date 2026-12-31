@@ -124,44 +124,6 @@ financière. Il peut être changé avant le développement.
 - Le PEA est suivi avec ses supports (ETF, actions, liquidités) ; l’assurance vie avec
   ses supports (fonds en euros, ETF, SCPI…). Les cours ne sont pas récupérés en direct.
 
-### Shopping et menus
-
-- Produits du quotidien en quatre familles : alimentation, hygiène, maison et chat. Les
-  produits de la famille chat ne peuvent pas être utilisés dans les recettes.
-- Lots par enseigne : chaque lot porte une quantité, un prix unitaire et une date d’achat.
-  Le stock, la valeur du stock et le prix moyen d’un produit sont calculés à partir des lots.
-- Le besoin d’un produit est calculé à partir des ingrédients des recettes des repas prévus
-  (statut « à venir ») dans les menus : le besoin du mois retire le stock et arrondit au
-  dixième supérieur. Il n’y a ni consommation ni seuil saisis. Le statut d’un produit est
-  « rupture » à stock nul, « à acheter » quand il manque pour les repas prévus, et « stock
-  suffisant » sinon.
-- Plan d’achats mensuel : meilleur prix unitaire connu par enseigne, budget courses, lignes
-  incluses ou exclues et quantités ajustables. Les achats sont regroupés par enseigne.
-- Recettes maison avec ingrédients, portions et coût par portion. Les menus se planifient par
-  semaine, matin, midi et soir.
-- Valeurs nutritionnelles : une fiche produit peut référencer un aliment Ciqual 2025 (Anses,
-  table embarquée) ou, à la demande, un produit OpenFoodFacts mis en cache dans la même table
-  locale. Avec la contenance nette d’une unité, l’application calcule l’énergie, les protéines,
-  les glucides et les lipides par unité et par portion de recette. La fiche produit détaille
-  aussi les fibres, le sel, le calcium, le fer, le magnésium, le potassium et les vitamines C,
-  E et D ; un repère visuel signale les produits associés dans la liste.
-- Pour un menu, l’application calcule les ingrédients manquants par rapport au stock, indique
-  quoi acheter et où au meilleur prix, puis vérifie si le plan d’achats du mois couvre déjà ces
-  besoins.
-- Le stock est un journal d’événements : achat, repas validé, consommation, perte, inventaire,
-  mise à zéro et annulation par compensation. La quantité d’un lot est la somme de ses
-  événements. Un repas se valide avec ses portions réelles et les ingrédients sont déduits par
-  DLC la plus proche. Un lot peut être jeté en totalité et un produit mis à zéro.
-- Le bon de commande hebdomadaire couvre 7 jours glissants, à partir des ingrédients des repas
-  prévus sur la période, et regroupe les besoins par enseigne. Sa validation crée un achat
-  événementiel par ligne chiffrée ainsi qu’une dépense par enseigne, au montant remisé, dans la
-  catégorie « Shopping » et sur le compte choisi pour le bon (compte par défaut réglable dans
-  Shopping → Paramètres). Avant validation, ses lignes sont modifiables par
-  enseigne : suppression, ajout, quantité à commander et prix unitaire ; les adaptations
-  sont effacées après la validation. Le bon peut être copié ou exporté avant validation en
-  PDF, image PNG ou texte, dans un fichier lisible sur téléphone.
-- Produits, lots, recettes et menus sont modifiables et conservés dans la base locale.
-
 ### Projection
 
 - Horizon 12 mois en v1, avec trois scénarios : prudent, réaliste, volontariste.
@@ -176,8 +138,6 @@ financière. Il peut être changé avant le développement.
 - Sauvegarde et export des données dans la v1 pour ne jamais dépendre d’un service extérieur.
 - Les données financières restent locales ; l’application consulte GitHub Releases pour savoir
   si une mise à jour est disponible.
-- Les recherches nutritionnelles OpenFoodFacts sont explicites, à la demande, puis mises en
-  cache localement ; la table Ciqual 2025 est embarquée dans l’application.
 
 ## 3. Hors périmètre v1
 
@@ -203,15 +163,11 @@ Ces éléments peuvent devenir des versions suivantes sans changer le modèle de
 | Comptes | Tous les comptes, provisions, placements et biens, leur valeur, un virement interne rapide. |
 | Investissements | PEA et assurance vie, valeurs, versements, performance et supports. |
 | Crédits | Capital restant dû, mensualités, taux, fin de chaque crédit. |
-| Shopping | Le stock, les lots par enseigne, les menus, les recettes et les courses du mois. |
 | Catégories | Les catégories de dépenses et de revenus, leurs budgets et leur usage. |
 
 Les captures de la maquette sont dans [`maquette/captures/`](maquette/captures/).
 Maquette de validation du panneau Épargne et investissement (budget fixé, recommandation sur les
 seuls objectifs) : [`maquette/epargne-investissement.html`](maquette/epargne-investissement.html).
-La section Shopping (stock, lots par enseigne, menus, recettes et prévision des achats du mois)
-est implémentée ; sa maquette de référence reste disponible :
-[`maquette/shopping.html`](maquette/shopping.html).
 
 ## 5. Direction technique recommandée
 

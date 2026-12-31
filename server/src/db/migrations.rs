@@ -119,27 +119,14 @@ pub(crate) fn migrate_schema(conn: &mut Connection) -> Result<()> {
         [],
     )
     .context("création de l’index d’import impossible")?;
-    for (column, definition) in [
-        ("calcium_mg", "REAL"),
-        ("iron_mg", "REAL"),
-        ("magnesium_mg", "REAL"),
-        ("potassium_mg", "REAL"),
-        ("vitamin_c_mg", "REAL"),
-        ("vitamin_e_mg", "REAL"),
-        ("vitamin_d_ug", "REAL"),
-    ] {
-        if !column_exists(conn, "nutrition_entries", column)? {
-            conn.execute(
-                &format!("ALTER TABLE nutrition_entries ADD COLUMN {column} {definition}"),
-                [],
-            )
-            .with_context(|| format!("ajout de la colonne nutritionnelle {column} impossible"))?;
-        }
-    }
     migrate_envelope_provisions(conn)?;
     migrate_detach_provisions(conn)?;
     migrate_net_worth_basis(conn)?;
-    migrate_nutrition_entries_v2(conn)?;
+    conn.execute_batch(
+        "DROP TABLE IF EXISTS shopping_state;
+         DROP TABLE IF EXISTS nutrition_entries;",
+    )
+    .context("nettoyage des anciennes tables nutrition impossible")?;
     set_schema_version(conn, CURRENT_SCHEMA_VERSION)?;
     Ok(())
 }
@@ -255,85 +242,6 @@ pub(crate) fn migrate_detach_provisions(conn: &mut Connection) -> Result<()> {
     .context("sortie des provisions des comptes impossible")?;
     tx.execute("ALTER TABLE envelopes DROP COLUMN account_id", [])
         .context("suppression du compte hébergeur des provisions impossible")?;
-    tx.commit()?;
-    Ok(())
-}
-
-fn migrate_nutrition_entries_v2(conn: &mut Connection) -> Result<()> {
-    let definition: Option<String> = conn
-        .query_row(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'nutrition_entries'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let has_custom = definition
-        .as_deref()
-        .map(|sql| sql.contains("'custom'"))
-        .unwrap_or(true);
-    let has_food_state = column_exists(conn, "nutrition_entries", "food_state")?;
-    if has_custom && has_food_state {
-        return Ok(());
-    }
-
-    let food_state_select = if has_food_state {
-        "food_state"
-    } else {
-        "'unknown'"
-    };
-    let tx = conn.transaction()?;
-    tx.execute_batch(&format!(
-        "DROP TABLE IF EXISTS nutrition_entries_new;
-         CREATE TABLE nutrition_entries_new (
-           id INTEGER PRIMARY KEY AUTOINCREMENT,
-           source TEXT NOT NULL CHECK (source IN ('ciqual', 'openfoodfacts', 'custom')),
-           source_id TEXT NOT NULL,
-           name TEXT NOT NULL,
-           search_name TEXT NOT NULL,
-           brand TEXT NOT NULL DEFAULT '',
-           quantity TEXT NOT NULL DEFAULT '',
-           group_name TEXT NOT NULL DEFAULT '',
-           basis TEXT NOT NULL DEFAULT 'g' CHECK (basis IN ('g', 'ml')),
-           food_state TEXT NOT NULL DEFAULT 'unknown' CHECK (food_state IN ('raw', 'cooked', 'ready', 'unknown')),
-           energy_kcal REAL,
-           energy_kj REAL,
-           water_g REAL,
-           protein_g REAL,
-           carbohydrate_g REAL,
-           fat_g REAL,
-           sugars_g REAL,
-           fiber_g REAL,
-           salt_g REAL,
-           sodium_mg REAL,
-           calcium_mg REAL,
-           iron_mg REAL,
-           magnesium_mg REAL,
-           potassium_mg REAL,
-           vitamin_c_mg REAL,
-           vitamin_e_mg REAL,
-           vitamin_d_ug REAL,
-           details TEXT NOT NULL DEFAULT '{{}}',
-           fetched_at TEXT,
-           updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-           UNIQUE(source, source_id)
-         );
-         INSERT INTO nutrition_entries_new(
-           id, source, source_id, name, search_name, brand, quantity, group_name, basis,
-           food_state, energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g,
-           sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg,
-           potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, details, fetched_at, updated_at
-         )
-         SELECT
-           id, source, source_id, name, search_name, brand, quantity, group_name, basis,
-           {food_state_select}, energy_kcal, energy_kj, water_g, protein_g, carbohydrate_g, fat_g,
-           sugars_g, fiber_g, salt_g, sodium_mg, calcium_mg, iron_mg, magnesium_mg,
-           potassium_mg, vitamin_c_mg, vitamin_e_mg, vitamin_d_ug, details, fetched_at, updated_at
-         FROM nutrition_entries;
-         DROP TABLE nutrition_entries;
-         ALTER TABLE nutrition_entries_new RENAME TO nutrition_entries;
-         CREATE INDEX IF NOT EXISTS idx_nutrition_search_name ON nutrition_entries(search_name);"
-    ))
-    .context("migration de la table nutrition_entries impossible")?;
     tx.commit()?;
     Ok(())
 }

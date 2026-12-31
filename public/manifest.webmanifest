@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Sillage — Finances & Courses",
+  "name": "Sillage — Finances personnelles",
   "short_name": "Sillage",
-  "description": "Budget, épargne, patrimoine, menus et courses.",
+  "description": "Budget, épargne et patrimoine.",
   "lang": "fr",
   "dir": "ltr",
   "start_url": "/",

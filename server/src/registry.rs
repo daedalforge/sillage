@@ -11,7 +11,6 @@ use crate::crypto::{sha256_hex, MasterKey};
 use crate::db::open_encrypted_database;
 
 const INVITE_TTL_DAYS: i64 = 7;
-pub const OWNER_MENU_PERSON_ID: &str = "default";
 
 const REGISTRY_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS users (
@@ -52,7 +51,6 @@ CREATE INDEX IF NOT EXISTS idx_registry_invites_email ON invitations(invited_ema
 pub struct UserSpace {
     pub storage_id: String,
     pub owner_sub: String,
-    pub menu_person_id: String,
     pub is_owner: bool,
 }
 
@@ -64,7 +62,6 @@ pub struct SpaceMember {
     pub email: String,
     pub display_name: String,
     pub picture: String,
-    pub menu_person_id: String,
     pub is_owner: bool,
     pub is_me: bool,
 }
@@ -98,7 +95,6 @@ pub struct SpaceInfo {
     pub is_owner: bool,
     pub is_shared: bool,
     pub owner_email: String,
-    pub my_menu_person_id: String,
     pub members: Vec<SpaceMember>,
     pub outgoing_invites: Vec<OutgoingInvite>,
     pub incoming_invites: Vec<IncomingInvite>,
@@ -130,14 +126,6 @@ impl Registry {
         Ok(Self {
             conn: Mutex::new(conn),
         })
-    }
-
-    fn menu_person_id_for(user_sub: &str, user_storage_id: &str, space_owner_sub: &str) -> String {
-        if user_sub == space_owner_sub {
-            OWNER_MENU_PERSON_ID.to_string()
-        } else {
-            user_storage_id.to_string()
-        }
     }
 
     pub fn ensure_user_space(&self, user: &AuthUser) -> Result<UserSpace> {
@@ -195,12 +183,9 @@ impl Registry {
         };
 
         let is_owner = user.sub == space_owner_sub;
-        let menu_person_id =
-            Self::menu_person_id_for(&user.sub, &user.storage_id, &space_owner_sub);
         Ok(UserSpace {
             storage_id: space_storage_id,
             owner_sub: space_owner_sub,
-            menu_person_id,
             is_owner,
         })
     }
@@ -226,14 +211,12 @@ impl Registry {
                 let storage_id: String = row.get(1)?;
                 let is_owner = sub == space.owner_sub;
                 let is_me = sub == user.sub;
-                let menu_person_id = Self::menu_person_id_for(&sub, &storage_id, &space.owner_sub);
                 Ok(SpaceMember {
                     sub,
                     storage_id,
                     email: row.get(2)?,
                     display_name: row.get(3)?,
                     picture: row.get(4)?,
-                    menu_person_id,
                     is_owner,
                     is_me,
                 })
@@ -304,7 +287,6 @@ impl Registry {
             is_owner: space.is_owner,
             is_shared: members.len() > 1,
             owner_email,
-            my_menu_person_id: space.menu_person_id,
             members,
             outgoing_invites,
             incoming_invites,
@@ -506,14 +488,11 @@ impl Registry {
         tx.commit()?;
 
         let is_owner = user.sub == target_owner_sub;
-        let menu_person_id =
-            Self::menu_person_id_for(&user.sub, &user.storage_id, &target_owner_sub);
 
         Ok(AcceptInviteOutcome {
             new_space: UserSpace {
                 storage_id: target_space_id,
                 owner_sub: target_owner_sub,
-                menu_person_id,
                 is_owner,
             },
             old_space_storage_id: old_space.storage_id,

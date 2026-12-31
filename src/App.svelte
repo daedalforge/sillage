@@ -17,15 +17,6 @@
   import ImportModal from "./lib/components/ImportModal.svelte";
   import MonthGoalsModal from "./lib/components/MonthGoalsModal.svelte";
   import RecurrenceModal from "./lib/components/RecurrenceModal.svelte";
-  import ShoppingLotModal from "./lib/components/ShoppingLotModal.svelte";
-  import ShoppingMealModal from "./lib/components/ShoppingMealModal.svelte";
-  import ShoppingOrderExportModal from "./lib/components/ShoppingOrderExportModal.svelte";
-  import ShoppingProductDetailModal from "./lib/components/ShoppingProductDetailModal.svelte";
-  import ShoppingProductModal from "./lib/components/ShoppingProductModal.svelte";
-  import ShoppingRecipeDetailModal from "./lib/components/ShoppingRecipeDetailModal.svelte";
-  import ShoppingRecipeModal from "./lib/components/ShoppingRecipeModal.svelte";
-  import ShoppingSlotModal from "./lib/components/ShoppingSlotModal.svelte";
-  import ShoppingStockModal from "./lib/components/ShoppingStockModal.svelte";
   import TransactionModal from "./lib/components/TransactionModal.svelte";
   import { app, loadApp, retryLoad, startGoogleLogin } from "./lib/store.svelte";
   import BudgetsView from "./lib/views/BudgetsView.svelte";
@@ -33,7 +24,6 @@
   import ComptesView from "./lib/views/ComptesView.svelte";
   import CreditsView from "./lib/views/CreditsView.svelte";
   import DashboardView from "./lib/views/DashboardView.svelte";
-  import GlobalDashboardView from "./lib/views/GlobalDashboardView.svelte";
   import InvestissementsView from "./lib/views/InvestissementsView.svelte";
   import OperationsView from "./lib/views/OperationsView.svelte";
   import PatrimoineView from "./lib/views/PatrimoineView.svelte";
@@ -41,12 +31,6 @@
   import RecurrencesView from "./lib/views/RecurrencesView.svelte";
   import SettingsView from "./lib/views/SettingsView.svelte";
   import FinanceSettingsView from "./lib/views/FinanceSettingsView.svelte";
-  import ShoppingView from "./lib/views/ShoppingView.svelte";
-  import ShoppingMenusView from "./lib/views/ShoppingMenusView.svelte";
-  import ShoppingOrderView from "./lib/views/ShoppingOrderView.svelte";
-  import ShoppingRecipesView from "./lib/views/ShoppingRecipesView.svelte";
-  import ShoppingSettingsView from "./lib/views/ShoppingSettingsView.svelte";
-  import ShoppingStockView from "./lib/views/ShoppingStockView.svelte";
 
   onMount(() => {
     void loadApp();
@@ -78,7 +62,7 @@
       </span>
       <h1 class="boot-title" id="sillage-login-title">sillage</h1>
       <p class="boot-text auth-card-lead">
-        Suivi clair de votre budget, de vos projets d’épargne, de votre patrimoine et de vos courses.
+        Suivi clair de votre budget, de vos projets d’épargne et de votre patrimoine.
       </p>
       <div class="auth-badges">
         <span class="status status--good">
@@ -123,9 +107,7 @@
     <div class="main-shell">
       <Topbar />
       <main class="main" id="main-content">
-        {#if app.view === "home"}
-          <GlobalDashboardView />
-        {:else if app.view === "dashboard"}
+        {#if app.view === "dashboard"}
           <DashboardView />
         {:else if app.view === "operations"}
           <OperationsView />
@@ -143,18 +125,6 @@
           <InvestissementsView />
         {:else if app.view === "credits"}
           <CreditsView />
-        {:else if app.view === "shopping"}
-          <ShoppingView />
-        {:else if app.view === "shopping-menus"}
-          <ShoppingMenusView />
-        {:else if app.view === "shopping-recipes"}
-          <ShoppingRecipesView />
-        {:else if app.view === "shopping-stock"}
-          <ShoppingStockView />
-        {:else if app.view === "shopping-order"}
-          <ShoppingOrderView />
-        {:else if app.view === "shopping-settings"}
-          <ShoppingSettingsView />
         {:else if app.view === "categories"}
           <CategoriesView />
         {:else if app.view === "finance-settings"}
@@ -189,37 +159,6 @@
     <BudgetModal month={app.modal.month} />
   {:else if app.modal?.type === "month-goals"}
     <MonthGoalsModal month={app.modal.month} />
-  {:else if app.modal?.type === "shopping-product"}
-    <ShoppingProductModal productId={app.modal.productId} />
-  {:else if app.modal?.type === "shopping-product-detail"}
-    <ShoppingProductDetailModal productId={app.modal.productId} />
-  {:else if app.modal?.type === "shopping-lot"}
-    <ShoppingLotModal lotId={app.modal.lotId} presetProductId={app.modal.presetProductId} />
-  {:else if app.modal?.type === "shopping-stock"}
-    <ShoppingStockModal productId={app.modal.productId} mode={app.modal.mode} />
-  {:else if app.modal?.type === "shopping-meal"}
-    <ShoppingMealModal
-      weekStart={app.modal.weekStart}
-      dayIndex={app.modal.dayIndex}
-      meal={app.modal.meal}
-      personId={app.modal.personId}
-    />
-  {:else if app.modal?.type === "shopping-recipe"}
-    <ShoppingRecipeModal recipeId={app.modal.recipeId} />
-  {:else if app.modal?.type === "shopping-recipe-detail"}
-    <ShoppingRecipeDetailModal recipeId={app.modal.recipeId} weekStart={app.modal.weekStart} />
-  {:else if app.modal?.type === "shopping-slot"}
-    <ShoppingSlotModal
-      weekStart={app.modal.weekStart}
-      dayIndex={app.modal.dayIndex}
-      meal={app.modal.meal}
-      personId={app.modal.personId}
-    />
-  {:else if app.modal?.type === "shopping-order-export"}
-    <ShoppingOrderExportModal
-      startDate={app.modal.startDate}
-      orderId={app.modal.orderId ?? null}
-    />
   {/if}
   <CommandPalette />
   <ConfirmDialog />

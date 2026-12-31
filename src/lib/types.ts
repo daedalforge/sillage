@@ -3,39 +3,8 @@ export type AccountKind = "checking" | "savings" | "cash" | "vehicle" | "propert
 export type TransactionKind = "expense" | "income" | "transfer";
 export type EnvelopeKind = "pea" | "av" | "cto" | "other" | "provision";
 export type RecurrenceFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
-export type ShoppingCategory = string;
-export type NutritionSource = "ciqual" | "openfoodfacts" | "custom";
-export type NutritionBasis = "g" | "ml";
-export type NutritionFoodState = "raw" | "cooked" | "ready" | "unknown";
-export type CookingMethod =
-  | "raw"
-  | "boiled"
-  | "steamed"
-  | "pan"
-  | "oven"
-  | "fried"
-  | "hard_boiled"
-  | "soft_boiled"
-  | "poached"
-  | "scrambled";
-export type WeightBasis = "raw" | "cooked";
-export type RecipeKind = "plat" | "dessert";
-export type MenuMeal = "breakfast" | "lunch" | "snack" | "dinner";
-export type MenuSlotStatus = "planned" | "done" | "skipped";
-export type StockEventKind =
-  | "purchase"
-  | "return"
-  | "menu"
-  | "consumption"
-  | "waste"
-  | "inventory"
-  | "zero"
-  | "reversal";
-
-export type ShoppingOrderKind = "purchase" | "return";
 
 export type ViewId =
-  | "home"
   | "dashboard"
   | "operations"
   | "recurrences"
@@ -45,12 +14,6 @@ export type ViewId =
   | "comptes"
   | "investissements"
   | "credits"
-  | "shopping"
-  | "shopping-menus"
-  | "shopping-recipes"
-  | "shopping-stock"
-  | "shopping-order"
-  | "shopping-settings"
   | "categories"
   | "settings"
   | "finance-settings";
@@ -173,307 +136,6 @@ export interface Settings {
   investmentRate: number;
 }
 
-export interface ShoppingProduct {
-  id: number;
-  name: string;
-  description: string;
-  category: ShoppingCategory;
-  nutritionId?: number | null;
-  /** Poids net comestible d’une pièce en grammes (ex. 55 g pour un œuf). */
-  unitWeightG?: number | null;
-  /** Masse volumique en g/ml (ex. 0,92 pour l’huile, 1,03 pour le lait). */
-  densityGPerMl?: number | null;
-  /** Part comestible dans (0, 1] lorsque l’aliment est pesé brut. */
-  edibleRatio?: number | null;
-}
-
-export interface NutritionEntry {
-  id: number;
-  source: NutritionSource;
-  sourceId: string;
-  name: string;
-  brand: string;
-  quantity: string;
-  groupName: string;
-  basis: NutritionBasis;
-  foodState?: NutritionFoodState;
-  energyKcal: number | null;
-  energyKj: number | null;
-  waterG: number | null;
-  proteinG: number | null;
-  carbohydrateG: number | null;
-  fatG: number | null;
-  sugarsG: number | null;
-  fiberG: number | null;
-  saltG: number | null;
-  sodiumMg: number | null;
-  calciumMg: number | null;
-  ironMg: number | null;
-  magnesiumMg: number | null;
-  potassiumMg: number | null;
-  vitaminCMg: number | null;
-  vitaminEMg: number | null;
-  vitaminDUg: number | null;
-  fetchedAt: string | null;
-}
-
-export interface CustomNutritionInput {
-  id?: number | null;
-  name: string;
-  brand?: string;
-  quantity?: string;
-  groupName?: string;
-  basis: NutritionBasis;
-  foodState: NutritionFoodState;
-  energyKcal: number | null;
-  waterG?: number | null;
-  proteinG: number | null;
-  carbohydrateG: number | null;
-  fatG: number | null;
-  sugarsG?: number | null;
-  fiberG?: number | null;
-  saltG?: number | null;
-  sodiumMg?: number | null;
-  calciumMg?: number | null;
-  ironMg?: number | null;
-  magnesiumMg?: number | null;
-  potassiumMg?: number | null;
-  vitaminCMg?: number | null;
-  vitaminEMg?: number | null;
-  vitaminDUg?: number | null;
-}
-
-export interface ShoppingLot {
-  id: number;
-  productId: number;
-  store: string;
-  brand: string;
-  /** Conditionnement acheté, par exemple « paquet » ou « boîte ». */
-  unit: string;
-  unitPlural: string;
-  /** Nombre de conditionnements. */
-  quantity: number;
-  /** Contenance nette d’un conditionnement, dans `netUnit`. */
-  netQuantity: number;
-  /** Unité de base du stock : g, ml, pièce, ou une unité historique. */
-  netUnit: string;
-  unitPrice: number;
-  purchaseDate: string;
-  expiryDate: string | null;
-  /** Surcharge nutritionnelle spécifique au lot (marque/gamme). */
-  nutritionId?: number | null;
-  /** Quantité correspondant à une portion, exprimée dans `netUnit` (facultatif). */
-  portionQuantity?: number | null;
-}
-
-export interface RecipeIngredient {
-  productId: number;
-  quantity: number;
-  unit: string;
-  cookingMethod?: CookingMethod | null;
-  weightBasis?: WeightBasis | null;
-  yieldFactor?: number | null;
-  nutritionId?: number | null;
-}
-
-export interface RecipeVersion {
-  version: number;
-  createdAt: string;
-  name: string;
-  kind: RecipeKind;
-  servings: number;
-  description: string;
-  ingredients: RecipeIngredient[];
-}
-
-export interface Recipe {
-  id: number;
-  name: string;
-  kind: RecipeKind;
-  servings: number;
-  description: string;
-  ingredients: RecipeIngredient[];
-  /** Identifiant du repas cible (issu de `NutritionGoals.mealTargets`) pour le calcul nutritionnel. */
-  targetMealId?: string | null;
-  /** Version courante (commence à 1, incrémentée à chaque modification). */
-  version?: number;
-  /** Historique append-only des versions antérieures (lecture seule). */
-  versions?: RecipeVersion[];
-}
-
-export interface MenuSlotItem {
-  id: number;
-  kind: "recipe" | "product";
-  recipeId?: number | null;
-  /** Version figée de la recette lorsque le menu est validé (`done`). */
-  recipeVersion?: number | null;
-  /** Coût par portion figé à la validation du menu (`done`). */
-  frozenCostPerPortion?: number | null;
-  /** Coût total figé pour un produit direct à la validation du menu (`done`). */
-  frozenCost?: number | null;
-  plannedPortions?: number | null;
-  consumedPortions?: number | null;
-  productId?: number | null;
-  quantity?: number | null;
-  unit?: string | null;
-  cookingMethod?: CookingMethod | null;
-  weightBasis?: WeightBasis | null;
-  yieldFactor?: number | null;
-  nutritionId?: number | null;
-}
-
-export interface MenuPerson {
-  id: string;
-  name: string;
-  color: string;
-  nutritionGoals?: NutritionGoals | null;
-}
-
-export interface MenuSlot {
-  weekStart: string;
-  dayIndex: number;
-  meal: MenuMeal;
-  personId?: string;
-  recipeId?: number | null;
-  /** Version figée de la recette lorsque le menu mono-recette est validé (`done`). */
-  recipeVersion?: number | null;
-  /** Coût par portion figé à la validation d’un menu mono-recette (`done`). */
-  frozenCostPerPortion?: number | null;
-  plannedPortions?: number | null;
-  items?: MenuSlotItem[];
-  status: MenuSlotStatus;
-  consumedAt: string | null;
-  portions: number | null;
-}
-
-export interface MealTarget {
-  id: string;
-  label: string;
-  /** Part de l’objectif nutritionnel journalier (0 à 100). */
-  pct: number;
-}
-
-export interface NutritionGoals {
-  energyKcal: number | null;
-  proteinG: number | null;
-  carbohydrateG: number | null;
-  fatG: number | null;
-  fiberG: number | null;
-  saltG: number | null;
-  /** Répartition personnalisable par repas (ex. Petit-déjeuner 20 %, Déjeuner 40 %, Dîner 40 %). */
-  mealTargets?: MealTarget[];
-}
-
-export interface MenuSlotRef {
-  weekStart: string;
-  dayIndex: number;
-  meal: MenuMeal;
-  personId?: string;
-}
-
-export interface StockEventItem {
-  lotId: number;
-  /** Variation de stock : négative pour une sortie, positive pour une entrée. */
-  delta: number;
-}
-
-export interface StockEvent {
-  id: number;
-  date: string;
-  kind: StockEventKind;
-  label: string;
-  productId: number;
-  items: StockEventItem[];
-  menu: MenuSlotRef | null;
-  orderId: number | null;
-  reversed: boolean;
-  reversesEventId: number | null;
-}
-
-export interface ShoppingPlanOverride {
-  month: string;
-  productId: number;
-  quantity: number | null;
-  store: string | null;
-  included: boolean;
-}
-
-export interface ShoppingOrderOverride {
-  startDate: string;
-  productId: number;
-  store: string | null;
-  quantity: number | null;
-  unitPrice: number | null;
-  included: boolean;
-}
-
-export interface ShoppingOrderLine {
-  productId: number;
-  /** Lot d’origine ciblé par une ligne de bon de retour. */
-  lotId?: number | null;
-  store: string | null;
-  brand: string;
-  unit: string;
-  unitPlural: string;
-  netQuantity: number;
-  netUnit: string;
-  /** Quantité commandée, précision au millième. */
-  quantity: number;
-  /** Prix unitaire, conservé avec toutes ses décimales. */
-  unitPrice: number | null;
-  /** Ligne ajoutée manuellement, sans besoin calculé. */
-  added: boolean;
-}
-
-export interface ShoppingOrderDiscount {
-  store: string;
-  /** Montant libre retiré du total de l'enseigne. */
-  amount: number;
-}
-
-export interface ShoppingOrderDiscountOverride extends ShoppingOrderDiscount {
-  startDate: string;
-}
-
-export interface ShoppingOrder {
-  id: number;
-  kind?: ShoppingOrderKind;
-  startDate: string;
-  createdAt: string;
-  validatedAt: string | null;
-  /** Compte débité (ou crédité pour un retour) à la validation du bon. */
-  accountId: number | null;
-  lines: ShoppingOrderLine[];
-  discounts: ShoppingOrderDiscount[];
-}
-
-export interface ShoppingCategoryConfig {
-  id: string;
-  name: string;
-  color: string;
-  usedInRecipes: boolean;
-  usedInMenus: boolean;
-}
-
-export interface ShoppingState {
-  /** Compte proposé par défaut à la validation des bons de commande. */
-  defaultOrderAccountId: number | null;
-  products: ShoppingProduct[];
-  lots: ShoppingLot[];
-  recipes: Recipe[];
-  menuPeople?: MenuPerson[];
-  menuSlots: MenuSlot[];
-  monthlyBudget: number;
-  planOverrides: ShoppingPlanOverride[];
-  orderOverrides: ShoppingOrderOverride[];
-  orderDiscounts: ShoppingOrderDiscountOverride[];
-  orders: ShoppingOrder[];
-  stockEvents: StockEvent[];
-  categoryConfigs: ShoppingCategoryConfig[];
-  nutritionGoals?: NutritionGoals | null;
-  showSnacks?: boolean;
-}
-
 export interface AppState {
   categories: Category[];
   accounts: Account[];
@@ -485,8 +147,6 @@ export interface AppState {
   credits: Credit[];
   envelopes: Envelope[];
   snapshots: Snapshot[];
-  shopping: ShoppingState;
-  nutrition: NutritionEntry[];
   settings: Settings;
   databasePath: string;
   backupDirectory: string;
@@ -655,7 +315,6 @@ export interface SpaceMember {
   email: string;
   displayName: string;
   picture: string;
-  menuPersonId: string;
   isOwner: boolean;
   isMe: boolean;
 }
@@ -683,7 +342,6 @@ export interface SpaceInfo {
   isOwner: boolean;
   isShared: boolean;
   ownerEmail: string;
-  myMenuPersonId: string;
   members: SpaceMember[];
   outgoingInvites: OutgoingInvite[];
   incomingInvites: IncomingInvite[];
@@ -712,13 +370,4 @@ export type ModalState =
   | { type: "credit-schedule"; credit: Credit }
   | { type: "envelope"; envelope?: Envelope; presetKind?: EnvelopeKind }
   | { type: "budget"; month: string }
-  | { type: "month-goals"; month: string }
-  | { type: "shopping-product"; productId?: number }
-  | { type: "shopping-product-detail"; productId: number }
-  | { type: "shopping-lot"; lotId?: number; presetProductId?: number }
-  | { type: "shopping-stock"; productId: number; mode: "consume" | "inventory" }
-  | { type: "shopping-meal"; weekStart: string; dayIndex: number; meal: MenuMeal; personId?: string }
-  | { type: "shopping-recipe"; recipeId?: number }
-  | { type: "shopping-recipe-detail"; recipeId: number; weekStart: string }
-  | { type: "shopping-slot"; weekStart: string; dayIndex: number; meal: MenuMeal; personId?: string }
-  | { type: "shopping-order-export"; startDate: string; orderId?: number | null };
+  | { type: "month-goals"; month: string };

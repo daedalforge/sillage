@@ -46,7 +46,6 @@ import {
   upcomingRecurring,
 } from "./domain";
 import type { AppState, Credit, Recurrence, Transaction } from "./types";
-import { emptyShoppingState } from "./shopping";
 
 function transaction(overrides: Partial<Transaction>): Transaction {
   return {
@@ -161,8 +160,6 @@ function demoState(): AppState {
       { month: "2026-11", value: 1200 },
       { month: "2026-12", value: 1400 },
     ],
-    shopping: emptyShoppingState(),
-    nutrition: [],
     settings: {
       demo: true,
       profileName: "Camille",

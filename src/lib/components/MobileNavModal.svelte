@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import {
     Check,
-    House,
     LogOut,
     Moon,
     Search,
@@ -10,7 +9,7 @@
     X,
   } from "@lucide/svelte";
   import {
-    NAV_MODULES,
+    FINANCE_NAV_GROUPS,
     VIEW_META,
   } from "../navigation";
   import { NAV_ICONS } from "../navIcons";
@@ -23,7 +22,6 @@
     toggleTheme,
   } from "../store.svelte";
   import { dueRecurrenceCount, initials } from "../domain";
-  import { emptyShoppingState, getPlanSummary } from "../shopping";
 
   let dialog: HTMLDialogElement;
 
@@ -37,11 +35,6 @@
       : app.user?.email || "Espace chiffré"
   );
   const dueCount = $derived(app.data ? dueRecurrenceCount(app.data) : 0);
-  const shoppingCount = $derived.by(() => {
-    if (!app.data) return 0;
-    const shopping = app.data.shopping ?? emptyShoppingState();
-    return getPlanSummary(shopping, app.month || app.data.currentMonth).rows.length;
-  });
 
   onMount(() => {
     if (dialog && !dialog.open) {
@@ -93,68 +86,37 @@
       </button>
     </div>
 
-    <div class="mobile-nav-home-wrap">
-      <button
-        class={["mobile-nav-item", app.view === "home" && "is-active"]}
-        type="button"
-        aria-current={app.view === "home" ? "page" : undefined}
-        onclick={() => navigate("home")}
-      >
-        <span class="mobile-nav-item-icon">
-          <House size={18} strokeWidth={app.view === "home" ? 1.95 : 1.7} aria-hidden="true" />
-        </span>
-        <span class="mobile-nav-item-copy">
-          <span class="mobile-nav-item-label">{VIEW_META.home.title}</span>
-          <span class="mobile-nav-item-desc">{VIEW_META.home.subtitle}</span>
-        </span>
-        {#if app.view === "home"}
-          <span class="mobile-nav-active-check" aria-hidden="true">
-            <Check size={15} strokeWidth={2.2} />
-          </span>
-        {/if}
-      </button>
-    </div>
-
-    <nav class="mobile-nav-list" aria-label="Modules">
-      {#each NAV_MODULES as module (module.id)}
-        <div class="mobile-nav-module">
-          <p class="mobile-nav-module-label">{module.label}</p>
-          {#each module.groups as group (group.label)}
-            <div class="mobile-nav-group">
-              {#if module.groups.length > 1}
-                <p class="mobile-nav-group-label">{group.label}</p>
-              {/if}
-              <div class="mobile-nav-group-items">
-                {#each group.items as item (item)}
-                  {const Icon = $derived(NAV_ICONS[item])}
-                  {const isActive = $derived(app.view === item)}
-                  <button
-                    class={["mobile-nav-item", isActive && "is-active"]}
-                    type="button"
-                    aria-current={isActive ? "page" : undefined}
-                    onclick={() => navigate(item)}
-                  >
-                    <span class="mobile-nav-item-icon">
-                      <Icon size={18} strokeWidth={isActive ? 1.95 : 1.7} aria-hidden="true" />
-                    </span>
-                    <span class="mobile-nav-item-copy">
-                      <span class="mobile-nav-item-label">{VIEW_META[item].title}</span>
-                      <span class="mobile-nav-item-desc">{VIEW_META[item].subtitle}</span>
-                    </span>
-                    {#if item === "recurrences" && dueCount > 0}
-                      <span class="mobile-nav-count" aria-label={`${dueCount} échéances`}>{dueCount}</span>
-                    {:else if item === "shopping" && shoppingCount > 0}
-                      <span class="mobile-nav-count mobile-nav-count--soft" aria-label={`${shoppingCount} articles`}>{shoppingCount}</span>
-                    {:else if isActive}
-                      <span class="mobile-nav-active-check" aria-hidden="true">
-                        <Check size={15} strokeWidth={2.2} />
-                      </span>
-                    {/if}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          {/each}
+    <nav class="mobile-nav-list" aria-label="Sections">
+      {#each FINANCE_NAV_GROUPS as group (group.label)}
+        <div class="mobile-nav-group">
+          <p class="mobile-nav-group-label">{group.label}</p>
+          <div class="mobile-nav-group-items">
+            {#each group.items as item (item)}
+              {const Icon = $derived(NAV_ICONS[item])}
+              {const isActive = $derived(app.view === item)}
+              <button
+                class={["mobile-nav-item", isActive && "is-active"]}
+                type="button"
+                aria-current={isActive ? "page" : undefined}
+                onclick={() => navigate(item)}
+              >
+                <span class="mobile-nav-item-icon">
+                  <Icon size={18} strokeWidth={isActive ? 1.95 : 1.7} aria-hidden="true" />
+                </span>
+                <span class="mobile-nav-item-copy">
+                  <span class="mobile-nav-item-label">{VIEW_META[item].title}</span>
+                  <span class="mobile-nav-item-desc">{VIEW_META[item].subtitle}</span>
+                </span>
+                {#if item === "recurrences" && dueCount > 0}
+                  <span class="mobile-nav-count" aria-label={`${dueCount} échéances`}>{dueCount}</span>
+                {:else if isActive}
+                  <span class="mobile-nav-active-check" aria-hidden="true">
+                    <Check size={15} strokeWidth={2.2} />
+                  </span>
+                {/if}
+              </button>
+            {/each}
+          </div>
         </div>
       {/each}
     </nav>

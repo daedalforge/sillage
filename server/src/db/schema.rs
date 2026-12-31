@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 2;
+pub(crate) const CURRENT_SCHEMA_VERSION: i32 = 3;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS settings (
@@ -121,50 +121,10 @@ CREATE TABLE IF NOT EXISTS net_worth_snapshots (
   value REAL NOT NULL DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS shopping_state (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  payload TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS nutrition_entries (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  source TEXT NOT NULL CHECK (source IN ('ciqual', 'openfoodfacts', 'custom')),
-  source_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  search_name TEXT NOT NULL,
-  brand TEXT NOT NULL DEFAULT '',
-  quantity TEXT NOT NULL DEFAULT '',
-  group_name TEXT NOT NULL DEFAULT '',
-  basis TEXT NOT NULL DEFAULT 'g' CHECK (basis IN ('g', 'ml')),
-  food_state TEXT NOT NULL DEFAULT 'unknown' CHECK (food_state IN ('raw', 'cooked', 'ready', 'unknown')),
-  energy_kcal REAL,
-  energy_kj REAL,
-  water_g REAL,
-  protein_g REAL,
-  carbohydrate_g REAL,
-  fat_g REAL,
-  sugars_g REAL,
-  fiber_g REAL,
-  salt_g REAL,
-  sodium_mg REAL,
-  calcium_mg REAL,
-  iron_mg REAL,
-  magnesium_mg REAL,
-  potassium_mg REAL,
-  vitamin_c_mg REAL,
-  vitamin_e_mg REAL,
-  vitamin_d_ug REAL,
-  details TEXT NOT NULL DEFAULT '{}',
-  fetched_at TEXT,
-  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(source, source_id)
-);
-
 CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
 CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_account ON transactions(account_id);
 CREATE INDEX IF NOT EXISTS idx_recurrences_next_date ON recurrences(next_date);
-CREATE INDEX IF NOT EXISTS idx_nutrition_search_name ON nutrition_entries(search_name);
 "#;
 
 pub(crate) fn create_schema(conn: &Connection) -> Result<()> {
@@ -196,7 +156,6 @@ pub(crate) fn clear_all(conn: &Connection) -> Result<()> {
          DELETE FROM credits;
          DELETE FROM accounts;
          DELETE FROM categories;
-         DELETE FROM shopping_state;
          DELETE FROM settings;",
     )?;
     Ok(())

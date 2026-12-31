@@ -4,9 +4,8 @@
 
 ![Vue d’ensemble de Sillage](captures/dashboard.png)
 
-Sillage est une application de bureau locale pour suivre son budget, ses comptes, ses courses
-et son patrimoine. Un fichier SQLite contient toutes les données ; aucun serveur, aucun compte
-bancaire et aucune synchronisation ne sont nécessaires.
+Sillage est une application de finances personnelles pour suivre son budget, ses comptes
+et son patrimoine.
 
 ## Ce que fait l’application
 
@@ -51,50 +50,6 @@ bancaire et aucune synchronisation ne sont nécessaires.
   d’investissement ; l’application propose une recommandation qui complète d’abord l’épargne de
   précaution, puis l’investissement avec ce qui reste. Les comptes d’épargne disponibles
   mesurent la progression, sans double compte des virements récurrents.
-- **Shopping** : quatre vues — **Courses du mois** (vue d’ensemble, à acheter, bon de
-  commande), **Menus** (menus de la semaine et recettes), **Stock** (produits, lots et prix,
-  journal des mouvements) et **Paramètres** (catégories des courses). Les catégories
-  de produits sont **dynamiques** : elles se créent,
-  se renomment, changent de couleur et se suppriment (avec réaffectation ou protection si elles
-  sont utilisées). Chaque catégorie porte deux flags : autorisée dans les **recettes** et dans
-  les **menus**. Les ingrédients proposés pour une recette et les recettes proposées pour un
-  menu suivent donc ces flags, et la validation enregistre les mêmes règles. Les lots sont
-  suivis par enseigne avec quantité et prix unitaire, valeur du stock et prix moyen. Le prix
-  unitaire est conservé avec **toutes ses décimales** (saisie, affichage, adaptation du bon de
-  commande) ; seuls les coûts et totaux calculés restent arrondis au centime. Le besoin d’un
-  produit est calculé uniquement à partir des ingrédients des repas prévus dans les menus.
-  Le statut signale une rupture, un besoin à acheter ou un stock suffisant.
-  Le plan du mois déduit le stock des ingrédients des repas prévus pour le mois, retient le
-  prix le plus bas connu par enseigne et le compare au budget courses. Les menus
-  hebdomadaires reposent sur des recettes maison :
-  l’application calcule les ingrédients manquants, indique quoi acheter et où au meilleur prix,
-  puis vérifie si le plan d’achats couvre déjà ces besoins. Produits, lots, recettes et menus
-  sont modifiables, avec plusieurs semaines de menus possibles. Une fiche produit peut aussi
-  citer une fiche **CIQUAL 2025** (Anses) embarquée et sa contenance nette ; les recettes
-  affichent alors l’énergie, les protéines, les glucides et les lipides par portion. La fiche
-  produit détaille aussi les fibres, le sel, le calcium, le fer, le magnésium, le potassium et
-  les vitamines C, E et D. Une petite pastille sur la liste des produits signale qu’une fiche
-  nutritionnelle est associée. Une recherche **OpenFoodFacts** se fait uniquement à la demande
-  et son résultat est conservé dans la même table locale. Le **bon de commande
-  hebdomadaire** calcule les ingrédients des repas prévus sur exactement 7 jours à
-  partir d’une date de début (aujourd’hui par défaut, semaine glissante), puis regroupe les
-  achats par enseigne dans un seul document. Avant validation, ses lignes sont modifiables
-  enseigne par enseigne : suppression, ajout d’une ligne, quantité à commander et prix
-  unitaire. Ces adaptations sont effacées une fois le bon validé.
-  Avant validation, le bon peut être copié ou **exporté au format PDF, image PNG ou
-  texte** dans un fichier lisible sur téléphone (dossier des téléchargements, sans
-  écraser un export existant). L’export ne valide rien : les adaptations restent
-  modifiables dans l’application.
-  Le stock fonctionne comme un **journal d’événements append-only** : un achat, un repas validé,
-  une consommation, une perte, un inventaire ou une mise à zéro crée un événement par produit.
-  La quantité d’un lot est toujours la somme de ses événements ; une annulation ajoute une
-  écriture inverse au lieu de supprimer l’historique. Un repas se valide avec ses portions
-  réellement consommées (par repas ou pour la journée) et déduit les ingrédients par DLC la plus
-  proche, sans jamais rendre un stock négatif. Un lot peut être jeté en totalité depuis sa ligne,
-  et le stock d’un produit peut être mis à zéro. La validation d’un bon de commande enregistre un
-  achat par ligne chiffrée et une dépense par enseigne, au montant remisé, classée dans la
-  catégorie « Shopping » et débitée du compte choisi pour le bon. Le compte débité par défaut se
-  règle dans **Shopping → Paramètres** ; chaque bon peut en choisir un autre avant sa validation.
 - **Projection** : patrimoine net à 12 mois dans trois scénarios, hypothèses lisibles et jalons.
 - **Patrimoine** : bilan placements + biens − passifs, historique, répartition du patrimoine et
   dettes. Les comptes et les provisions en sont exclus : ce sont des éléments de trésorerie.
@@ -236,10 +191,6 @@ OFX et QIF ne sont pas encore pris en charge.
   (et à la demande dans les réglages) pour savoir si une mise à jour est disponible ; aucune
   donnée financière n’est envoyée. Les valeurs des placements et des biens sont saisies
   manuellement.
-- Les valeurs nutritionnelles viennent de la table **Ciqual 2025** de l’Anses (Licence Ouverte
-  Etalab 2.0, attribution obligatoire), embarquée dans l’application, et, sur demande explicite,
-  d’**OpenFoodFacts** (base sous ODbL). Une recherche OpenFoodFacts est la seule requête réseau
-  déclenchée par une action de saisie ; son résultat est conservé dans la base SQLite locale.
 - L’import d’un relevé lit le fichier CSV sur l’ordinateur ; aucune donnée n’est envoyée sur
   Internet.
 - Les opérations modifient les soldes et, lorsque nécessaire, le capital restant dû d’un crédit.
@@ -325,10 +276,6 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 - [Fiche d’un compte](captures/account-modal.png)
 - [Éditeur de budget](captures/budget-modal.png)
 - [Réaffectation d’une catégorie](captures/category-reassignment.png)
-- [Shopping : plan du mois](captures/shopping.png)
-- [Shopping : menus et recettes](captures/shopping-menus.png)
-- [Shopping : plan d’achats](captures/shopping-plan.png)
-- [Shopping : détail d’une recette](captures/shopping-recipe.png)
 
 ## Limites connues et suites
 
@@ -343,11 +290,3 @@ Le cahier des charges initial reste dans [`PROJET.md`](PROJET.md).
 - Les budgets variables sont mensuels ; les reports automatiques entre mois ne sont pas gérés.
 - Les charges fixes annuelles ou trimestrielles ne sont pas encore lissées et un mois non
   enregistré suit les récurrences actuelles.
-- Le stock Shopping n’est pas connecté à un code-barres, à une enseigne ou à une caisse : aucun
-  prix n’est synchronisé et les prix retenus sont ceux des lots enregistrés. Toute quantité
-  passe par un événement (achat, repas, consommation, perte, inventaire, mise à zéro), ce qui
-  interdit une correction silencieuse. Lorsqu’un bon de commande contient des lignes sans prix
-  connu, ces lignes ne sont pas réceptionnées tant qu’un prix n’a pas été renseigné.
-- Les valeurs nutritionnelles sont des estimations pour 100 g/ml, calculées sur les ingrédients
-  crus et sans perte de cuisson ; la conversion volume/poids des liquides est approximée. Les
-  fiches OpenFoodFacts étant collaboratives, une valeur récupérée doit être vérifiée avant usage.

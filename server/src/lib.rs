@@ -2,7 +2,6 @@ pub mod auth;
 pub mod crypto;
 pub mod db;
 pub mod models;
-pub mod nutrition;
 pub mod registry;
 
 use auth::{AuthUser, SsoVerifier, SSO_COOKIE_NAME};
@@ -20,9 +19,8 @@ use chrono::Local;
 use crypto::MasterKey;
 use models::{
     AccountInput, AppState, BudgetInput, CategoryDeleteInput, CategoryInput, CreditInput,
-    CustomNutritionInput, EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput,
-    MonthGoalsInput, RecurrenceInput, ResetDataResult, ResetInput, RestoreBackupResult,
-    SettingsInput, ShoppingState, TransactionInput,
+    EnvelopeFullInput, EnvelopeInput, GoalsInput, ImportInput, MonthGoalsInput, RecurrenceInput,
+    ResetDataResult, ResetInput, RestoreBackupResult, SettingsInput, TransactionInput,
 };
 use registry::{Registry, SpaceInfo, UserSpace};
 use rusqlite::Connection;
@@ -365,28 +363,6 @@ fn require_owner(space: &UserSpace, action_label: &str) -> Result<(), ApiError> 
         return Err(ApiError::forbidden(format!(
             "Seul le propriétaire de la base peut modifier {action_label}."
         )));
-    }
-    Ok(())
-}
-
-fn ensure_shopping_settings_unchanged(
-    conn: &Connection,
-    incoming: &ShoppingState,
-) -> Result<(), ApiError> {
-    let current = db::query_shopping_state(conn).map_err(|e| ApiError::internal(e.to_string()))?;
-    if current.default_order_account_id != incoming.default_order_account_id {
-        return Err(ApiError::forbidden(
-            "Seul le propriétaire de la base peut modifier le compte par défaut des bons de commande.",
-        ));
-    }
-    let current_cats = serde_json::to_value(&current.category_configs)
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    let incoming_cats = serde_json::to_value(&incoming.category_configs)
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    if current_cats != incoming_cats {
-        return Err(ApiError::forbidden(
-            "Seul le propriétaire de la base peut modifier les catégories de courses.",
-        ));
     }
     Ok(())
 }
@@ -810,100 +786,6 @@ async fn rpc_handler(
             })
             .into_response())
         }
-        "save_shopping" => {
-            let shopping: ShoppingState = parse_field(&body, "shopping")?;
-            let mut conn = user_db.conn.lock().map_err(|_| {
-                ApiError::internal("La base de données est momentanément indisponible.")
-            })?;
-            if !space.is_owner {
-                ensure_shopping_settings_unchanged(&conn, &shopping)?;
-            }
-            db::save_shopping(&mut conn, shopping)
-                .map_err(|e| ApiError::bad_request(e.to_string()))?;
-            let next_state = db::load_state(
-                &conn,
-                &user_db.display_db_label,
-                Path::new("Téléchargement navigateur (.db)"),
-            )
-            .map_err(|e| ApiError::internal(e.to_string()))?;
-            Ok(Json(next_state).into_response())
-        }
-        "save_shopping_order" => {
-            let order_id: i64 = parse_field(&body, "orderId")?;
-            let shopping: ShoppingState = parse_field(&body, "shopping")?;
-            let transactions: Vec<TransactionInput> = parse_field(&body, "transactions")?;
-            Ok(Json(mutate_user_state(&user_db, |c| {
-                db::save_shopping_order(c, order_id, shopping, transactions)
-            })?)
-            .into_response())
-        }
-        "search_nutrition" => {
-            let query: String = parse_field(&body, "query")?;
-            let state_filter: Option<String> = parse_field(&body, "stateFilter")?;
-            let source_filter: Option<String> = parse_field(&body, "sourceFilter")?;
-            let entries = {
-                let conn = user_db.conn.lock().map_err(|_| {
-                    ApiError::internal("La base de données est momentanément indisponible.")
-                })?;
-                nutrition::search_filtered(
-                    &conn,
-                    &query,
-                    state_filter.as_deref(),
-                    source_filter.as_deref(),
-                )
-                .map_err(|e| ApiError::bad_request(e.to_string()))?
-            };
-            Ok(Json(entries).into_response())
-        }
-        "nutrition_variants" => {
-            let entry_id: i64 = parse_field(&body, "entryId")?;
-            let entries = {
-                let conn = user_db.conn.lock().map_err(|_| {
-                    ApiError::internal("La base de données est momentanément indisponible.")
-                })?;
-                nutrition::variants(&conn, entry_id)
-                    .map_err(|e| ApiError::bad_request(e.to_string()))?
-            };
-            Ok(Json(entries).into_response())
-        }
-        "save_custom_nutrition" => {
-            let input: CustomNutritionInput = parse_field(&body, "input")?;
-            let entry = {
-                let mut conn = user_db.conn.lock().map_err(|_| {
-                    ApiError::internal("La base de données est momentanément indisponible.")
-                })?;
-                nutrition::save_custom(&mut conn, input)
-                    .map_err(|e| ApiError::bad_request(e.to_string()))?
-            };
-            Ok(Json(entry).into_response())
-        }
-        "delete_custom_nutrition" => {
-            let id: i64 = parse_field(&body, "id")?;
-            {
-                let mut conn = user_db.conn.lock().map_err(|_| {
-                    ApiError::internal("La base de données est momentanément indisponible.")
-                })?;
-                let shopping = db::query_shopping_state(&conn)
-                    .map_err(|e| ApiError::bad_request(e.to_string()))?;
-                nutrition::delete_custom(&mut conn, id, &shopping)
-                    .map_err(|e| ApiError::bad_request(e.to_string()))?;
-            }
-            Ok(Json(Value::Null).into_response())
-        }
-        "search_openfoodfacts" => {
-            let query: String = parse_field(&body, "query")?;
-            let candidates = nutrition::fetch_openfoodfacts(&query)
-                .await
-                .map_err(|e| ApiError::bad_request(e.to_string()))?;
-            let entries = {
-                let mut conn = user_db.conn.lock().map_err(|_| {
-                    ApiError::internal("La base de données est momentanément indisponible.")
-                })?;
-                nutrition::upsert_openfoodfacts(&mut conn, candidates)
-                    .map_err(|e| ApiError::bad_request(e.to_string()))?
-            };
-            Ok(Json(entries).into_response())
-        }
         _ => Err(ApiError::bad_request(format!(
             "Commande API inconnue : {command}"
         ))),
@@ -1325,7 +1207,6 @@ mod tests {
         let body: Value =
             serde_json::from_slice(&to_bytes(r.into_body(), 1024 * 1024).await.unwrap()).unwrap();
         assert_eq!(body["outgoingInvites"].as_array().unwrap().len(), 1);
-        assert_eq!(body["myMenuPersonId"], "default");
 
         // 4. Bob consulte son espace et voit l'invitation entrante
         let r = app
@@ -1374,7 +1255,6 @@ mod tests {
         );
         assert_eq!(accept_json["space"]["isShared"], true);
         assert_eq!(accept_json["space"]["isOwner"], false);
-        assert_ne!(accept_json["space"]["myMenuPersonId"], "default");
         assert_eq!(accept_json["space"]["members"].as_array().unwrap().len(), 2);
 
         // L'ancienne base de Bob a définitivement disparu du disque
@@ -1432,28 +1312,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(denied_export.status(), StatusCode::FORBIDDEN);
-
-        // Bob ne peut pas modifier les catégories globales de courses via save_shopping
-        let mut modified_shopping = accept_json["state"]["shopping"].clone();
-        modified_shopping["defaultOrderAccountId"] = serde_json::json!(999);
-        let denied_shopping = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/api/rpc/save_shopping")
-                    .header("content-type", "application/json")
-                    .header("x-requested-with", "sillage")
-                    .header("origin", "https://sillage.daedalforge.fr")
-                    .header("cookie", &bob_cookie)
-                    .body(Body::from(
-                        serde_json::json!({ "shopping": modified_shopping }).to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(denied_shopping.status(), StatusCode::FORBIDDEN);
 
         // 6. Alice retire Bob -> Bob ne voit plus le compte d'Alice
         let r = app

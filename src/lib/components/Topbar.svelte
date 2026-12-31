@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight, Moon, Package, Plus, Search, Sun } from "@lucide/svelte";
+  import { ChevronLeft, ChevronRight, Moon, Plus, Search, Sun } from "@lucide/svelte";
   import { VIEW_META } from "../navigation";
   import { app, openModal, openPalette, setMonth, togglePalette, toggleTheme } from "../store.svelte";
   import { formatMonthLong, monthShift } from "../domain";
@@ -68,42 +68,33 @@
       </div>
     {/if}
 
-    {#if app.view !== "home"}
-      <button
-        class="btn btn--outline btn--palette"
-        type="button"
-        aria-label="Ouvrir la palette de commandes et la saisie rapide"
-        title="Palette de commandes & saisie rapide (Ctrl K)"
-        onclick={openPalette}
-      >
-        <Search size={15} strokeWidth={1.8} aria-hidden="true" />
-        <span class="palette-btn-label">Commande</span>
-        <kbd class="kbd-chip">Ctrl K</kbd>
-      </button>
+    <button
+      class="btn btn--outline btn--palette"
+      type="button"
+      aria-label="Ouvrir la palette de commandes et la saisie rapide"
+      title="Palette de commandes & saisie rapide (Ctrl K)"
+      onclick={openPalette}
+    >
+      <Search size={15} strokeWidth={1.8} aria-hidden="true" />
+      <span class="palette-btn-label">Commande</span>
+      <kbd class="kbd-chip">Ctrl K</kbd>
+    </button>
 
-      <button
-        class="icon-button topbar-theme-btn"
-        type="button"
-        aria-label={app.theme === "dark" ? "Passer en thème papier clair" : "Passer en thème Carnet de nuit"}
-        title={app.theme === "dark" ? "Thème Papier clair" : "Thème Carnet de nuit"}
-        onclick={toggleTheme}
-      >
-        {#if app.theme === "dark"}
-          <Sun size={17} strokeWidth={1.75} aria-hidden="true" />
-        {:else}
-          <Moon size={17} strokeWidth={1.75} aria-hidden="true" />
-        {/if}
-      </button>
-    {/if}
+    <button
+      class="icon-button topbar-theme-btn"
+      type="button"
+      aria-label={app.theme === "dark" ? "Passer en thème papier clair" : "Passer en thème Carnet de nuit"}
+      title={app.theme === "dark" ? "Thème Papier clair" : "Thème Carnet de nuit"}
+      onclick={toggleTheme}
+    >
+      {#if app.theme === "dark"}
+        <Sun size={17} strokeWidth={1.75} aria-hidden="true" />
+      {:else}
+        <Moon size={17} strokeWidth={1.75} aria-hidden="true" />
+      {/if}
+    </button>
 
-    {#if app.view === "shopping-stock"}
-      <button class="btn btn--outline" type="button" aria-haspopup="dialog" onclick={() => openModal({ type: "shopping-product" })}>
-        <Package size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter un produit</span>
-      </button>
-      <button class="btn btn--primary" type="button" aria-haspopup="dialog" onclick={() => openModal({ type: "shopping-lot" })}>
-        <Plus size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter un lot</span>
-      </button>
-    {:else if app.view !== "home" && app.view !== "shopping" && app.view !== "shopping-menus" && app.view !== "shopping-recipes" && app.view !== "shopping-order" && app.view !== "shopping-settings" && app.view !== "finance-settings" && app.view !== "settings"}
+    {#if app.view !== "finance-settings" && app.view !== "settings"}
       <button class="btn btn--primary" type="button" aria-haspopup="dialog" title="Ajouter une opération (N)" onclick={() => openModal({ type: "transaction" })}>
         <Plus size={16} strokeWidth={1.8} aria-hidden="true" /><span>Ajouter une opération</span>
       </button>

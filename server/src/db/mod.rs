@@ -2,7 +2,6 @@ mod demo;
 mod finance;
 mod migrations;
 mod schema;
-mod shopping;
 
 #[cfg(test)]
 mod tests;
@@ -22,7 +21,6 @@ pub use finance::{
     save_month_goals, save_recurrence, save_settings, save_transaction, set_default_account,
     set_recurrence_active, skip_recurrence,
 };
-pub use shopping::{query_shopping as query_shopping_state, save_shopping, save_shopping_order};
 
 use demo::{insert_default_categories, insert_demo};
 use finance::{
@@ -30,12 +28,10 @@ use finance::{
     query_month_goals, query_month_plans, query_recurrences, query_snapshots, query_transactions,
     reconcile_recurrence_occurrences,
 };
-pub(crate) use finance::{validate_date, validate_month};
 use migrations::{migrate_recurring_transactions, migrate_schema};
 use schema::{
     clear_all, create_schema, schema_version, set_schema_version, CURRENT_SCHEMA_VERSION,
 };
-use shopping::{ensure_shopping_state, query_shopping, write_shopping};
 
 pub(crate) const CASH_KINDS: [&str; 3] = ["checking", "savings", "cash"];
 pub(crate) const ACCOUNT_KINDS: [&str; 6] = [
@@ -144,7 +140,6 @@ pub(crate) fn delete_setting(conn: &Connection, key: &str) -> Result<()> {
 pub fn init_database(conn: &mut Connection) -> Result<()> {
     create_schema(conn)?;
     migrate_schema(conn)?;
-    crate::nutrition::seed_ciqual(conn)?;
     if !is_initialized(conn)? {
         let tx = conn.transaction()?;
         clear_all(&tx)?;
@@ -154,7 +149,6 @@ pub fn init_database(conn: &mut Connection) -> Result<()> {
     }
     migrate_recurring_transactions(conn)?;
     reconcile_recurrence_occurrences(conn)?;
-    ensure_shopping_state(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -163,7 +157,6 @@ pub fn init_database(conn: &mut Connection) -> Result<()> {
 pub fn init_user_database(conn: &mut Connection, profile_name: &str) -> Result<()> {
     create_schema(conn)?;
     migrate_schema(conn)?;
-    crate::nutrition::seed_ciqual(conn)?;
     if !is_initialized(conn)? {
         let clean_name = profile_name.trim();
         let effective_name = if clean_name.is_empty() {
@@ -176,13 +169,11 @@ pub fn init_user_database(conn: &mut Connection, profile_name: &str) -> Result<(
         insert_default_categories(&tx)?;
         set_setting(&tx, "demo_mode", "0")?;
         set_setting(&tx, "profile_name", effective_name)?;
-        write_shopping(&tx, &ShoppingState::default())?;
         set_setting(&tx, "initialized", "1")?;
         tx.commit()?;
     }
     migrate_recurring_transactions(conn)?;
     reconcile_recurrence_occurrences(conn)?;
-    ensure_shopping_state(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -199,13 +190,11 @@ pub fn reset_data(conn: &mut Connection, mode: &str) -> Result<()> {
         insert_default_categories(&tx)?;
         set_setting(&tx, "demo_mode", "0")?;
         set_setting(&tx, "profile_name", "Mon espace")?;
-        write_shopping(&tx, &ShoppingState::default())?;
     }
     set_setting(&tx, "initialized", "1")?;
     tx.commit()?;
     migrate_recurring_transactions(conn)?;
     reconcile_recurrence_occurrences(conn)?;
-    ensure_shopping_state(conn)?;
     refresh_current_snapshot(conn)?;
     Ok(())
 }
@@ -216,8 +205,6 @@ pub fn load_state(
     backup_label: &Path,
 ) -> Result<AppState> {
     let now = Local::now();
-    let shopping = query_shopping(conn)?;
-    let nutrition = crate::nutrition::query_referenced_entries(conn, &shopping)?;
     Ok(AppState {
         categories: query_categories(conn)?,
         accounts: query_accounts(conn)?,
@@ -229,8 +216,6 @@ pub fn load_state(
         credits: query_credits(conn)?,
         envelopes: query_envelopes(conn)?,
         snapshots: query_snapshots(conn)?,
-        shopping,
-        nutrition,
         settings: load_settings(conn)?,
         database_path: database_label.to_string_lossy().to_string(),
         backup_directory: backup_label.to_string_lossy().to_string(),

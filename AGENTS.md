@@ -1,6 +1,6 @@
 # Sillage — consignes pour les agents
 
-Application Web de finances personnelles et gestion des courses/menus/stocks (`sillage.daedalforge.fr`), hébergée sur Fly.io (`sillage-daedalforge`) avec :
+Application Web de finances personnelles (`sillage.daedalforge.fr`), hébergée sur Fly.io (`sillage-daedalforge`) avec :
 - Authentification centralisée Google SSO (`auth.daedalforge.fr`, cookie JWT Ed25519 `daedalforge_sso`) ;
 - Isolation physique **1 fichier SQLite par compte Google** (`/data/users/<id>.db`), chiffré au repos en **AES-256 (SQLCipher)** avec une clé dérivée par utilisateur (`HKDF-SHA256`) depuis `SILLAGE_MASTER_KEY`.
 

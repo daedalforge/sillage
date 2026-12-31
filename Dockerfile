@@ -15,7 +15,6 @@ FROM rust:1-bookworm AS server-build
 WORKDIR /app/server
 
 COPY server/Cargo.toml server/Cargo.lock ./
-COPY server/data ./data
 COPY server/src ./src
 RUN cargo build --release --locked --bin sillage-server
 

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
-    House,
     LogOut,
     Menu,
     Moon,
@@ -13,8 +12,8 @@
     Sun,
   } from "@lucide/svelte";
   import {
+    FINANCE_NAV_GROUPS,
     MOBILE_NAV_BREAKPOINT,
-    NAV_MODULES,
     VIEW_META,
   } from "../navigation";
   import { NAV_ICONS } from "../navIcons";
@@ -29,7 +28,6 @@
     toggleTheme,
   } from "../store.svelte";
   import { dueRecurrenceCount, initials } from "../domain";
-  import { emptyShoppingState, getPlanSummary } from "../shopping";
 
   onMount(() => {
     const mql = window.matchMedia(MOBILE_NAV_BREAKPOINT);
@@ -52,14 +50,8 @@
       : app.user?.email || "Espace chiffré"
   );
   const dueCount = $derived(app.data ? dueRecurrenceCount(app.data) : 0);
-  const shoppingCount = $derived.by(() => {
-    if (!app.data) return 0;
-    const shopping = app.data.shopping ?? emptyShoppingState();
-    return getPlanSummary(shopping, app.month || app.data.currentMonth).rows.length;
-  });
   const invitesCount = $derived(app.space?.incomingInvites.length ?? 0);
   const currentViewTitle = $derived(VIEW_META[app.view].title);
-
 </script>
 
 <aside class={["sidebar", app.sidebarCollapsed && "is-collapsed"]} aria-label="Navigation principale">
@@ -107,46 +99,25 @@
     </button>
   </div>
 
-  <button
-    class={["sidebar-home-btn", app.view === "home" && "is-active"]}
-    type="button"
-    aria-current={app.view === "home" ? "page" : undefined}
-    title="Tableau de bord global (Finances & Nutrition)"
-    onclick={() => navigate("home")}
-  >
-    <House size={16} strokeWidth={1.8} aria-hidden="true" />
-    <span class="sidebar-home-label">Tableau de bord</span>
-  </button>
-
-  <nav class="nav" aria-label="Modules">
-    {#each NAV_MODULES as module (module.id)}
-      <div class="nav-module">
-        <p class="nav-module-label">{module.label}</p>
-        {#each module.groups as group (group.label)}
-          <div class="nav-group">
-            {#if module.groups.length > 1}
-              <p class="nav-group-label">{group.label}</p>
+  <nav class="nav" aria-label="Sections">
+    {#each FINANCE_NAV_GROUPS as group (group.label)}
+      <div class="nav-group">
+        <p class="nav-group-label">{group.label}</p>
+        {#each group.items as item (item)}
+          {const Icon = $derived(NAV_ICONS[item])}
+          <button
+            class={["nav-item", app.view === item && "is-active"]}
+            type="button"
+            aria-current={app.view === item ? "page" : undefined}
+            title={VIEW_META[item].title}
+            onclick={() => navigate(item)}
+          >
+            <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
+            <span class="nav-item-label">{VIEW_META[item].title}</span>
+            {#if item === "recurrences" && dueCount > 0}
+              <span class="nav-count" aria-label={`${dueCount} échéances à enregistrer`}>{dueCount}</span>
             {/if}
-            {#each group.items as item (item)}
-              {const Icon = $derived(NAV_ICONS[item])}
-              <button
-                class={["nav-item", app.view === item && "is-active"]}
-                type="button"
-                aria-current={app.view === item ? "page" : undefined}
-                title={VIEW_META[item].title}
-                onclick={() => navigate(item)}
-              >
-                <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
-                <span class="nav-item-label">{VIEW_META[item].title}</span>
-                {#if item === "recurrences" && dueCount > 0}
-                  <span class="nav-count" aria-label={`${dueCount} échéances à enregistrer`}>{dueCount}</span>
-                {/if}
-                {#if item === "shopping" && shoppingCount > 0}
-                  <span class="nav-count nav-count--soft" aria-label={`${shoppingCount} articles à acheter`}>{shoppingCount}</span>
-                {/if}
-              </button>
-            {/each}
-          </div>
+          </button>
         {/each}
       </div>
     {/each}
