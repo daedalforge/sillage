@@ -1336,7 +1336,7 @@
     }
 
     .shop-menu-table {
-      min-width: 760px;
+      min-width: 860px;
       table-layout: fixed;
     }
 
@@ -1352,7 +1352,11 @@
 
     .shop-menu-table th:nth-child(n + 6),
     .shop-menu-table td:nth-child(n + 6) {
-      width: 56px;
+      width: 68px;
+    }
+
+    .shop-menu-nutrition-th {
+      vertical-align: bottom;
     }
 
     .shop-menu-nutrition-th abbr {
@@ -1360,10 +1364,38 @@
       cursor: help;
     }
 
+    .shop-menu-nutrition-goal {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0;
+      text-transform: none;
+      white-space: nowrap;
+    }
+
     .shop-menu-nutrition-cell {
       color: var(--muted);
       font-size: 10.5px;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .shop-menu-nutrition-val {
+      display: block;
+      color: var(--ink);
+      font-weight: 600;
+      line-height: 1.2;
+    }
+
+    .shop-menu-nutrition-target {
+      display: block;
+      margin-top: 1px;
+      color: var(--muted);
+      font-size: 9.5px;
+      font-weight: 400;
+      line-height: 1.2;
       white-space: nowrap;
     }
 
@@ -2498,8 +2530,9 @@
 
 .shop-menu-kcal-btn {
   display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
   padding: 3px 6px;
   color: inherit;
   font: inherit;
@@ -2508,6 +2541,12 @@
   border: 1px solid transparent;
   border-radius: 7px;
   cursor: pointer;
+}
+
+.shop-menu-kcal-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .shop-menu-kcal-btn:hover {

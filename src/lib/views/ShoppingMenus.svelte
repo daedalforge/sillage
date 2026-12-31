@@ -433,15 +433,33 @@
               <th scope="col" class="num">Coût</th>
               <th scope="col" class="num shop-menu-nutrition-th">
                 <abbr title="Énergie estimée par jour (kilocalories)">kcal</abbr>
+                {#if goals?.energyKcal && goals.energyKcal > 0}
+                  <span class="shop-menu-nutrition-goal">obj. {formatNumber(goals.energyKcal, 0)}</span>
+                {/if}
               </th>
               <th scope="col" class="num shop-menu-nutrition-th">
                 <abbr title="Protéines par jour (grammes)">Prot.</abbr>
+                {#if goals?.proteinG && goals.proteinG > 0}
+                  <span class="shop-menu-nutrition-goal">obj. {formatNumber(goals.proteinG, 0)} g</span>
+                {/if}
               </th>
               <th scope="col" class="num shop-menu-nutrition-th">
                 <abbr title="Glucides par jour (grammes)">Gluc.</abbr>
+                {#if goals?.carbohydrateG && goals.carbohydrateG > 0}
+                  <span class="shop-menu-nutrition-goal">obj. {formatNumber(goals.carbohydrateG, 0)} g</span>
+                {/if}
               </th>
               <th scope="col" class="num shop-menu-nutrition-th">
                 <abbr title="Lipides par jour (grammes)">Lip.</abbr>
+                {#if goals?.fatG && goals.fatG > 0}
+                  <span class="shop-menu-nutrition-goal">obj. {formatNumber(goals.fatG, 0)} g</span>
+                {/if}
+              </th>
+              <th scope="col" class="num shop-menu-nutrition-th">
+                <abbr title="Fibres par jour (grammes)">Fib.</abbr>
+                {#if goals?.fiberG && goals.fiberG > 0}
+                  <span class="shop-menu-nutrition-goal">obj. {formatNumber(goals.fiberG, 1)} g</span>
+                {/if}
               </th>
             </tr>
           </thead>
@@ -601,14 +619,19 @@
                         : "Voir le détail nutritionnel de la journée"}
                       onclick={() => (expandedDay = isExpanded ? null : day.index)}
                     >
-                      <span>
-                        {dayNutrition.approximate || dayNutrition.missing.length > 0 ? "≈ " : ""}
-                        {formatNumber(dayNutrition.total.energyKcal, 0)}
+                      <span class="shop-menu-kcal-main">
+                        <span class="shop-menu-nutrition-val">
+                          {dayNutrition.approximate || dayNutrition.missing.length > 0 ? "≈ " : ""}
+                          {formatNumber(dayNutrition.total.energyKcal, 0)}
+                        </span>
+                        {#if isExpanded}
+                          <ChevronUp size={12} strokeWidth={1.8} aria-hidden="true" />
+                        {:else}
+                          <ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />
+                        {/if}
                       </span>
-                      {#if isExpanded}
-                        <ChevronUp size={12} strokeWidth={1.8} aria-hidden="true" />
-                      {:else}
-                        <ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />
+                      {#if goals?.energyKcal && goals.energyKcal > 0}
+                        <span class="shop-menu-nutrition-target">/ {formatNumber(goals.energyKcal, 0)}</span>
                       {/if}
                     </button>
                   {:else}
@@ -616,19 +639,50 @@
                   {/if}
                 </td>
                 <td class="num shop-menu-nutrition-cell">
-                  {dayNutrition.total ? formatNumber(dayNutrition.total.proteinG, 0) : "—"}
+                  {#if dayNutrition.total}
+                    <span class="shop-menu-nutrition-val">{formatNumber(dayNutrition.total.proteinG, 0)}</span>
+                    {#if goals?.proteinG && goals.proteinG > 0}
+                      <span class="shop-menu-nutrition-target">/ {formatNumber(goals.proteinG, 0)}</span>
+                    {/if}
+                  {:else}
+                    <span class="shop-menu-nutrition-empty" title="Données nutritionnelles incomplètes">—</span>
+                  {/if}
                 </td>
                 <td class="num shop-menu-nutrition-cell">
-                  {dayNutrition.total ? formatNumber(dayNutrition.total.carbohydrateG, 0) : "—"}
+                  {#if dayNutrition.total}
+                    <span class="shop-menu-nutrition-val">{formatNumber(dayNutrition.total.carbohydrateG, 0)}</span>
+                    {#if goals?.carbohydrateG && goals.carbohydrateG > 0}
+                      <span class="shop-menu-nutrition-target">/ {formatNumber(goals.carbohydrateG, 0)}</span>
+                    {/if}
+                  {:else}
+                    <span class="shop-menu-nutrition-empty" title="Données nutritionnelles incomplètes">—</span>
+                  {/if}
                 </td>
                 <td class="num shop-menu-nutrition-cell">
-                  {dayNutrition.total ? formatNumber(dayNutrition.total.fatG, 0) : "—"}
+                  {#if dayNutrition.total}
+                    <span class="shop-menu-nutrition-val">{formatNumber(dayNutrition.total.fatG, 0)}</span>
+                    {#if goals?.fatG && goals.fatG > 0}
+                      <span class="shop-menu-nutrition-target">/ {formatNumber(goals.fatG, 0)}</span>
+                    {/if}
+                  {:else}
+                    <span class="shop-menu-nutrition-empty" title="Données nutritionnelles incomplètes">—</span>
+                  {/if}
+                </td>
+                <td class="num shop-menu-nutrition-cell">
+                  {#if dayNutrition.fullTotal}
+                    <span class="shop-menu-nutrition-val">{formatNumber(dayNutrition.fullTotal.fiberG, 1)}</span>
+                    {#if goals?.fiberG && goals.fiberG > 0}
+                      <span class="shop-menu-nutrition-target">/ {formatNumber(goals.fiberG, 1)}</span>
+                    {/if}
+                  {:else}
+                    <span class="shop-menu-nutrition-empty" title="Données nutritionnelles incomplètes">—</span>
+                  {/if}
                 </td>
               </tr>
 
               {#if isExpanded && dayNutrition?.fullTotal}
                 <tr class="shop-day-nutrition-row">
-                  <td colspan={meals.length + 6}>
+                  <td colspan={meals.length + 7}>
                     <div class="shop-day-nutrition-drawer">
                       <div class="shop-day-nutrition-head">
                         <strong>Détail nutritionnel — {day.label} {day.shortDate}</strong>
@@ -708,8 +762,8 @@
       </div>
       <p class="form-help shop-menu-nutrition-note">
         Nutrition estimée par jour selon les portions planifiées (ou réellement consommées) :
-        énergie en kcal, protéines, glucides et lipides en grammes. « ≈ » indique une estimation
-        partielle.
+        énergie en kcal, protéines, glucides, lipides et fibres en grammes. « ≈ » indique une
+        estimation partielle.
       </p>
     </section>
 
