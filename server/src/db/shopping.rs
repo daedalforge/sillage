@@ -504,6 +504,43 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if !recipe.servings.is_finite() || recipe.servings < 1.0 {
             bail!("Une recette doit prévoir au moins une portion.");
         }
+        if recipe.version < 1 {
+            bail!("La version d’une recette doit être supérieure ou égale à 1.");
+        }
+        let mut archived_versions = HashSet::new();
+        for archived in &recipe.versions {
+            if archived.version < 1
+                || archived.version >= recipe.version
+                || !archived_versions.insert(archived.version)
+            {
+                bail!("Une version archivée de recette est invalide ou en double.");
+            }
+            if archived.name.trim().is_empty() {
+                bail!("Le nom d’une version archivée de recette est obligatoire.");
+            }
+            if !matches!(archived.kind.as_str(), "plat" | "dessert") {
+                bail!("Type inconnu dans une version archivée de recette.");
+            }
+            if !archived.servings.is_finite() || archived.servings < 1.0 {
+                bail!("Une version archivée de recette doit prévoir au moins une portion.");
+            }
+            if archived.ingredients.is_empty() {
+                bail!("Une version archivée de recette doit contenir au moins un ingrédient.");
+            }
+            for ingredient in &archived.ingredients {
+                if !ingredient.quantity.is_finite() || ingredient.quantity <= 0.0 {
+                    bail!("La quantité d’un ingrédient archivé doit être positive.");
+                }
+                if ingredient.unit.trim().is_empty() {
+                    bail!("L’unité d’un ingrédient archivé est obligatoire.");
+                }
+                validate_cooking_fields(
+                    ingredient.cooking_method.as_deref(),
+                    ingredient.weight_basis.as_deref(),
+                    ingredient.yield_factor,
+                )?;
+            }
+        }
         if recipe.ingredients.is_empty() {
             bail!("Une recette doit contenir au moins un ingrédient.");
         }
@@ -641,7 +678,28 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
                     if !portions.is_finite() || portions <= 0.0 {
                         bail!("Le nombre de portions d’un repas validé doit être positif.");
                     }
-                    if let Some(servings) = recipe_servings.get(&slot.recipe_id) {
+                    if let Some(cost) = slot.frozen_cost_per_portion {
+                        validate_finite_non_negative(cost, "Le coût figé par portion")?;
+                    }
+                    let resolved_servings = if let Some(recipe) = recipe_by_id.get(&slot.recipe_id)
+                    {
+                        if let Some(ver) = slot.recipe_version {
+                            if ver == recipe.version {
+                                Some(recipe.servings)
+                            } else if let Some(archived) =
+                                recipe.versions.iter().find(|item| item.version == ver)
+                            {
+                                Some(archived.servings)
+                            } else {
+                                bail!("Un menu référence une version de recette inconnue.");
+                            }
+                        } else {
+                            Some(recipe.servings)
+                        }
+                    } else {
+                        recipe_servings.get(&slot.recipe_id).copied()
+                    };
+                    if let Some(servings) = resolved_servings {
                         if portions > servings + 1e-9 {
                             bail!("Un repas ne peut pas dépasser les portions de sa recette.");
                         }
@@ -650,6 +708,9 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
                 _ => {
                     if slot.consumed_at.is_some() || slot.portions.is_some() {
                         bail!("Un repas non validé ne doit pas porter de consommation.");
+                    }
+                    if slot.recipe_version.is_some() || slot.frozen_cost_per_portion.is_some() {
+                        bail!("Un repas non validé ne doit pas figer de version ni de prix.");
                     }
                 }
             }
@@ -729,10 +790,44 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
                         bail!("Un repas validé doit porter une date de consommation.");
                     };
                     validate_date(consumed_at)?;
+                    if let Some(cost) = slot.frozen_cost_per_portion {
+                        validate_finite_non_negative(cost, "Le coût figé par portion")?;
+                    }
+                    for item in &slot.items {
+                        if let Some(cost) = item.frozen_cost_per_portion {
+                            validate_finite_non_negative(cost, "Le coût figé par portion")?;
+                        }
+                        if let Some(cost) = item.frozen_cost {
+                            validate_finite_non_negative(cost, "Le coût figé d’un élément")?;
+                        }
+                        if item.kind == "recipe" {
+                            if let (Some(recipe_id), Some(ver)) =
+                                (item.recipe_id, item.recipe_version)
+                            {
+                                if let Some(recipe) = recipe_by_id.get(&recipe_id) {
+                                    let exists = ver == recipe.version
+                                        || recipe.versions.iter().any(|old| old.version == ver);
+                                    if !exists {
+                                        bail!("Un menu référence une version de recette inconnue.");
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 _ => {
                     if slot.consumed_at.is_some() {
                         bail!("Un repas non validé ne doit pas porter de consommation.");
+                    }
+                    if slot.recipe_version.is_some() || slot.frozen_cost_per_portion.is_some() {
+                        bail!("Un repas non validé ne doit pas figer de version ni de prix.");
+                    }
+                    if slot.items.iter().any(|item| {
+                        item.recipe_version.is_some()
+                            || item.frozen_cost_per_portion.is_some()
+                            || item.frozen_cost.is_some()
+                    }) {
+                        bail!("Un repas non validé ne doit pas figer de version ni de prix.");
                     }
                 }
             }
@@ -818,6 +913,9 @@ pub(crate) fn validate_shopping(shopping: &ShoppingState) -> Result<()> {
         if order.id <= 0 || !order_ids.insert(order.id) {
             bail!("Un identifiant de bon de commande est invalide ou en double.");
         }
+        if !matches!(order.kind.as_str(), "purchase" | "return") {
+            bail!("Type de bon de commande inconnu.");
+        }
         validate_date(&order.start_date)?;
         validate_date(&order.created_at)?;
         if let Some(validated_at) = &order.validated_at {
@@ -895,7 +993,14 @@ fn validate_stock_events(
         }
         if !matches!(
             event.kind.as_str(),
-            "purchase" | "menu" | "consumption" | "waste" | "inventory" | "zero" | "reversal"
+            "purchase"
+                | "return"
+                | "menu"
+                | "consumption"
+                | "waste"
+                | "inventory"
+                | "zero"
+                | "reversal"
         ) {
             bail!("Type d’événement de stock inconnu.");
         }

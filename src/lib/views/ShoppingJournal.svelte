@@ -51,7 +51,9 @@
 
   function canUndo(event: StockEvent): boolean {
     if (event.reversed || event.kind === "reversal" || event.kind === "menu") return false;
-    if (event.kind === "purchase" && event.orderId !== null) return false;
+    if ((event.kind === "purchase" || event.kind === "return") && event.orderId !== null) {
+      return false;
+    }
     return true;
   }
 
@@ -78,6 +80,9 @@
     }
     if (event.kind === "purchase" && event.orderId !== null) {
       return `${event.label} · bon de commande #${event.orderId}`;
+    }
+    if (event.kind === "return" && event.orderId !== null) {
+      return `${event.label} · bon de retour #${event.orderId}`;
     }
     return event.label;
   }

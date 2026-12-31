@@ -5,6 +5,7 @@ import {
   plannedMenuDemand,
   pluralizeUnitName,
   receivePurchaseOrder,
+  returnPurchaseOrder,
   stockOf,
   storePrices,
   weekRangeLabel,
@@ -13,6 +14,7 @@ import {
 } from "./shopping";
 import type {
   ShoppingOrder,
+  ShoppingOrderKind,
   ShoppingOrderDiscount,
   ShoppingOrderDiscountOverride,
   ShoppingOrderOverride,
@@ -384,6 +386,18 @@ export function getOrderSummary(
   return summarizeOrder(order.startDate, endDate, rows, discounts);
 }
 
+export function orderKind(
+  order: Pick<ShoppingOrder, "kind"> | null | undefined
+): ShoppingOrderKind {
+  return order?.kind === "return" ? "return" : "purchase";
+}
+
+export function isReturnOrder(
+  order: Pick<ShoppingOrder, "kind"> | null | undefined
+): boolean {
+  return orderKind(order) === "return";
+}
+
 /**
  * Enregistre la proposition calculée pour la période comme un vrai bon de
  * commande, puis libère les adaptations de la proposition.
@@ -398,6 +412,7 @@ export function createOrderFromWeek(
   const id = state.orders.reduce((max, order) => Math.max(max, order.id), 0) + 1;
   const order: ShoppingOrder = {
     id,
+    kind: "purchase",
     startDate,
     createdAt: today,
     validatedAt: null,
@@ -420,6 +435,31 @@ export function createOrderFromWeek(
   };
   state.orders.push(order);
   clearOrderOverrides(state, startDate);
+  return order;
+}
+
+/**
+ * Crée un bon de retour vierge permettant de ramener des lots en magasin,
+ * de décrémenter le stock et de créditer un remboursement sur le compte.
+ */
+export function createReturnOrder(
+  state: ShoppingState,
+  startDate: string,
+  today: string
+): ShoppingOrder {
+  if (!state.orders) state.orders = [];
+  const id = state.orders.reduce((max, order) => Math.max(max, order.id), 0) + 1;
+  const order: ShoppingOrder = {
+    id,
+    kind: "return",
+    startDate,
+    createdAt: today,
+    validatedAt: null,
+    accountId: state.defaultOrderAccountId ?? null,
+    lines: [],
+    discounts: [],
+  };
+  state.orders.push(order);
   return order;
 }
 
@@ -504,6 +544,129 @@ export function removeOrderLine(
   const order = getOrder(state, orderId);
   if (!order) return;
   order.lines = order.lines.filter((line) => line.productId !== productId);
+}
+
+/**
+ * Recalculer le besoin automatique et mettre à jour les lignes d'un brouillon.
+ * Retourne le nombre de lignes ajoutées, mises à jour et retirées.
+ */
+export function refreshDraftOrder(
+  state: ShoppingState,
+  orderId: number
+): { added: number; updated: number; removed: number } {
+  const order = getOrder(state, orderId);
+  if (!order || order.validatedAt !== null) {
+    return { added: 0, updated: 0, removed: 0 };
+  }
+  if (isReturnOrder(order)) {
+    return { added: 0, updated: 0, removed: 0 };
+  }
+
+  // Compute auto-need without overrides/discounts for this period
+  const cleanState: ShoppingState = {
+    ...state,
+    orderOverrides: [],
+    orderDiscounts: [],
+  };
+  const fresh = getWeeklyOrder(cleanState, order.startDate);
+
+  // Collect manually added product IDs to preserve them
+  const manualProductIds = new Set<number>();
+  const manualLines: ShoppingOrderLine[] = [];
+  for (const line of order.lines ?? []) {
+    if (line.added) {
+      manualProductIds.add(line.productId);
+      manualLines.push(line);
+    }
+  }
+
+  // Build a map of existing non-manual lines by productId
+  const existingLines = new Map<number, ShoppingOrderLine>();
+  const toRemove: ShoppingOrderLine[] = [];
+  for (const line of order.lines ?? []) {
+    if (!line.added) {
+      existingLines.set(line.productId, line);
+    }
+  }
+
+  let added = 0;
+  let updated = 0;
+  let removed = 0;
+
+  // Process fresh auto rows
+  for (const row of fresh.rows) {
+    const productId = row.product.id;
+    if (manualProductIds.has(productId)) continue;
+    const existing = existingLines.get(productId);
+    if (existing) {
+      // Check if anything changed
+      const changed =
+        existing.quantity !== row.quantity ||
+        existing.store !== row.store ||
+        existing.unitPrice !== row.unitPrice ||
+        existing.brand !== row.brand ||
+        existing.unit !== row.unit ||
+        existing.unitPlural !== row.unitPlural ||
+        existing.netQuantity !== row.netQuantity ||
+        existing.netUnit !== row.netUnit;
+      if (changed) {
+        existing.quantity = row.quantity;
+        existing.store = row.store;
+        existing.unitPrice = row.unitPrice;
+        existing.brand = row.brand;
+        existing.unit = row.unit;
+        existing.unitPlural = row.unitPlural;
+        existing.netQuantity = row.netQuantity;
+        existing.netUnit = row.netUnit;
+        updated++;
+      }
+      existingLines.delete(productId);
+    } else {
+      // New product in auto calculation
+      const newLine: ShoppingOrderLine = {
+        productId: row.product.id,
+        store: row.store,
+        brand: row.brand,
+        unit: row.unit,
+        unitPlural: row.unitPlural,
+        netQuantity: row.netQuantity,
+        netUnit: row.netUnit,
+        quantity: row.quantity,
+        unitPrice: row.unitPrice,
+        added: false,
+      };
+      order.lines.push(newLine);
+      added++;
+    }
+  }
+
+  // Remove lines no longer in auto calculation (but not manually added)
+  for (const [productId, line] of existingLines) {
+    if (!manualProductIds.has(productId)) {
+      toRemove.push(line);
+      removed++;
+    }
+  }
+  for (const line of toRemove) {
+    const idx = order.lines.indexOf(line);
+    if (idx >= 0) order.lines.splice(idx, 1);
+  }
+
+  // Sort: auto lines first (in fresh order), then manual lines (in original order)
+  const autoIds = fresh.rows.map((row) => row.product.id);
+  const manualIds = manualLines.map((l) => l.productId);
+  const lineOrder = new Map<number, number>();
+  let idx = 0;
+  for (const id of autoIds) lineOrder.set(id, idx++);
+  for (const id of manualIds) lineOrder.set(id, idx++);
+
+  order.lines.sort((a, b) => {
+    const aIdx = lineOrder.get(a.productId) ?? 999999;
+    const bIdx = lineOrder.get(b.productId) ?? 999999;
+    return aIdx - bIdx;
+  });
+
+  return { added, updated, removed };
 }
 
 export function setOrderStartDate(
@@ -616,45 +779,53 @@ export function receiveOrder(
   if (!order) {
     return {
       ok: false,
-      error: "Le bon de commande est introuvable.",
+      error: "Le bon est introuvable.",
       purchased: 0,
       skipped: 0,
       events: [],
     };
   }
+  const returning = isReturnOrder(order);
   if (order.validatedAt !== null && order.validatedAt !== undefined) {
     return {
       ok: false,
-      error: "Ce bon de commande est déjà validé.",
+      error: returning
+        ? "Ce bon de retour est déjà validé."
+        : "Ce bon de commande est déjà validé.",
       purchased: 0,
       skipped: 0,
       events: [],
     };
   }
-  const result = receivePurchaseOrder(
-    state,
-    (order.lines ?? []).map((line) => ({
-      productId: line.productId,
-      store: line.store,
-      brand: line.brand,
-      unit: line.unit,
-      unitPlural: line.unitPlural,
-      netQuantity: line.netQuantity,
-      netUnit: line.netUnit,
-      quantity: line.quantity,
-      unitPrice: line.unitPrice,
-    })),
-    {
-      date,
-      label: `Achat du ${weekRangeLabel(order.startDate)}`,
-      orderId: order.id,
-    }
-  );
+  const rows = (order.lines ?? []).map((line) => ({
+    productId: line.productId,
+    store: line.store,
+    brand: line.brand,
+    unit: line.unit,
+    unitPlural: line.unitPlural,
+    netQuantity: line.netQuantity,
+    netUnit: line.netUnit,
+    quantity: line.quantity,
+    unitPrice: line.unitPrice,
+  }));
+  const result = returning
+    ? returnPurchaseOrder(state, rows, {
+        date,
+        label: `Retour du ${weekRangeLabel(order.startDate)}`,
+        orderId: order.id,
+      })
+    : receivePurchaseOrder(state, rows, {
+        date,
+        label: `Achat du ${weekRangeLabel(order.startDate)}`,
+        orderId: order.id,
+      });
   if (result.ok && result.purchased === 0) {
     return {
       ...result,
       ok: false,
-      error: "Aucune ligne chiffrée à réceptionner.",
+      error: returning
+        ? "Aucune ligne chiffrée à retourner."
+        : "Aucune ligne chiffrée à réceptionner.",
     };
   }
   if (result.ok) order.validatedAt = date;
@@ -686,6 +857,35 @@ export function orderExpenseTransactions(
       toEnvelopeId: null,
       creditId: null,
       note: `Bon de commande #${options.orderId} du ${options.rangeLabel}`,
+      recurring: false,
+    }));
+}
+
+/** Un remboursement par enseigne crédité sur le compte choisi. */
+export function orderRefundTransactions(
+  summary: WeeklyOrderSummary,
+  options: {
+    orderId: number;
+    accountId: number;
+    categoryId: number;
+    date: string;
+    rangeLabel: string;
+  }
+): TransactionInput[] {
+  return summary.groups
+    .filter((group) => group.store !== UNASSIGNED_STORE && group.total > 0)
+    .map((group) => ({
+      id: null,
+      date: options.date,
+      label: `Remboursement — ${group.store} (retour #${options.orderId})`,
+      amount: group.total,
+      kind: "income" as const,
+      categoryId: options.categoryId,
+      accountId: options.accountId,
+      toAccountId: null,
+      toEnvelopeId: null,
+      creditId: null,
+      note: `Bon de retour #${options.orderId} du ${options.rangeLabel}`,
       recurring: false,
     }));
 }

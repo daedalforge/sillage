@@ -24,12 +24,15 @@ export type MenuMeal = "breakfast" | "lunch" | "snack" | "dinner";
 export type MenuSlotStatus = "planned" | "done" | "skipped";
 export type StockEventKind =
   | "purchase"
+  | "return"
   | "menu"
   | "consumption"
   | "waste"
   | "inventory"
   | "zero"
   | "reversal";
+
+export type ShoppingOrderKind = "purchase" | "return";
 
 export type ViewId =
   | "home"
@@ -273,8 +276,9 @@ export interface RecipeIngredient {
   nutritionId?: number | null;
 }
 
-export interface Recipe {
-  id: number;
+export interface RecipeVersion {
+  version: number;
+  createdAt: string;
   name: string;
   kind: RecipeKind;
   servings: number;
@@ -282,10 +286,29 @@ export interface Recipe {
   ingredients: RecipeIngredient[];
 }
 
+export interface Recipe {
+  id: number;
+  name: string;
+  kind: RecipeKind;
+  servings: number;
+  description: string;
+  ingredients: RecipeIngredient[];
+  /** Version courante (commence à 1, incrémentée à chaque modification). */
+  version?: number;
+  /** Historique append-only des versions antérieures (lecture seule). */
+  versions?: RecipeVersion[];
+}
+
 export interface MenuSlotItem {
   id: number;
   kind: "recipe" | "product";
   recipeId?: number | null;
+  /** Version figée de la recette lorsque le menu est validé (`done`). */
+  recipeVersion?: number | null;
+  /** Coût par portion figé à la validation du menu (`done`). */
+  frozenCostPerPortion?: number | null;
+  /** Coût total figé pour un produit direct à la validation du menu (`done`). */
+  frozenCost?: number | null;
   plannedPortions?: number | null;
   consumedPortions?: number | null;
   productId?: number | null;
@@ -310,6 +333,10 @@ export interface MenuSlot {
   meal: MenuMeal;
   personId?: string;
   recipeId?: number | null;
+  /** Version figée de la recette lorsque le menu mono-recette est validé (`done`). */
+  recipeVersion?: number | null;
+  /** Coût par portion figé à la validation d’un menu mono-recette (`done`). */
+  frozenCostPerPortion?: number | null;
   plannedPortions?: number | null;
   items?: MenuSlotItem[];
   status: MenuSlotStatus;
@@ -397,10 +424,11 @@ export interface ShoppingOrderDiscountOverride extends ShoppingOrderDiscount {
 
 export interface ShoppingOrder {
   id: number;
+  kind?: ShoppingOrderKind;
   startDate: string;
   createdAt: string;
   validatedAt: string | null;
-  /** Compte débité à la validation du bon. */
+  /** Compte débité (ou crédité pour un retour) à la validation du bon. */
   accountId: number | null;
   lines: ShoppingOrderLine[];
   discounts: ShoppingOrderDiscount[];

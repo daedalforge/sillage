@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Plus, Trash } from "@lucide/svelte";
+  import { Plus, Trash, Undo2 } from "@lucide/svelte";
   import { formatDateShort, plural } from "../domain";
   import { weekRangeLabel } from "../shopping";
+  import { isReturnOrder } from "../shoppingOrder";
   import type { ShoppingOrder } from "../types";
 
   let {
@@ -11,6 +12,7 @@
     previewItemCount,
     busy,
     onCreateOrder,
+    onCreateReturnOrder,
     onSelectPreview,
     onSelectOrder,
     onRemoveOrder,
@@ -21,6 +23,7 @@
     previewItemCount: number;
     busy: boolean;
     onCreateOrder: () => void;
+    onCreateReturnOrder: () => void;
     onSelectPreview: () => void;
     onSelectOrder: (id: number) => void;
     onRemoveOrder: (entry: ShoppingOrder) => void;
@@ -37,16 +40,28 @@
         {orders.length > 1 ? "créés" : "créé"}
       </p>
     </div>
-    <button
-      class="btn btn--primary btn--sm"
-      type="button"
-      disabled={busy}
-      aria-label={`Créer un bon de commande depuis la proposition du ${weekRangeLabel(previewStart)}`}
-      title={`Créer un bon de commande depuis la proposition du ${weekRangeLabel(previewStart)}`}
-      onclick={onCreateOrder}
-    >
-      <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Créer
-    </button>
+    <div class="shop-order-sidebar-actions">
+      <button
+        class="btn btn--primary btn--sm"
+        type="button"
+        disabled={busy}
+        aria-label={`Créer un bon de commande depuis la proposition du ${weekRangeLabel(previewStart)}`}
+        title={`Créer un bon de commande depuis la proposition du ${weekRangeLabel(previewStart)}`}
+        onclick={onCreateOrder}
+      >
+        <Plus size={14} strokeWidth={1.8} aria-hidden="true" />Créer
+      </button>
+      <button
+        class="btn btn--soft btn--sm"
+        type="button"
+        disabled={busy}
+        aria-label="Créer un bon de retour pour ramener des articles et enregistrer un remboursement"
+        title="Créer un bon de retour (sortie de stock + remboursement)"
+        onclick={onCreateReturnOrder}
+      >
+        <Undo2 size={14} strokeWidth={1.8} aria-hidden="true" />Retour
+      </button>
+    </div>
   </div>
 
   <nav class="shop-order-list" aria-label="Liste des bons de commande">
@@ -66,6 +81,7 @@
       </button>
     </div>
     {#each orders as entry (entry.id)}
+      {const returning = $derived(isReturnOrder(entry))}
       <div class="shop-order-list-row">
         <button
           class={["shop-order-list-item", selectedOrderId === entry.id && "is-active"]}
@@ -74,9 +90,11 @@
           onclick={() => onSelectOrder(entry.id)}
         >
           <span class="shop-order-list-top">
-            <strong>Bon #{entry.id}</strong>
+            <strong>{returning ? `Retour #${entry.id}` : `Bon #${entry.id}`}</strong>
             {#if entry.validatedAt}
               <span class="status status--good">Validé</span>
+            {:else if returning}
+              <span class="status status--return">Retour</span>
             {:else}
               <span class="status">Brouillon</span>
             {/if}
@@ -93,7 +111,7 @@
             class="icon-button icon-button--tiny shop-order-list-delete"
             type="button"
             disabled={busy}
-            aria-label={`Supprimer le bon de commande #${entry.id}`}
+            aria-label={`Supprimer le ${returning ? "bon de retour" : "bon de commande"} #${entry.id}`}
             title="Supprimer le brouillon"
             onclick={() => onRemoveOrder(entry)}
           >

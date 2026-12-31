@@ -318,6 +318,25 @@ pub struct RecipeIngredient {
     pub nutrition_id: Option<i64>,
 }
 
+fn default_recipe_version() -> i64 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeVersion {
+    pub version: i64,
+    #[serde(default)]
+    pub created_at: String,
+    pub name: String,
+    pub kind: String,
+    pub servings: f64,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub ingredients: Vec<RecipeIngredient>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recipe {
@@ -329,6 +348,10 @@ pub struct Recipe {
     pub description: String,
     #[serde(default)]
     pub ingredients: Vec<RecipeIngredient>,
+    #[serde(default = "default_recipe_version")]
+    pub version: i64,
+    #[serde(default)]
+    pub versions: Vec<RecipeVersion>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -338,6 +361,12 @@ pub struct MenuSlotItem {
     pub kind: String,
     #[serde(default)]
     pub recipe_id: Option<i64>,
+    #[serde(default)]
+    pub recipe_version: Option<i64>,
+    #[serde(default)]
+    pub frozen_cost_per_portion: Option<f64>,
+    #[serde(default)]
+    pub frozen_cost: Option<f64>,
     #[serde(default)]
     pub planned_portions: Option<f64>,
     #[serde(default)]
@@ -403,6 +432,10 @@ pub struct MenuSlot {
     #[serde(default)]
     pub recipe_id: i64,
     #[serde(default)]
+    pub recipe_version: Option<i64>,
+    #[serde(default)]
+    pub frozen_cost_per_portion: Option<f64>,
+    #[serde(default)]
     pub planned_portions: Option<f64>,
     #[serde(default)]
     pub items: Vec<MenuSlotItem>,
@@ -422,6 +455,8 @@ impl Default for MenuSlot {
             meal: String::new(),
             person_id: DEFAULT_MENU_PERSON_ID.to_string(),
             recipe_id: 0,
+            recipe_version: None,
+            frozen_cost_per_portion: None,
             planned_portions: None,
             items: Vec::new(),
             status: default_menu_status(),
@@ -565,15 +600,21 @@ pub struct ShoppingOrderDiscountOverride {
     pub amount: f64,
 }
 
+fn default_order_kind() -> String {
+    "purchase".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShoppingOrder {
     pub id: i64,
+    #[serde(default = "default_order_kind")]
+    pub kind: String,
     pub start_date: String,
     pub created_at: String,
     #[serde(default)]
     pub validated_at: Option<String>,
-    /// Compte débité à la validation du bon.
+    /// Compte débité (ou crédité pour un retour) à la validation du bon.
     #[serde(default)]
     pub account_id: Option<i64>,
     #[serde(default)]

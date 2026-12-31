@@ -570,12 +570,111 @@ export function removeRecipeFromMenus(state: ShoppingState, recipeId: number): v
   state.menuSlots = next;
 }
 
+export function recipeVersionNumber(recipe: Pick<Recipe, "version">): number {
+  return typeof recipe.version === "number" && Number.isInteger(recipe.version) && recipe.version >= 1
+    ? recipe.version
+    : 1;
+}
+
+/** Retourne la version demandée d’une recette (ou la version courante si absente). */
+export function resolveRecipeVersion(recipe: Recipe, version?: number | null): Recipe {
+  const currentVersion = recipeVersionNumber(recipe);
+  if (version == null || version === currentVersion) {
+    return recipe;
+  }
+  const archived = recipe.versions?.find((item) => item.version === version);
+  if (!archived) {
+    return recipe;
+  }
+  return {
+    id: recipe.id,
+    name: archived.name,
+    kind: archived.kind,
+    servings: archived.servings,
+    description: archived.description,
+    ingredients: archived.ingredients.map((ing) => ({ ...ing })),
+    version: archived.version,
+    versions: recipe.versions,
+  };
+}
+
+function normalizedIngredientKey(ingredient: Recipe["ingredients"][number]): string {
+  return JSON.stringify([
+    ingredient.productId,
+    Number(ingredient.quantity),
+    ingredient.unit.trim().toLowerCase(),
+    ingredient.cookingMethod ?? null,
+    ingredient.weightBasis ?? null,
+    ingredient.yieldFactor ?? null,
+    ingredient.nutritionId ?? null,
+  ]);
+}
+
+function recipeContentEquals(
+  left: Pick<Recipe, "name" | "kind" | "servings" | "description" | "ingredients">,
+  right: Pick<Recipe, "name" | "kind" | "servings" | "description" | "ingredients">
+): boolean {
+  if (
+    left.name.trim() !== right.name.trim() ||
+    left.kind !== right.kind ||
+    Math.abs(left.servings - right.servings) > 1e-9 ||
+    left.description.trim() !== right.description.trim() ||
+    left.ingredients.length !== right.ingredients.length
+  ) {
+    return false;
+  }
+  const leftKeys = left.ingredients.map(normalizedIngredientKey).sort();
+  const rightKeys = right.ingredients.map(normalizedIngredientKey).sort();
+  return leftKeys.every((key, index) => key === rightKeys[index]);
+}
+
+/**
+ * Met à jour une recette en mode versionning append-only :
+ * l’état précédent est archivé dans `versions` et `version` est incrémentée.
+ * Retourne `true` si une nouvelle version a été créée.
+ */
+export function commitRecipeUpdate(
+  target: Recipe,
+  values: Pick<Recipe, "name" | "kind" | "servings" | "description" | "ingredients">,
+  createdAt: string = new Date().toISOString()
+): boolean {
+  if (recipeContentEquals(target, values)) {
+    return false;
+  }
+  const currentVersion = recipeVersionNumber(target);
+  const history = Array.isArray(target.versions) ? [...target.versions] : [];
+  if (!history.some((item) => item.version === currentVersion)) {
+    history.push({
+      version: currentVersion,
+      createdAt,
+      name: target.name,
+      kind: target.kind,
+      servings: target.servings,
+      description: target.description,
+      ingredients: target.ingredients.map((ing) => ({ ...ing })),
+    });
+  }
+  target.versions = history;
+  target.version = currentVersion + 1;
+  target.name = values.name;
+  target.kind = values.kind;
+  target.servings = values.servings;
+  target.description = values.description;
+  target.ingredients = values.ingredients.map((ing) => ({ ...ing }));
+  return true;
+}
+
 export function slotLabel(state: ShoppingState, slot: MenuSlot): string {
   const names: string[] = [];
   for (const item of slotItems(state, slot)) {
     if (item.kind === "recipe" && item.recipeId) {
-      const recipe = recipeById(state, item.recipeId);
-      if (recipe) names.push(recipe.name);
+      const base = recipeById(state, item.recipeId);
+      if (!base) continue;
+      const recipe =
+        slot.status === "done"
+          ? resolveRecipeVersion(base, item.recipeVersion ?? slot.recipeVersion)
+          : base;
+      names.push(recipe.name);
     } else if (item.kind === "product" && item.productId) {
       const product = productById(state, item.productId);
       if (product) names.push(product.name);
@@ -588,14 +687,38 @@ export function slotCost(state: ShoppingState, slot: MenuSlot): number {
   let total = 0;
   for (const item of slotItems(state, slot)) {
     if (item.kind === "recipe" && item.recipeId) {
-      const recipe = recipeById(state, item.recipeId);
-      if (!recipe || recipe.servings <= 0) continue;
+      const base = recipeById(state, item.recipeId);
+      if (!base) continue;
+      const recipe =
+        slot.status === "done"
+          ? resolveRecipeVersion(base, item.recipeVersion ?? slot.recipeVersion)
+          : base;
+      if (recipe.servings <= 0) continue;
       const portions =
         slot.status === "done"
           ? item.consumedPortions ?? slot.portions ?? item.plannedPortions ?? recipe.servings
           : item.plannedPortions ?? recipe.servings;
-      total += recipeCostPerPortion(state, recipe) * portions;
+      const frozenPerPortion =
+        slot.status === "done"
+          ? item.frozenCostPerPortion ?? slot.frozenCostPerPortion
+          : null;
+      const perPortion =
+        typeof frozenPerPortion === "number" &&
+        Number.isFinite(frozenPerPortion) &&
+        frozenPerPortion >= 0
+          ? frozenPerPortion
+          : recipeCostPerPortion(state, recipe);
+      total += perPortion * portions;
     } else if (item.kind === "product" && item.productId && item.quantity && item.unit) {
+      if (
+        slot.status === "done" &&
+        typeof item.frozenCost === "number" &&
+        Number.isFinite(item.frozenCost) &&
+        item.frozenCost >= 0
+      ) {
+        total += item.frozenCost;
+        continue;
+      }
       const best = recommendation(state, item.productId);
       if (!best) continue;
       const qtyInBase = quantityInProductBase(
@@ -711,6 +834,8 @@ export function stockEventKindLabel(kind: StockEventKind): string {
   switch (kind) {
     case "purchase":
       return "Achat";
+    case "return":
+      return "Retour";
     case "menu":
       return "Menu";
     case "consumption":
@@ -1555,13 +1680,45 @@ export function validateMenuSlot(
           item.plannedPortions ??
           recipe?.servings ??
           1;
-      } else if (item.kind === "product" && options.itemPortions?.[item.id] !== undefined) {
-        item.quantity = options.itemPortions[item.id];
+        if (recipe) {
+          item.recipeVersion = recipeVersionNumber(recipe);
+          item.frozenCostPerPortion = recipeCostPerPortion(state, recipe);
+        }
+        item.frozenCost = null;
+      } else if (item.kind === "product") {
+        if (options.itemPortions?.[item.id] !== undefined) {
+          item.quantity = options.itemPortions[item.id];
+        }
+        item.recipeVersion = null;
+        item.frozenCostPerPortion = null;
+        if (item.productId && item.quantity && item.unit) {
+          const best = recommendation(state, item.productId);
+          if (best) {
+            const qtyInBase = quantityInProductBase(
+              state,
+              item.productId,
+              item.quantity,
+              item.unit,
+              {
+                weightBasis: item.weightBasis,
+                yieldFactor: item.yieldFactor,
+                cookingMethod: item.cookingMethod,
+              }
+            );
+            item.frozenCost = qtyInBase * best.unitPrice;
+          } else {
+            item.frozenCost = 0;
+          }
+        }
       }
     }
     slot.portions = singleRecipe ? plan.portions : null;
+    slot.recipeVersion = singleRecipe ? recipeVersionNumber(singleRecipe) : null;
+    slot.frozenCostPerPortion = singleRecipe ? recipeCostPerPortion(state, singleRecipe) : null;
   } else {
     slot.portions = plan.portions;
+    slot.recipeVersion = singleRecipe ? recipeVersionNumber(singleRecipe) : null;
+    slot.frozenCostPerPortion = singleRecipe ? recipeCostPerPortion(state, singleRecipe) : null;
   }
   return {
     ok: true,
@@ -1631,8 +1788,15 @@ export function skipMenuSlot(
   slot.status = "skipped";
   slot.consumedAt = null;
   slot.portions = null;
+  slot.recipeVersion = null;
+  slot.frozenCostPerPortion = null;
   if (slot.items) {
-    for (const item of slot.items) item.consumedPortions = null;
+    for (const item of slot.items) {
+      item.consumedPortions = null;
+      item.recipeVersion = null;
+      item.frozenCostPerPortion = null;
+      item.frozenCost = null;
+    }
   }
   return true;
 }
@@ -1688,8 +1852,15 @@ export function reopenMenuSlot(
   slot.status = "planned";
   slot.consumedAt = null;
   slot.portions = null;
+  slot.recipeVersion = null;
+  slot.frozenCostPerPortion = null;
   if (slot.items) {
-    for (const item of slot.items) item.consumedPortions = null;
+    for (const item of slot.items) {
+      item.consumedPortions = null;
+      item.recipeVersion = null;
+      item.frozenCostPerPortion = null;
+      item.frozenCost = null;
+    }
   }
   return { ok: true, restoredLots, missingLots, events };
 }
@@ -2025,6 +2196,108 @@ export function receivePurchaseOrder(
       };
     }
     if (result.event) events.push(result.event);
+  }
+  return { ok: true, purchased: events.length, skipped, events };
+}
+
+export function returnPurchaseOrder(
+  state: ShoppingState,
+  rows: PurchaseOrderReceiptRow[],
+  options: { date: string; label?: string; orderId?: number | null }
+): PurchaseOrderReceiptResult {
+  if (!options.date) {
+    return {
+      ok: false,
+      error: "La date de validation du bon de retour est obligatoire.",
+      purchased: 0,
+      skipped: 0,
+      events: [],
+    };
+  }
+  const valid: PurchaseOrderReceiptRow[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    if (
+      !productById(state, row.productId) ||
+      !row.store?.trim() ||
+      row.unitPrice === null ||
+      !Number.isFinite(row.unitPrice) ||
+      row.unitPrice < 0 ||
+      !Number.isFinite(row.quantity) ||
+      row.quantity <= STOCK_EPSILON
+    ) {
+      skipped += 1;
+      continue;
+    }
+    valid.push(row);
+  }
+
+  // Planifie toutes les sorties avant de muter l'état pour garantir l'atomicité.
+  const planned: Array<{ productId: number; items: StockEventItem[] }> = [];
+  const reservedByLot = new Map<number, number>();
+  for (const row of valid) {
+    const product = productById(state, row.productId);
+    if (!product) continue;
+    const baseUnit = baseUnitOf(state, row.productId);
+    const rawContent =
+      row.netQuantity !== undefined && row.netQuantity > 0 ? row.netQuantity : 1;
+    const converted = convertQuantity(rawContent, row.netUnit || baseUnit, baseUnit, product);
+    const contentInBase = converted && converted.value > 0 ? converted.value : rawContent;
+    let remaining = cleanQuantity(row.quantity * contentInBase);
+    const targetStore = row.store!.trim().toLocaleLowerCase();
+
+    const candidateLots = state.lots
+      .filter((lot) => lot.productId === row.productId && lot.quantity > STOCK_EPSILON)
+      .slice()
+      .sort((left, right) => {
+        const leftSameStore = left.store.trim().toLocaleLowerCase() === targetStore ? 0 : 1;
+        const rightSameStore = right.store.trim().toLocaleLowerCase() === targetStore ? 0 : 1;
+        if (leftSameStore !== rightSameStore) return leftSameStore - rightSameStore;
+        return right.purchaseDate.localeCompare(left.purchaseDate) || right.id - left.id;
+      });
+
+    const items: StockEventItem[] = [];
+    for (const lot of candidateLots) {
+      if (remaining <= STOCK_EPSILON) break;
+      const alreadyTaken = reservedByLot.get(lot.id) ?? 0;
+      const remainingLotQty = Math.max(0, lot.quantity - alreadyTaken);
+      if (remainingLotQty <= STOCK_EPSILON) continue;
+      const lotContent = lotContentInBase(state, lot);
+      const availableBase = remainingLotQty * lotContent;
+      const takeBase = Math.min(remaining, availableBase);
+      if (takeBase <= STOCK_EPSILON) continue;
+      const deltaQty = cleanQuantity(takeBase / lotContent);
+      if (deltaQty <= STOCK_EPSILON) continue;
+      items.push({ lotId: lot.id, delta: -deltaQty });
+      reservedByLot.set(lot.id, alreadyTaken + deltaQty);
+      remaining = cleanQuantity(remaining - takeBase);
+    }
+
+    if (remaining > STOCK_EPSILON) {
+      return {
+        ok: false,
+        error: `Stock insuffisant pour retourner « ${product.name} » (${quantityLabel(baseUnit, remaining)} manquant${remaining > 1 ? "s" : ""}).`,
+        purchased: 0,
+        skipped,
+        events: [],
+      };
+    }
+    planned.push({ productId: row.productId, items });
+  }
+
+  const events: StockEvent[] = [];
+  for (const entry of planned) {
+    applyEventItems(state, entry.items);
+    const event = pushStockEvent(state, {
+      date: options.date,
+      kind: "return",
+      label: options.label?.trim() || "Bon de retour",
+      productId: entry.productId,
+      items: entry.items,
+      menu: null,
+      orderId: options.orderId ?? null,
+    });
+    events.push(event);
   }
   return { ok: true, purchased: events.length, skipped, events };
 }

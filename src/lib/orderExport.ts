@@ -1,6 +1,7 @@
 import { formatMoney, plural } from "./domain";
 import { basePriceLabel, packQuantityLabel } from "./shopping";
 import { isDiscretePackUnit } from "./units";
+import type { ShoppingOrderKind } from "./types";
 import type { WeeklyOrderSummary, WeeklyOrderStoreGroup } from "./shoppingOrder";
 import { renderOrderPng } from "./orderExportImage";
 
@@ -61,16 +62,28 @@ function groupSummaryLabel(group: WeeklyOrderStoreGroup): string {
 export function buildOrderText(
   order: WeeklyOrderSummary,
   rangeLabel: string,
-  validated = false
+  validated = false,
+  kind: ShoppingOrderKind = "purchase"
 ): string {
+  const isReturn = kind === "return";
   const lines = [
-    `Bon de commande — ${rangeLabel}`,
-    validated ? "7 jours · Bon validé" : "7 jours · Bon non validé",
+    `${isReturn ? "Bon de retour" : "Bon de commande"} — ${rangeLabel}`,
+    isReturn
+      ? validated
+        ? "Retour validé"
+        : "Retour non validé"
+      : validated
+        ? "7 jours · Bon validé"
+        : "7 jours · Bon non validé",
     "",
   ];
 
   if (order.rows.length === 0) {
-    lines.push("Aucun article à commander sur cette période.");
+    lines.push(
+      isReturn
+        ? "Aucun article à retourner sur cette période."
+        : "Aucun article à commander sur cette période."
+    );
   } else {
     for (const group of order.groups) {
       lines.push(`${group.store} — ${groupSummaryLabel(group)}`);
@@ -107,9 +120,13 @@ export function buildOrderText(
   }
 
   lines.push(
-    validated
-      ? "Bon validé — les achats ont été enregistrés dans le stock."
-      : "Les lignes restent modifiables dans Sillage jusqu’à la validation."
+    isReturn
+      ? validated
+        ? "Retour validé — les articles ont été retirés du stock et remboursés."
+        : "Les lignes restent modifiables dans Sillage jusqu’à la validation."
+      : validated
+        ? "Bon validé — les achats ont été enregistrés dans le stock."
+        : "Les lignes restent modifiables dans Sillage jusqu’à la validation."
   );
   return lines.join("\n");
 }

@@ -3,14 +3,18 @@ import {
   addOrderLine,
   clearOrderOverrides,
   createOrderFromWeek,
+  createReturnOrder,
   deleteOrder,
   getOrder,
   getOrderSummary,
   getWeeklyOrder,
   hasOrderOverrides,
+  isReturnOrder,
   orderEndDate,
   orderExpenseTransactions,
+  orderRefundTransactions,
   receiveOrder,
+  refreshDraftOrder,
   removeOrderLine,
   setOrderAccount,
   setOrderDiscount,
@@ -717,5 +721,194 @@ describe("adaptations du bon de commande", () => {
     expect(order.rows).toHaveLength(1);
     expect(order.rows[0].usage).toBeCloseTo(1.4);
     expect(order.rows[0].need).toBeCloseTo(0.4);
+  });
+
+  it("crée et valide un bon de retour : retire le stock et génère un remboursement", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Café" })],
+      lots: [
+        lot({
+          id: 1,
+          productId: 1,
+          store: "Lidl",
+          quantity: 2,
+          unitPrice: 3,
+          purchaseDate: "2026-12-20",
+        }),
+        lot({
+          id: 2,
+          productId: 1,
+          store: "E.Leclerc",
+          quantity: 3,
+          unitPrice: 4,
+          purchaseDate: "2026-12-25",
+        }),
+      ],
+    });
+
+    const ret = createReturnOrder(shopping, "2026-12-26", "2026-12-26");
+    expect(isReturnOrder(ret)).toBe(true);
+    expect(ret.kind).toBe("return");
+    addOrderLine(shopping, ret.id, {
+      productId: 1,
+      store: "E.Leclerc",
+      quantity: 2,
+      unitPrice: 4,
+    });
+
+    const summary = getOrderSummary(shopping, ret);
+    expect(summary.total).toBe(8);
+
+    const txs = orderRefundTransactions(summary, {
+      orderId: ret.id,
+      accountId: 1,
+      categoryId: 12,
+      date: "2026-12-27",
+      rangeLabel: "26 déc. – 1 janv.",
+    });
+    expect(txs).toHaveLength(1);
+    expect(txs[0].kind).toBe("income");
+    expect(txs[0].amount).toBe(8);
+    expect(txs[0].label).toContain("Remboursement");
+    expect(txs[0].categoryId).toBe(12);
+    expect(txs[0].accountId).toBe(1);
+
+    const result = receiveOrder(shopping, ret.id, "2026-12-27");
+    expect(result.ok).toBe(true);
+    expect(result.purchased).toBe(1);
+    expect(ret.validatedAt).toBe("2026-12-27");
+    // Préfère le lot de la même enseigne (E.Leclerc) : 3 - 2 = 1
+    expect(shopping.lots.find((l) => l.id === 2)?.quantity).toBe(1);
+    expect(shopping.lots.find((l) => l.id === 1)?.quantity).toBe(2);
+    expect(shopping.stockEvents).toHaveLength(1);
+    expect(shopping.stockEvents[0].kind).toBe("return");
+    expect(shopping.stockEvents[0].orderId).toBe(ret.id);
+    expect(shopping.stockEvents[0].items).toEqual([{ lotId: 2, delta: -2 }]);
+  });
+
+  it("refuse de valider un bon de retour si le stock est insuffisant", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Café" })],
+      lots: [lot({ id: 1, productId: 1, store: "E.Leclerc", quantity: 1, unitPrice: 4 })],
+    });
+    const ret = createReturnOrder(shopping, "2026-12-26", "2026-12-26");
+    addOrderLine(shopping, ret.id, {
+      productId: 1,
+      store: "E.Leclerc",
+      quantity: 3,
+      unitPrice: 4,
+    });
+    const result = receiveOrder(shopping, ret.id, "2026-12-27");
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Stock insuffisant");
+    expect(ret.validatedAt).toBeNull();
+    expect(shopping.lots[0].quantity).toBe(1);
+    expect(shopping.stockEvents).toHaveLength(0);
+  });
+});
+
+describe("refreshDraftOrder", () => {
+  it("ajoute, met à jour et retire les lignes auto selon le stock et les menus", () => {
+    const shopping = state({
+      products: [
+        product({ id: 1, name: "Pâtes" }),
+        product({ id: 2, name: "Riz" }),
+        product({ id: 3, name: "Lentilles" }),
+      ],
+      lots: [
+        lot({ id: 1, productId: 1, quantity: 0.2, unitPrice: 2 }),
+        lot({ id: 2, productId: 2, quantity: 0.5, unitPrice: 3 }),
+        lot({ id: 3, productId: 3, quantity: 0, unitPrice: 2.5 }),
+      ],
+      recipes: [
+        recipe(1, 1, 1),
+        recipe(2, 2, 1),
+        recipe(3, 3, 1),
+      ],
+      menuSlots: [
+        slot("2026-12-27", 0, 1),
+        slot("2026-12-27", 1, 2),
+      ],
+    });
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    expect(order.lines.map((l) => l.productId)).toEqual([1, 2]);
+
+    // Pâtes : besoin augmente (stock = 0) ; Riz : désormais suffisant ; Lentilles : ajouté au menu
+    shopping.lots[0].quantity = 0;
+    shopping.lots[1].quantity = 2;
+    shopping.menuSlots.push(slot("2026-12-28", 0, 3));
+
+    const changes = refreshDraftOrder(shopping, order.id);
+    expect(changes).toEqual({ added: 1, updated: 1, removed: 1 });
+    expect(order.lines.map((l) => l.productId)).toEqual([1, 3]);
+    expect(order.lines.find((l) => l.productId === 1)?.quantity).toBeCloseTo(1);
+    expect(order.lines.find((l) => l.productId === 3)?.added).toBe(false);
+  });
+
+  it("préserve les lignes manuelles sans créer de doublon", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Riz" })],
+      lots: [lot({ id: 1, productId: 1, quantity: 1, unitPrice: 3 })],
+      recipes: [recipe(1, 1, 1)],
+      menuSlots: [slot("2026-12-27", 0, 1)],
+    });
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    addOrderLine(shopping, order.id, {
+      productId: 1,
+      store: "Lidl",
+      quantity: 4,
+      unitPrice: 2.5,
+      added: true,
+    });
+    // Désormais manquant en calcul auto, mais déjà présent en ligne manuelle
+    shopping.lots[0].quantity = 0;
+
+    const changes = refreshDraftOrder(shopping, order.id);
+    expect(changes).toEqual({ added: 0, updated: 0, removed: 0 });
+    expect(order.lines).toHaveLength(1);
+    expect(order.lines[0].added).toBe(true);
+    expect(order.lines[0].quantity).toBe(4);
+    expect(order.lines[0].store).toBe("Lidl");
+  });
+
+  it("ne modifie pas un bon validé ni un bon de retour", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Riz" })],
+      lots: [lot({ id: 1, productId: 1, quantity: 0, unitPrice: 3 })],
+      recipes: [recipe(1, 1, 2)],
+      menuSlots: [slot("2026-12-27", 0, 1)],
+    });
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    order.validatedAt = "2026-12-26";
+    shopping.menuSlots.push(slot("2026-12-28", 0, 1));
+    expect(refreshDraftOrder(shopping, order.id)).toEqual({
+      added: 0,
+      updated: 0,
+      removed: 0,
+    });
+
+    const ret = createReturnOrder(shopping, "2026-12-26", "2026-12-26");
+    expect(refreshDraftOrder(shopping, ret.id)).toEqual({
+      added: 0,
+      updated: 0,
+      removed: 0,
+    });
+  });
+
+  it("ignore les orderOverrides de la même période", () => {
+    const shopping = state({
+      products: [product({ id: 1, name: "Riz" })],
+      lots: [lot({ id: 1, productId: 1, quantity: 0, unitPrice: 3 })],
+      recipes: [recipe(1, 1, 2)],
+      menuSlots: [slot("2026-12-27", 0, 1)],
+    });
+    const order = createOrderFromWeek(shopping, "2026-12-26", "2026-12-26");
+    setOrderOverride(shopping, "2026-12-26", 1, { included: false });
+    shopping.lots[0].quantity = 0.5;
+
+    const changes = refreshDraftOrder(shopping, order.id);
+    expect(changes).toEqual({ added: 0, updated: 1, removed: 0 });
+    expect(order.lines).toHaveLength(1);
+    expect(order.lines[0].quantity).toBeCloseTo(1.5);
   });
 });

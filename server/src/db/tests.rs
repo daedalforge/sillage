@@ -328,6 +328,7 @@ fn shopping_orders_round_trip_and_are_validated() {
     let mut shopping = state_of(&conn).shopping;
     shopping.orders.push(ShoppingOrder {
         id: 1,
+        kind: "purchase".to_string(),
         start_date: "2026-12-26".to_string(),
         created_at: "2026-12-26".to_string(),
         validated_at: None,
@@ -443,6 +444,7 @@ fn shopping_orders_round_trip_and_are_validated() {
     let mut duplicate_order = shopping.clone();
     duplicate_order.orders.push(ShoppingOrder {
         id: 1,
+        kind: "purchase".to_string(),
         start_date: "2026-12-26".to_string(),
         created_at: "2026-12-26".to_string(),
         validated_at: None,
@@ -451,6 +453,10 @@ fn shopping_orders_round_trip_and_are_validated() {
         discounts: Vec::new(),
     });
     assert!(save_shopping(&mut conn, duplicate_order).is_err());
+
+    let mut bad_kind = shopping.clone();
+    bad_kind.orders[0].kind = "unknown".to_string();
+    assert!(save_shopping(&mut conn, bad_kind).is_err());
 
     let mut bad_date = shopping;
     bad_date.orders[0].start_date = "26/12/2026".to_string();
@@ -464,6 +470,7 @@ fn shopping_order_validation_saves_transactions_and_marks_order() {
     shopping.default_order_account_id = Some(1);
     shopping.orders.push(ShoppingOrder {
         id: 1,
+        kind: "purchase".to_string(),
         start_date: "2026-12-26".to_string(),
         created_at: "2026-12-26".to_string(),
         validated_at: None,
@@ -565,6 +572,123 @@ fn shopping_order_validation_saves_transactions_and_marks_order() {
     )
     .is_err());
     assert_eq!(state_of(&conn).transactions.len(), before_transactions + 1);
+}
+
+#[test]
+fn shopping_return_order_credits_account_and_accepts_return_event() {
+    let mut conn = seeded_connection();
+    let mut shopping = state_of(&conn).shopping;
+    let lot_index = shopping
+        .lots
+        .iter()
+        .position(|lot| lot.product_id == 1 && lot.quantity > 0.0)
+        .unwrap();
+    let lot_id = shopping.lots[lot_index].id;
+    let initial_qty = shopping.lots[lot_index].quantity;
+    let returned_qty = (initial_qty / 2.0).min(1.0);
+    let unit = shopping.lots[lot_index].unit.clone();
+    let unit_plural = shopping.lots[lot_index].unit_plural.clone();
+    let net_quantity = shopping.lots[lot_index].net_quantity;
+    let net_unit = shopping.lots[lot_index].net_unit.clone();
+    let store = shopping.lots[lot_index].store.clone();
+    let refund_amount = 4.5;
+
+    shopping.orders.push(ShoppingOrder {
+        id: 10,
+        kind: "return".to_string(),
+        start_date: "2026-12-28".to_string(),
+        created_at: "2026-12-28".to_string(),
+        validated_at: None,
+        account_id: Some(1),
+        lines: vec![ShoppingOrderLine {
+            product_id: 1,
+            store: Some(store.clone()),
+            brand: String::new(),
+            unit,
+            unit_plural,
+            net_quantity,
+            net_unit,
+            quantity: returned_qty,
+            unit_price: Some(refund_amount / returned_qty),
+            added: true,
+        }],
+        discounts: Vec::new(),
+    });
+    save_shopping(&mut conn, shopping).unwrap();
+
+    let before = state_of(&conn);
+    let before_balance = before
+        .accounts
+        .iter()
+        .find(|account| account.id == 1)
+        .unwrap()
+        .balance;
+
+    let mut validated = state_of(&conn).shopping;
+    validated.orders[0].validated_at = Some("2026-12-29".to_string());
+    validated.lots[lot_index].quantity -= returned_qty;
+    let next_event_id = validated
+        .stock_events
+        .iter()
+        .map(|event| event.id)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    validated.stock_events.push(StockEvent {
+        id: next_event_id,
+        date: "2026-12-29".to_string(),
+        kind: "return".to_string(),
+        label: "Retour du 28 déc.".to_string(),
+        product_id: 1,
+        items: vec![StockEventItem {
+            lot_id,
+            delta: -returned_qty,
+        }],
+        menu: None,
+        order_id: Some(10),
+        reversed: false,
+        reverses_event_id: None,
+    });
+
+    save_shopping_order(
+        &mut conn,
+        10,
+        validated,
+        vec![TransactionInput {
+            id: None,
+            date: "2026-12-29".to_string(),
+            label: format!("Remboursement — {store} (retour #10)"),
+            amount: refund_amount,
+            kind: "income".to_string(),
+            category_id: Some(12),
+            account_id: 1,
+            to_account_id: None,
+            to_envelope_id: None,
+            credit_id: None,
+            note: "Bon de retour #10".to_string(),
+            recurring: false,
+        }],
+    )
+    .unwrap();
+
+    let after = state_of(&conn);
+    assert_eq!(after.shopping.orders[0].kind, "return");
+    assert_eq!(
+        after.shopping.orders[0].validated_at.as_deref(),
+        Some("2026-12-29")
+    );
+    let after_balance = after
+        .accounts
+        .iter()
+        .find(|account| account.id == 1)
+        .unwrap()
+        .balance;
+    assert_eq!(after_balance, round2(before_balance + refund_amount));
+    assert!(after
+        .shopping
+        .stock_events
+        .iter()
+        .any(|event| event.kind == "return" && event.order_id == Some(10)));
 }
 
 #[test]
@@ -2522,6 +2646,8 @@ fn shopping_supports_compatible_units_multi_item_menus_and_nutrition_goals() {
             yield_factor: Some(0.95),
             nutrition_id: None,
         }],
+        version: 1,
+        versions: Vec::new(),
     });
 
     shopping.menu_slots.push(MenuSlot {

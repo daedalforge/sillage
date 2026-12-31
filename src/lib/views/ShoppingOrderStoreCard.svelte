@@ -9,6 +9,7 @@
     group,
     groupCount,
     editable,
+    isReturn = false,
     canAdd,
     busy,
     isDropTarget,
@@ -29,6 +30,7 @@
     group: WeeklyOrderStoreGroup;
     groupCount: number;
     editable: boolean;
+    isReturn?: boolean;
     canAdd: boolean;
     busy: boolean;
     isDropTarget: boolean;
@@ -50,7 +52,7 @@
 
 <section
   class={["shop-order-store", isDropTarget && "is-drop-target"]}
-  aria-label={`Commandes pour ${group.store}`}
+  aria-label={`${isReturn ? "Retours" : "Commandes"} pour ${group.store}`}
   ondragover={(event) => onDragOver(event, group.store)}
   ondragleave={(event) => onDragLeave(event, group.store)}
   ondrop={(event) => onDrop(event, group.store)}
@@ -91,7 +93,7 @@
           <th scope="col">Produit</th>
           <th scope="col" class="num">Stock</th>
           <th scope="col" class="num">Besoin 7 j</th>
-          <th scope="col" class="num">À commander</th>
+          <th scope="col" class="num">{isReturn ? "À retourner" : "À commander"}</th>
           <th scope="col" class="num">Prix unit.</th>
           <th scope="col" class="num">Total</th>
           <th scope="col"><span class="sr-only">Action</span></th>
@@ -142,7 +144,7 @@
                   type="text"
                   inputmode="decimal"
                   value={item.quantity}
-                  aria-label={`Quantité à commander pour ${item.product.name} chez ${group.store}`}
+                  aria-label={`Quantité à ${isReturn ? "retourner" : "commander"} pour ${item.product.name} chez ${group.store}`}
                   disabled={!editable || busy}
                   onchange={(event) => onUpdateQuantity(item, event.currentTarget)}
                 />
@@ -173,7 +175,9 @@
               {#if item.unitPrice === null}
                 <span class="shop-cell-muted">—</span>
               {:else}
-                <span class="shop-plan-total">{formatMoney(item.cost, 2)}</span>
+                <span class="shop-plan-total">
+                  {isReturn ? `+${formatMoney(item.cost, 2)}` : formatMoney(item.cost, 2)}
+                </span>
               {/if}
             </td>
             <td>

@@ -13,6 +13,7 @@
     recipeCostPerPortion,
     recipeKindLabel,
     recipeUsageCount,
+    recipeVersionNumber,
     recommendation,
     shoppingCategoryColor,
     stockOf,
@@ -27,7 +28,26 @@
   const recipe = $derived(shopping.recipes.find((item) => item.id === recipeId));
   const totalCost = $derived(recipe ? recipeCost(shopping, recipe) : 0);
   const perPortion = $derived(recipe ? recipeCostPerPortion(shopping, recipe) : 0);
+  const currentVersion = $derived(recipe ? recipeVersionNumber(recipe) : 1);
+  const archivedVersions = $derived(
+    recipe?.versions ? [...recipe.versions].sort((a, b) => b.version - a.version) : []
+  );
   const usage = $derived(recipe ? recipeUsageCount(shopping, recipe.id, weekStart) : 0);
+
+  function formatVersionDate(raw: string): string {
+    if (!raw) return "";
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return raw.slice(0, 10);
+    return parsed.toLocaleDateString("fr-FR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  }
+
+  function productNameById(productId: number): string {
+    return shopping.products.find((item) => item.id === productId)?.name ?? `Produit #${productId}`;
+  }
   const nutrition = $derived(
     recipe ? recipeNutrition(recipe, shopping.products, data.nutrition, shopping.lots) : null
   );
@@ -95,7 +115,7 @@
     <div class="shop-drawer-body">
       <header class="shop-drawer-head">
         <div>
-          <p class="eyebrow">Recette · {recipeKindLabel(recipe.kind)}</p>
+          <p class="eyebrow">Recette · {recipeKindLabel(recipe.kind)} · v{currentVersion}</p>
           <h2 id="shopping-recipe-detail-title">{recipe.name}</h2>
         </div>
         <div class="shop-drawer-head-actions">
@@ -299,6 +319,35 @@
 
       {#if recipe.description}
         <p class="shop-panel-sub">{recipe.description}</p>
+      {/if}
+
+      {#if archivedVersions.length > 0}
+        <section aria-labelledby="shopping-recipe-history-title">
+          <div class="shop-drawer-section-head">
+            <h3 id="shopping-recipe-history-title">Historique des versions</h3>
+            <small class="shop-panel-sub">Lecture seule</small>
+          </div>
+          <div class="shop-detail-list">
+            {#each archivedVersions as old (old.version)}
+              <div class="shop-detail-lot">
+                <div class="shop-detail-lot-main">
+                  <div class="shop-product-copy">
+                    <strong>
+                      v{old.version} · {old.name}
+                      {#if old.createdAt}
+                        <span class="shop-pill shop-pill--muted">{formatVersionDate(old.createdAt)}</span>
+                      {/if}
+                    </strong>
+                    <small>
+                      {old.servings} portion{old.servings > 1 ? "s" : ""} ·
+                      {old.ingredients.map((ing) => `${productNameById(ing.productId)} (${quantityLabel(ing.unit, ing.quantity)})`).join(", ")}
+                    </small>
+                  </div>
+                </div>
+              </div>
+            {/each}
+          </div>
+        </section>
       {/if}
 
       <div class="shop-drawer-actions">

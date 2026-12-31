@@ -10,6 +10,7 @@
     FileDown,
     GripVertical,
     Plus,
+    RefreshCw,
     RotateCcw,
     TriangleExclamationPoint,
   } from "@lucide/svelte";
@@ -42,12 +43,17 @@
     addOrderLine,
     clearOrderOverrides,
     createOrderFromWeek,
+    createReturnOrder,
     deleteOrder,
     getOrderSummary,
     getWeeklyOrder,
     hasOrderOverrides,
+    isReturnOrder,
     orderExpenseTransactions,
+    orderKind,
+    orderRefundTransactions,
     receiveOrder,
+    refreshDraftOrder,
     removeOrderLine,
     roundQuantity,
     setOrderAccount,
@@ -65,6 +71,7 @@
     handleMutation,
     openModal,
     requestConfirm,
+    showError,
     showToast,
     updateShopping,
   } from "../store.svelte";
@@ -81,6 +88,7 @@
   let selectedOrderId = $state<number | null>(null);
   let selectionInitialized = false;
   let validating = $state(false);
+  let refreshing = $state(false);
   let adding = $state(false);
   let addProductId = $state("");
   let addStore = $state("");
@@ -113,6 +121,7 @@
     selectedOrder === null || selectedOrder.validatedAt === null
   );
   const orderValidated = $derived(selectedOrder?.validatedAt != null);
+  const isReturn = $derived(isReturnOrder(selectedOrder));
   const hasOverrides = $derived(
     selectedOrder === null && hasOrderOverrides(shopping, previewStart)
   );
@@ -181,8 +190,8 @@
       monthBudget.rows.find((entry) => normalizeText(entry.category.name) === "shopping") ??
       monthBudget.rows.find((entry) => normalizeText(entry.category.name) === "alimentation");
     if (!row || row.budget <= 0) return null;
-    const orderContribution = orderValidated ? 0 : order.total;
-    const projectedSpent = round2(row.spent + orderContribution);
+    const orderContribution = orderValidated ? 0 : isReturn ? -order.total : order.total;
+    const projectedSpent = round2(Math.max(0, row.spent + orderContribution));
     const percent = Math.min(100, Math.round((projectedSpent / row.budget) * 100));
     return {
       categoryName: row.category.name,
@@ -530,9 +539,31 @@
     showToast(`Bon de commande #${createdId} créé.`);
   }
 
+  async function createReturn(): Promise<void> {
+    if (app.saving || validating) return;
+    let createdId = 0;
+    const ok = await updateShopping((next) => {
+      createdId = createReturnOrder(next, today, today).id;
+    });
+    if (!ok || createdId === 0) return;
+    selectedOrderId = createdId;
+    addError = "";
+    showToast(`Bon de retour #${createdId} créé. Ajoutez les produits ramenés.`);
+    adding = true;
+    addStore = knownStores[0] ?? "";
+    addQuantity = "1";
+    addPrice = "";
+    addProductId = shopping.products
+      .slice()
+      .sort((left, right) => left.name.localeCompare(right.name, "fr"))[0]
+      ?.id.toString() ?? "";
+  }
+
   async function removeOrder(entry: ShoppingOrder): Promise<void> {
+    const returning = isReturnOrder(entry);
+    const label = returning ? `bon de retour #${entry.id}` : `bon de commande #${entry.id}`;
     const confirmed = await requestConfirm({
-      title: `Supprimer le bon de commande #${entry.id} ?`,
+      title: `Supprimer le ${label} ?`,
       message: `Ce bon du ${weekRangeLabel(entry.startDate)} sera supprimé définitivement.`,
       confirmLabel: "Supprimer",
       tone: "danger",
@@ -540,7 +571,7 @@
     if (!confirmed) return;
     const ok = await updateShopping(
       (next) => deleteOrder(next, entry.id),
-      "Bon de commande supprimé."
+      returning ? "Bon de retour supprimé." : "Bon de commande supprimé."
     );
     if (!ok) return;
     if (selectedOrderId === entry.id) {
@@ -552,7 +583,7 @@
 
   async function copyOrder(): Promise<void> {
     const text = order.rows.length
-      ? buildOrderText(order, rangeLabel, orderValidated)
+      ? buildOrderText(order, rangeLabel, orderValidated, orderKind(selectedOrder))
       : "";
     if (!text) {
       showToast("Rien à commander sur cette période.");
@@ -596,55 +627,98 @@
   async function validateOrder(): Promise<void> {
     if (!selectedOrder || selectedOrder.validatedAt !== null) return;
     const orderId = selectedOrder.id;
+    const returning = isReturnOrder(selectedOrder);
     const pricedRows = order.rows.filter(
       (row) => row.unitPrice !== null && row.store && row.store !== UNASSIGNED_STORE
     );
     if (pricedRows.length === 0) {
-      showToast("Aucune ligne chiffrée à réceptionner.");
+      showToast(
+        returning
+          ? "Aucune ligne chiffrée à retourner."
+          : "Aucune ligne chiffrée à réceptionner."
+      );
       return;
     }
     const account = selectedAccount;
     if (!account) {
-      showToast("Choisissez un compte pour ce bon de commande.");
-      return;
-    }
-    const category = data.categories.find(
-      (entry) =>
-        entry.kind === "expense" &&
-        entry.name.trim().toLocaleLowerCase() === "shopping"
-    );
-    if (!category) {
       showToast(
-        "La catégorie « Shopping » est introuvable. Créez-la dans la section Budgets."
+        returning
+          ? "Choisissez un compte pour ce bon de retour."
+          : "Choisissez un compte pour ce bon de commande."
       );
       return;
     }
-    const transactions = orderExpenseTransactions(order, {
-      orderId,
-      accountId: account.id,
-      categoryId: category.id,
-      date: today,
-      rangeLabel,
-    });
+    const category = returning
+      ? (data.categories.find(
+          (entry) =>
+            entry.kind === "income" &&
+            ["remboursements", "remboursement"].includes(
+              entry.name.trim().toLocaleLowerCase()
+            )
+        ) ??
+        data.categories.find(
+          (entry) =>
+            entry.kind === "income" &&
+            entry.name.trim().toLocaleLowerCase() === "autres revenus"
+        ) ??
+        data.categories.find((entry) => entry.kind === "income"))
+      : data.categories.find(
+          (entry) =>
+            entry.kind === "expense" &&
+            entry.name.trim().toLocaleLowerCase() === "shopping"
+        );
+    if (!category) {
+      showToast(
+        returning
+          ? "La catégorie de revenu « Remboursements » est introuvable. Créez-la dans la section Budgets."
+          : "La catégorie « Shopping » est introuvable. Créez-la dans la section Budgets."
+      );
+      return;
+    }
+    const transactions = returning
+      ? orderRefundTransactions(order, {
+          orderId,
+          accountId: account.id,
+          categoryId: category.id,
+          date: today,
+          rangeLabel,
+        })
+      : orderExpenseTransactions(order, {
+          orderId,
+          accountId: account.id,
+          categoryId: category.id,
+          date: today,
+          rangeLabel,
+        });
     const skipped = order.rows.length - pricedRows.length;
     const details = [
-      `${pricedRows.length} achat${pricedRows.length > 1 ? "s" : ""} enregistré${pricedRows.length > 1 ? "s" : ""} dans le stock.`,
+      returning
+        ? `${pricedRows.length} article${pricedRows.length > 1 ? "s" : ""} retiré${pricedRows.length > 1 ? "s" : ""} du stock.`
+        : `${pricedRows.length} achat${pricedRows.length > 1 ? "s" : ""} enregistré${pricedRows.length > 1 ? "s" : ""} dans le stock.`,
     ];
     if (skipped > 0) {
       details.push(
-        `${skipped} ligne${skipped > 1 ? "s" : ""} sans prix connu ${skipped > 1 ? "ne seront pas réceptionnées" : "ne sera pas réceptionnée"}.`
+        returning
+          ? `${skipped} ligne${skipped > 1 ? "s" : ""} sans prix connu ${skipped > 1 ? "ne seront pas retournées" : "ne sera pas retournée"}.`
+          : `${skipped} ligne${skipped > 1 ? "s" : ""} sans prix connu ${skipped > 1 ? "ne seront pas réceptionnées" : "ne sera pas réceptionnée"}.`
       );
     }
     if (transactions.length > 0) {
       details.push(
-        `${transactions.length} opération${transactions.length > 1 ? "s" : ""} de dépense sur « ${account.name} » (catégorie Shopping).`
+        returning
+          ? `${transactions.length} opération${transactions.length > 1 ? "s" : ""} de remboursement créditée${transactions.length > 1 ? "s" : ""} sur « ${account.name} » (catégorie ${category.name}).`
+          : `${transactions.length} opération${transactions.length > 1 ? "s" : ""} de dépense sur « ${account.name} » (catégorie Shopping).`
       );
     }
     const confirmed = await requestConfirm({
-      title: `Valider le bon de commande #${orderId} ?`,
-      message: `Période du ${rangeLabel} · Total estimé : ${formatMoney(order.total, 2)}.`,
+      title: returning
+        ? `Valider le bon de retour #${orderId} ?`
+        : `Valider le bon de commande #${orderId} ?`,
+      message: returning
+        ? `Période du ${rangeLabel} · Remboursement estimé : +${formatMoney(order.total, 2)}.`
+        : `Période du ${rangeLabel} · Total estimé : ${formatMoney(order.total, 2)}.`,
       details,
-      confirmLabel: "Valider le bon",
+      confirmLabel: returning ? "Valider le retour" : "Valider le bon",
       tone: "primary",
     });
     if (!confirmed) return;
@@ -654,25 +728,92 @@
       setOrderAccount(next, orderId, account.id);
       const result = receiveOrder(next, orderId, today);
       if (!result.ok) {
-        showToast(result.error ?? "Un achat n’a pas pu être enregistré.");
+        showToast(
+          result.error ??
+            (returning
+              ? "Un retour n’a pas pu être enregistré."
+              : "Un achat n’a pas pu être enregistré.")
+        );
         return;
       }
       const ok = await handleMutation(() =>
         api.saveShoppingOrder(orderId, next, transactions)
       );
       if (!ok) return;
-      const detail =
-        `${result.purchased} achat${result.purchased > 1 ? "s" : ""} ` +
-        `enregistré${result.purchased > 1 ? "s" : ""}` +
-        (transactions.length > 0
-          ? `, ${transactions.length} opération${transactions.length > 1 ? "s" : ""} ` +
-            `de dépense créée${transactions.length > 1 ? "s" : ""}`
-          : "");
+      const detail = returning
+        ? `${result.purchased} retour${result.purchased > 1 ? "s" : ""} enregistré${result.purchased > 1 ? "s" : ""}` +
+          (transactions.length > 0
+            ? `, ${transactions.length} remboursement${transactions.length > 1 ? "s" : ""} crédité${transactions.length > 1 ? "s" : ""}`
+            : "")
+        : `${result.purchased} achat${result.purchased > 1 ? "s" : ""} ` +
+          `enregistré${result.purchased > 1 ? "s" : ""}` +
+          (transactions.length > 0
+            ? `, ${transactions.length} opération${transactions.length > 1 ? "s" : ""} ` +
+              `de dépense créée${transactions.length > 1 ? "s" : ""}`
+            : "");
       showToast(
-        `Bon de commande #${orderId} validé : ${detail}.`
+        returning
+          ? `Bon de retour #${orderId} validé : ${detail}.`
+          : `Bon de commande #${orderId} validé : ${detail}.`
       );
     } finally {
       validating = false;
+    }
+  }
+
+  async function refreshOrder(): Promise<void> {
+    if (app.saving || validating || refreshing || orderValidated || isReturn) return;
+    refreshing = true;
+    try {
+      const latest = await api.loadState();
+      app.data = latest;
+
+      const orderId = selectedOrderId;
+      if (orderId === null) {
+        if (hasOrderOverrides(latest.shopping, previewStart)) {
+          const confirmed = await requestConfirm({
+            title: "Rafraîchir et recalculer les lignes ?",
+            message:
+              "Des adaptations manuelles existent sur cette période. Réinitialiser pour revenir au calcul automatique selon le stock et les menus actuels ?",
+            confirmLabel: "Recalculer",
+            tone: "primary",
+          });
+          if (confirmed) {
+            await updateShopping(
+              (next) => clearOrderOverrides(next, previewStart),
+              "Calcul auto rafraîchi."
+            );
+          } else {
+            showToast("Données actualisées (adaptations conservées).");
+          }
+        } else {
+          const fresh = getWeeklyOrder(latest.shopping, previewStart);
+          showToast(
+            `Calcul auto rafraîchi (${fresh.itemCount} article${fresh.itemCount > 1 ? "s" : ""}).`
+          );
+        }
+      } else {
+        let changes = { added: 0, updated: 0, removed: 0 };
+        const ok = await updateShopping((next) => {
+          changes = refreshDraftOrder(next, orderId);
+        });
+        if (!ok) return;
+        const { added, updated, removed } = changes;
+        const total = added + updated + removed;
+        if (total > 0) {
+          const parts: string[] = [];
+          if (added > 0) parts.push(`${added} ajoutée${added > 1 ? "s" : ""}`);
+          if (updated > 0) parts.push(`${updated} mise${updated > 1 ? "s" : ""} à jour`);
+          if (removed > 0) parts.push(`${removed} retirée${removed > 1 ? "s" : ""}`);
+          showToast(`Bon #${orderId} rafraîchi : ${parts.join(", ")}.`);
+        } else {
+          showToast(`Bon #${orderId} déjà à jour.`);
+        }
+      }
+    } catch (error) {
+      showError(error);
+    } finally {
+      refreshing = false;
     }
   }
 </script>
@@ -685,6 +826,7 @@
     previewItemCount={previewOrder.itemCount}
     busy={app.saving || validating}
     onCreateOrder={() => void createOrder()}
+    onCreateReturnOrder={() => void createReturn()}
     onSelectPreview={selectPreview}
     onSelectOrder={selectOrder}
     onRemoveOrder={(entry) => void removeOrder(entry)}
@@ -694,15 +836,29 @@
     <section class="panel shop-card shop-order-head" aria-labelledby="shopping-order-title">
       <div class="shop-order-head-top">
         <div>
-          <p class="eyebrow">Commande</p>
+          <p class="eyebrow">{isReturn ? "Retour & remboursement" : "Commande"}</p>
           <h2 class="shop-panel-title" id="shopping-order-title">
-            {selectedOrder ? `Bon de commande #${selectedOrder.id}` : "Bon de commande de la semaine"}
+            {#if selectedOrder}
+              {isReturn
+                ? `Bon de retour #${selectedOrder.id}`
+                : `Bon de commande #${selectedOrder.id}`}
+            {:else}
+              Bon de commande de la semaine
+            {/if}
           </h2>
           <p class="shop-panel-sub">
             {#if selectedOrder}
               {#if selectedOrder.validatedAt}
-                Bon validé le {formatDateShort(selectedOrder.validatedAt)} : les achats ont été
-                enregistrés dans le stock.
+                {#if isReturn}
+                  Retour validé le {formatDateShort(selectedOrder.validatedAt)} : les articles ont
+                  été retirés du stock et remboursés.
+                {:else}
+                  Bon validé le {formatDateShort(selectedOrder.validatedAt)} : les achats ont été
+                  enregistrés dans le stock.
+                {/if}
+              {:else if isReturn}
+                Brouillon de retour créé le {formatDateShort(selectedOrder.createdAt)}. Ajoutez les
+                lots ramenés : la validation met à jour le stock et crédite le remboursement.
               {:else}
                 Brouillon enregistré le {formatDateShort(selectedOrder.createdAt)}. Les lignes
                 restent modifiables jusqu’à la validation.
@@ -716,7 +872,7 @@
         <div class="shop-order-tools">
           {#if selectedOrder}
             <label class="field shop-order-account">
-              <span>Compte débité</span>
+              <span>{isReturn ? "Compte crédité" : "Compte débité"}</span>
               <select
                 value={selectedAccount ? String(selectedAccount.id) : ""}
                 disabled={selectedOrder.validatedAt !== null || app.saving || validating}
@@ -750,6 +906,18 @@
                 />
               </span>
             </label>
+          {/if}
+          {#if orderEditable && !isReturn}
+            <button
+              class="btn btn--soft btn--sm"
+              type="button"
+              disabled={app.saving || validating || refreshing}
+              title="Rafraîchir selon le stock et les menus actuels"
+              onclick={() => void refreshOrder()}
+            >
+              <RefreshCw size={14} strokeWidth={1.8} aria-hidden="true" />
+              {refreshing ? "Actualisation…" : "Rafraîchir"}
+            </button>
           {/if}
           {#if orderEditable && addChoices.length > 0}
             <button
@@ -792,7 +960,8 @@
               disabled={validating}
               onclick={() => void validateOrder()}
             >
-              <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />Valider le bon
+              <CircleCheck size={14} strokeWidth={1.8} aria-hidden="true" />
+              {isReturn ? "Valider le retour" : "Valider le bon"}
             </button>
           {/if}
         </div>
@@ -836,16 +1005,16 @@
         {/if}
       </div>
 
-      <div class="stat-strip shop-order-stats" aria-label="Résumé du bon de commande">
+      <div class="stat-strip shop-order-stats" aria-label={isReturn ? "Résumé du bon de retour" : "Résumé du bon de commande"}>
         <div class="stat">
-          <span>Total à commander</span>
-          <strong>{formatMoney(order.total, 2)}</strong>
-          <small>sur 7 jours</small>
+          <span>{isReturn ? "Total à rembourser" : "Total à commander"}</span>
+          <strong>{isReturn ? `+${formatMoney(order.total, 2)}` : formatMoney(order.total, 2)}</strong>
+          <small>{isReturn ? "remboursement" : "sur 7 jours"}</small>
         </div>
         <div class="stat">
           <span>Produits</span>
           <strong>{order.itemCount}</strong>
-          <small>à acheter</small>
+          <small>{isReturn ? "à retourner" : "à acheter"}</small>
         </div>
         <div class="stat">
           <span>Enseignes</span>
@@ -955,6 +1124,7 @@
             {group}
             groupCount={order.groups.length}
             editable={orderEditable}
+            {isReturn}
             canAdd={addChoices.length > 0}
             busy={app.saving || validating}
             isDropTarget={dropTargetStore === group.store}
@@ -976,10 +1146,10 @@
 
         <footer class="shop-order-total">
           <div>
-            <span>Total du bon</span>
+            <span>{isReturn ? "Total remboursé" : "Total du bon"}</span>
             <small>{order.itemCount} produit{order.itemCount > 1 ? "s" : ""} · {order.groups.length} enseigne{order.groups.length > 1 ? "s" : ""}</small>
           </div>
-          <strong>{formatMoney(order.total, 2)}</strong>
+          <strong>{isReturn ? `+${formatMoney(order.total, 2)}` : formatMoney(order.total, 2)}</strong>
         </footer>
 
         {#if order.unpriced > 0}

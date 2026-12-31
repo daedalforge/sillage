@@ -1113,6 +1113,8 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 RecipeIngredient { product_id: 6, quantity: 1.0, unit: demo_product_unit(6).0.to_string(), ..RecipeIngredient::default() },
                 RecipeIngredient { product_id: 5, quantity: 0.05, unit: demo_product_unit(5).0.to_string(), ..RecipeIngredient::default() },
             ],
+            version: 1,
+            versions: Vec::new(),
         },
         Recipe {
             id: 2,
@@ -1125,6 +1127,8 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 RecipeIngredient { product_id: 6, quantity: 0.75, unit: demo_product_unit(6).0.to_string(), ..RecipeIngredient::default() },
                 RecipeIngredient { product_id: 5, quantity: 0.05, unit: demo_product_unit(5).0.to_string(), ..RecipeIngredient::default() },
             ],
+            version: 1,
+            versions: Vec::new(),
         },
         Recipe {
             id: 3,
@@ -1136,6 +1140,8 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 RecipeIngredient { product_id: 8, quantity: 0.5, unit: demo_product_unit(8).0.to_string(), ..RecipeIngredient::default() },
                 RecipeIngredient { product_id: 7, quantity: 0.3, unit: demo_product_unit(7).0.to_string(), ..RecipeIngredient::default() },
             ],
+            version: 1,
+            versions: Vec::new(),
         },
         Recipe {
             id: 4,
@@ -1149,6 +1155,8 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 RecipeIngredient { product_id: 7, quantity: 0.3, unit: demo_product_unit(7).0.to_string(), ..RecipeIngredient::default() },
                 RecipeIngredient { product_id: 6, quantity: 0.5, unit: demo_product_unit(6).0.to_string(), ..RecipeIngredient::default() },
             ],
+            version: 1,
+            versions: Vec::new(),
         },
         Recipe {
             id: 5,
@@ -1160,6 +1168,8 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 RecipeIngredient { product_id: 3, quantity: 0.5, unit: demo_product_unit(3).0.to_string(), ..RecipeIngredient::default() },
                 RecipeIngredient { product_id: 7, quantity: 0.4, unit: demo_product_unit(7).0.to_string(), ..RecipeIngredient::default() },
             ],
+            version: 1,
+            versions: Vec::new(),
         },
         Recipe {
             id: 6,
@@ -1172,6 +1182,8 @@ pub(crate) fn demo_shopping_state() -> ShoppingState {
                 RecipeIngredient { product_id: 2, quantity: 2.0, unit: demo_product_unit(2).0.to_string(), ..RecipeIngredient::default() },
                 RecipeIngredient { product_id: 7, quantity: 0.2, unit: demo_product_unit(7).0.to_string(), ..RecipeIngredient::default() },
             ],
+            version: 1,
+            versions: Vec::new(),
         },
     ];
     let mut menu_slots = Vec::new();

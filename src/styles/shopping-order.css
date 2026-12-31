@@ -21,6 +21,19 @@
   flex-wrap: wrap;
 }
 
+.shop-order-sidebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.status--return {
+  color: #8a4b20;
+  background: #f9ebe1;
+  border-color: #e6c6ad;
+}
+
 .shop-order-sidebar-title {
   margin-top: 4px;
   font-family: var(--font-display);

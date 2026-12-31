@@ -43,6 +43,11 @@ import {
   recordInventory,
   recipeCost,
   recipeCostPerPortion,
+  commitRecipeUpdate,
+  recipeVersionNumber,
+  resolveRecipeVersion,
+  slotCost,
+  slotLabel,
   recipeProducts,
   recipeKindLabel,
   recipeUsageCount,
@@ -1290,5 +1295,213 @@ describe("shopping calendar and helpers", () => {
         expiryDate: null,
       }).ok
     ).toBe(false);
+  });
+
+  it("versions recipes append-only and freezes version and price on validated menus", () => {
+    const shopping = emptyShoppingState();
+    shopping.products = [
+      { id: 1, name: "Pâtes", description: "", category: "food" },
+      { id: 2, name: "Tomates", description: "", category: "food" },
+      { id: 3, name: "Pesto", description: "", category: "food" },
+    ];
+    shopping.lots = [
+      {
+        id: 1,
+        productId: 1,
+        store: "Carrefour",
+        brand: "",
+        unit: "paquet",
+        unitPlural: "paquets",
+        quantity: 4,
+        netQuantity: 500,
+        netUnit: "g",
+        unitPrice: 1.0,
+        purchaseDate: "2026-12-01",
+        expiryDate: null,
+      },
+      {
+        id: 2,
+        productId: 2,
+        store: "Carrefour",
+        brand: "",
+        unit: "boîte",
+        unitPlural: "boîtes",
+        quantity: 4,
+        netQuantity: 400,
+        netUnit: "g",
+        unitPrice: 2.0,
+        purchaseDate: "2026-12-01",
+        expiryDate: null,
+      },
+      {
+        id: 3,
+        productId: 3,
+        store: "Carrefour",
+        brand: "",
+        unit: "pot",
+        unitPlural: "pots",
+        quantity: 2,
+        netQuantity: 200,
+        netUnit: "g",
+        unitPrice: 4.0,
+        purchaseDate: "2026-12-01",
+        expiryDate: null,
+      },
+    ];
+    shopping.stockEvents = [
+      {
+        id: 1,
+        date: "2026-12-01",
+        kind: "purchase",
+        label: "Achat",
+        productId: 1,
+        items: [{ lotId: 1, delta: 4 }],
+        menu: null,
+        orderId: null,
+        reversed: false,
+        reversesEventId: null,
+      },
+      {
+        id: 2,
+        date: "2026-12-01",
+        kind: "purchase",
+        label: "Achat",
+        productId: 2,
+        items: [{ lotId: 2, delta: 4 }],
+        menu: null,
+        orderId: null,
+        reversed: false,
+        reversesEventId: null,
+      },
+      {
+        id: 3,
+        date: "2026-12-01",
+        kind: "purchase",
+        label: "Achat",
+        productId: 3,
+        items: [{ lotId: 3, delta: 2 }],
+        menu: null,
+        orderId: null,
+        reversed: false,
+        reversesEventId: null,
+      },
+    ];
+    shopping.recipes = [
+      {
+        id: 1,
+        name: "Pâtes tomate",
+        kind: "plat",
+        servings: 2,
+        description: "Classique",
+        ingredients: [
+          { productId: 1, quantity: 250, unit: "g" },
+          { productId: 2, quantity: 400, unit: "g" },
+        ],
+        version: 1,
+        versions: [],
+      },
+    ];
+
+    const weekStart = "2026-12-28";
+    shopping.menuSlots = [
+      {
+        weekStart,
+        dayIndex: 0,
+        meal: "lunch",
+        recipeId: 1,
+        status: "planned",
+        consumedAt: null,
+        portions: null,
+      },
+      {
+        weekStart,
+        dayIndex: 1,
+        meal: "lunch",
+        recipeId: 1,
+        status: "planned",
+        consumedAt: null,
+        portions: null,
+      },
+    ];
+
+    // Coût v1 = 0,50 (pâtes) + 2,00 (tomates) = 2,50 € pour 2 portions (1,25 €/portion)
+    expect(validateMenuSlot(shopping, weekStart, 0, "lunch", { date: "2026-12-28" }).ok).toBe(true);
+    const doneSlot = menuSlotFor(shopping, weekStart, 0, "lunch")!;
+    expect(doneSlot.recipeVersion).toBe(1);
+    expect(doneSlot.frozenCostPerPortion).toBeCloseTo(1.25);
+
+    // Sans modification réelle, aucune nouvelle version n'est créée
+    const recipe = shopping.recipes[0];
+    expect(
+      commitRecipeUpdate(
+        recipe,
+        {
+          name: recipe.name,
+          kind: recipe.kind,
+          servings: recipe.servings,
+          description: recipe.description,
+          ingredients: [...recipe.ingredients].reverse(),
+        },
+        "2026-12-29T10:00:00.000Z"
+      )
+    ).toBe(false);
+    expect(recipeVersionNumber(recipe)).toBe(1);
+
+    // Modification : on remplace tomates par pesto et on renomme la recette
+    expect(
+      commitRecipeUpdate(
+        recipe,
+        {
+          name: "Pâtes pesto",
+          kind: "plat",
+          servings: 2,
+          description: "Nouvelle version",
+          ingredients: [
+            { productId: 1, quantity: 250, unit: "g" },
+            { productId: 3, quantity: 100, unit: "g" },
+          ],
+        },
+        "2026-12-29T12:00:00.000Z"
+      )
+    ).toBe(true);
+    expect(recipeVersionNumber(recipe)).toBe(2);
+    expect(recipe.versions?.length).toBe(1);
+    expect(recipe.versions?.[0].version).toBe(1);
+
+    // Même si le prix du lot de pâtes change, le menu validé garde sa v1 et son prix figé
+    shopping.lots[0].unitPrice = 9.0;
+    const plannedSlot = menuSlotFor(shopping, weekStart, 1, "lunch")!;
+    expect(slotLabel(shopping, doneSlot)).toBe("Pâtes tomate");
+    expect(slotCost(shopping, doneSlot)).toBeCloseTo(2.5);
+    expect(resolveRecipeVersion(recipe, doneSlot.recipeVersion).name).toBe("Pâtes tomate");
+
+    // Le menu non validé utilise automatiquement v2 et le nouveau prix (4,50 + 2,00 = 6,50)
+    expect(slotLabel(shopping, plannedSlot)).toBe("Pâtes pesto");
+    expect(slotCost(shopping, plannedSlot)).toBeCloseTo(6.5);
+
+    // Remettre les ingrédients de la v1 crée quand même une v3 (append-only)
+    expect(
+      commitRecipeUpdate(
+        recipe,
+        {
+          name: "Pâtes tomate",
+          kind: "plat",
+          servings: 2,
+          description: "Classique",
+          ingredients: [
+            { productId: 1, quantity: 250, unit: "g" },
+            { productId: 2, quantity: 400, unit: "g" },
+          ],
+        },
+        "2026-12-30T12:00:00.000Z"
+      )
+    ).toBe(true);
+    expect(recipeVersionNumber(recipe)).toBe(3);
+    expect(recipe.versions?.map((v) => v.version)).toEqual([1, 2]);
+
+    // Réouvrir le menu validé efface la version/le prix figés
+    expect(reopenMenuSlot(shopping, weekStart, 0, "lunch", { date: "2026-12-31" }).ok).toBe(true);
+    expect(doneSlot.recipeVersion).toBeNull();
+    expect(doneSlot.frozenCostPerPortion).toBeNull();
   });
 });

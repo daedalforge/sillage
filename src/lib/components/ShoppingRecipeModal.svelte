@@ -13,9 +13,11 @@
   } from "../nutrition";
   import {
     baseUnitOf,
+    commitRecipeUpdate,
     isRecipeCategory,
     quantityInProductBase,
     recipeProducts,
+    recipeVersionNumber,
     recommendation,
     removeRecipeFromMenus,
     slotUsesRecipe,
@@ -392,6 +394,7 @@
       yieldFactor: value.yieldFactor,
       nutritionId: value.nutritionId,
     }));
+    let createdVersion: number | null = null;
     const ok = await updateShopping((next) => {
       const values = {
         name: trimmedName,
@@ -402,15 +405,23 @@
       };
       if (recipeId && !copying) {
         const target = next.recipes.find((item) => item.id === recipeId);
-        if (target) Object.assign(target, values);
+        if (target && commitRecipeUpdate(target, values)) {
+          createdVersion = recipeVersionNumber(target);
+        }
       } else {
         const id = next.recipes.reduce((max, item) => Math.max(max, item.id), 0) + 1;
-        next.recipes.push({ id, ...values });
+        next.recipes.push({ id, ...values, version: 1, versions: [] });
       }
     });
     if (!ok) return;
     showToast(
-      editing ? "Recette modifiée." : copying ? "Recette dupliquée." : "Recette ajoutée."
+      editing
+        ? createdVersion
+          ? `Recette enregistrée (v${createdVersion}).`
+          : "Aucun changement détecté."
+        : copying
+          ? "Recette dupliquée."
+          : "Recette ajoutée."
     );
     closeModal();
   }
@@ -444,7 +455,9 @@
   <form class="modal-form" onsubmit={submit}>
     <header class="dialog-head">
       <div>
-        <p class="eyebrow">Recette</p>
+        <p class="eyebrow">
+          Recette{#if editing && recipe} · v{recipeVersionNumber(recipe)}{/if}
+        </p>
         <h2 id="shopping-recipe-modal-title">
           {copying
             ? "Dupliquer la recette"
@@ -457,6 +470,13 @@
         <X size={17} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </header>
+
+    {#if editing && recipe}
+      <p class="shop-panel-sub">
+        Enregistrer une modification créera la version <strong>v{recipeVersionNumber(recipe) + 1}</strong>.
+        Les menus déjà validés garderont leur version et leur prix figés ; les menus non validés prendront la nouvelle version.
+      </p>
+    {/if}
 
     {#if availableProducts.length === 0}
       <div class="empty-state">

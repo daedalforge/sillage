@@ -591,6 +591,8 @@ export function normalizedSlotItems(
         id: 1,
         kind: "recipe",
         recipeId: slot.recipeId,
+        recipeVersion: slot.recipeVersion ?? null,
+        frozenCostPerPortion: slot.frozenCostPerPortion ?? null,
         plannedPortions: defaultPortions,
         consumedPortions: slot.status === "done" ? slot.portions ?? defaultPortions : null,
       },
@@ -645,8 +647,26 @@ export function menuDayNutrition(
     let slotHasValidItem = false;
     for (const item of items) {
       if (item.kind === "recipe") {
-        const recipe = item.recipeId ? recipesById.get(item.recipeId) : undefined;
-        if (!recipe) continue;
+        const baseRecipe = item.recipeId ? recipesById.get(item.recipeId) : undefined;
+        if (!baseRecipe) continue;
+        const targetVersion =
+          slot.status === "done" ? item.recipeVersion ?? slot.recipeVersion : null;
+        const archived =
+          targetVersion != null && targetVersion !== (baseRecipe.version ?? 1)
+            ? baseRecipe.versions?.find((entry) => entry.version === targetVersion)
+            : undefined;
+        const recipe: Recipe = archived
+          ? {
+              id: baseRecipe.id,
+              name: archived.name,
+              kind: archived.kind,
+              servings: archived.servings,
+              description: archived.description,
+              ingredients: archived.ingredients,
+              version: archived.version,
+              versions: baseRecipe.versions,
+            }
+          : baseRecipe;
         slotHasValidItem = true;
         itemCount += 1;
 
